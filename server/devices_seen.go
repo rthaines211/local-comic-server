@@ -50,8 +50,12 @@ func (s *Server) touchSeen(r *http.Request) {
 		s.deviceGo(write)
 		return
 	}
-	go write()
+	seenGo(write)
 }
+
+// seenGo runs a device write off the request. A var so the tests can run it
+// inline: one that outlives its test writes into the folder being deleted.
+var seenGo = func(f func()) { go f() }
 
 // HandleSeenDevices lists clients seen recently, newest first.
 func (s *Server) HandleSeenDevices(w http.ResponseWriter, r *http.Request) {
