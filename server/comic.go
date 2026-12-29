@@ -30,6 +30,16 @@ var (
 	archiveCache = make(map[string]*cachedArchive)
 )
 
+// pageAt reads a page. A PDF's reader needs no lock, and a page it has already
+// drawn shouldn't wait for one it is drawing.
+func (c *cachedArchive) pageAt(i int) (io.ReadCloser, string, error) {
+	if _, ok := c.reader.(*archive.PDFReader); !ok {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+	}
+	return c.reader.PageAt(i)
+}
+
 // getArchive returns a cached or freshly opened archive reader.
 func getArchive(absPath string) (*cachedArchive, error) {
 	archiveMu.Lock()
@@ -169,9 +179,7 @@ func (s *Server) HandleComicPage(w http.ResponseWriter, r *http.Request) {
 		writeInternalError(w, err)
 		return
 	}
-	cached.mu.Lock()
-	rc, contentType, err := cached.reader.PageAt(pageNum)
-	cached.mu.Unlock()
+	rc, contentType, err := cached.pageAt(pageNum)
 	if err != nil {
 		writeJSONError(w, http.StatusNotFound, err.Error())
 		return

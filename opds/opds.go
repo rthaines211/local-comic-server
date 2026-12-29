@@ -18,6 +18,7 @@ const (
 	TypeOpenSearch  = "application/opensearchdescription+xml"
 	TypeCBZ         = "application/vnd.comicbook+zip"
 	TypeCBR         = "application/vnd.comicbook-rar"
+	TypePDF         = "application/pdf"
 	TypeJPEG        = "image/jpeg"
 
 	// ContentType is what feed responses are served as.
@@ -294,6 +295,8 @@ func MimeForExt(ext string) string {
 		return TypeCBZ
 	case "cbr", "rar":
 		return TypeCBR
+	case "pdf":
+		return TypePDF
 	default:
 		return "application/octet-stream"
 	}

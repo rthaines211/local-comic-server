@@ -20,7 +20,7 @@ Catalog URL: `https://<your-lcs-host>/opds/`
 | `/opds/series/{id}` | One series' issues (acquisition) |
 | `/opds/search?q=` | Series whose name, writer or publisher contain every word |
 | `/opds/opensearch.xml` | OpenSearch description for search |
-| `/opds/download/{id}` | The original CBZ/CBR, byte for byte |
+| `/opds/download/{id}` | The original CBZ, CBR or PDF, byte for byte |
 
 Each issue entry has:
 

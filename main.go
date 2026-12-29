@@ -120,7 +120,7 @@ func main() {
 		log.Fatalf("failed to create cover directory: %v", err)
 	}
 
-	// Set up CBR extraction cache directory alongside covers
+	// Set up the page cache (unpacked CBRs, drawn PDF pages) alongside covers
 	cbrCacheDir := filepath.Join(filepath.Dir(cfg.CoverDir), "cbr_cache")
 	if err := os.MkdirAll(cbrCacheDir, 0755); err != nil {
 		log.Fatalf("failed to create CBR cache directory: %v", err)

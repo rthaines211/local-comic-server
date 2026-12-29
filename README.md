@@ -17,15 +17,35 @@ called Gutter Server until December 2026; the repository, the Docker image
 (`ghcr.io/rthaines211/gutter-server`), the Homebrew formula, the binary and
 the `GUTTER_*` settings keep that name, so existing installs need no changes.
 It scans a
-comics folder laid out as one folder per series, CBZ/CBR files inside
+comics folder laid out as one folder per series, CBZ, CBR or PDF files inside
 (`<comics>/<Series>/*.cbz`), serves pages and covers, and syncs reading
-progress. Loose files at the top level, deeper subfolders and PDFs are skipped.
+progress. Libraries laid out for Komga or Kavita work as they are; see
+[How folders become series](#how-folders-become-series). Loose files at the
+top level are skipped.
+
+## How folders become series
+
+Every folder with comics in it is a series, at any depth. The exception is
+Kavita's layout, where one series fills several folders:
+
+```
+Naruto/
+  Volume 1/          also v01, Vol. 1, Tome 1, Season 1, "Naruto v01"
+  Volume 2/
+  Specials/          also Extras, Omake, Artbooks
+  Naruto Ch 700.cbz
+```
+
+That is one series, "Naruto": volumes in order, then loose chapters, then
+specials. A folder with a year in its name (`Batman/Batman Vol. 2 (2011)`) is
+a run of its own and stays a separate series. So does a folder you matched to
+another book than the rest. LCS never moves or renames files to do this.
 
 ## What LCS does
 
 | | |
 |---|---|
-| **Serves your library** | Scans one folder per series with CBZ/CBR files inside, then serves pages and covers to your readers. It rescans every 30 minutes, or whenever you ask. |
+| **Serves your library** | Scans one folder per series with CBZ, CBR or PDF files inside, then serves pages and covers to your readers. It rescans every 30 minutes, or whenever you ask. |
 | **Leaves your files alone** | The library is mounted read-only. Writing ComicInfo.xml back into your files is off unless you turn it on. |
 | **Knows your comics** | Reads ComicInfo.xml from your files. Matching and enrichment work from your own ComicVine dump, with Metron, GCD and a ComicVine API key as extras. |
 | **Keeps your place** | Reading progress syncs between SpinRack and KOReader, in both directions. SpinRack also syncs bookmarks. |
@@ -49,7 +69,7 @@ Setup for each is in [OPDS and KOReader sync](docs/OPDS-KOREADER.md).
 
 1. Download [`compose.yaml`](compose.yaml).
 2. Edit it: point the comics path (`/path/to/your/comics`) at the folder that
-   holds one folder per series, with CBZ/CBR files inside, and set `GUTTER_PASSWORD`
+   holds one folder per series, with CBZ, CBR or PDF files inside, and set `GUTTER_PASSWORD`
    (the server refuses to start with the placeholder `change-me`).
 3. Start it:
 

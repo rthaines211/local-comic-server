@@ -10,4 +10,4 @@ services:
       # GUTTER_WRITEBACK: "true"          # writes into your files; also remove :ro below (docs/CONFIG.md)
     volumes:
       - ./data:/data
-      - /path/to/your/comics:/comics:ro   # one folder per series, CBZ/CBR files inside
+      - /path/to/your/comics:/comics:ro   # one folder per series, CBZ, CBR or PDF files inside

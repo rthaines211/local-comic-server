@@ -112,6 +112,11 @@ func (o *Organizer) Plan() (*Plan, error) {
 		if store.NestedSeries(series.FolderPath) {
 			continue
 		}
+		if joined, err := o.St.JoinedSeries(cm.SeriesID); err != nil {
+			return nil, err
+		} else if joined {
+			continue
+		}
 		seriesNames[cm.SeriesID] = series.Name
 
 		issues, err := o.St.IssuesForTemplateRename(cm.SeriesID)
@@ -200,6 +205,16 @@ func (o *Organizer) Plan() (*Plan, error) {
 						Kind: OpFlag, SeriesID: cm.SeriesID, IssueID: im.IssueID,
 						Old:    folderName + "/" + iss.Filename,
 						Reason: store.NestedRefusal,
+					})
+					continue
+				}
+				if joined, jerr := o.St.JoinedSeries(target.SeriesID); jerr != nil {
+					return nil, jerr
+				} else if joined {
+					ops = append(ops, Op{
+						Kind: OpFlag, SeriesID: cm.SeriesID, IssueID: im.IssueID,
+						Old:    folderName + "/" + iss.Filename,
+						Reason: store.JoinedRefusal,
 					})
 					continue
 				}
@@ -298,6 +313,9 @@ func (o *Organizer) planCollectionFolder(cm store.SeriesMatch, templates map[str
 	// ponytail: rename/organize assume depth-1 folders; skip nested until supported
 	if store.NestedSeries(series.FolderPath) {
 		return nil, nil
+	}
+	if joined, err := o.St.JoinedSeries(cm.SeriesID); err != nil || joined {
+		return nil, err
 	}
 	seriesNames[cm.SeriesID] = series.Name
 

@@ -25,7 +25,7 @@
   {{if .Scanning}}
   <p id="scan">Scanning…{{if .Total}} {{.Scanned}} of {{.Total}} series{{end}}</p>
   {{else if not .Count}}
-  <p id="scan">No series found in {{.Dirs}}. LCS expects one folder per series with CBZ/CBR files inside.</p>
+  <p id="scan">No series found in {{.Dirs}}. LCS expects one folder per series with CBZ, CBR or PDF files inside.</p>
   {{else}}
   <p id="scan">Ready · {{.Count}} series</p>
   {{end}}

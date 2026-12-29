@@ -53,9 +53,7 @@ func (s *Server) HandlePageThumbnail(w http.ResponseWriter, r *http.Request) {
 		writeInternalError(w, err)
 		return
 	}
-	cached.mu.Lock()
-	rc, _, err := cached.reader.PageAt(num)
-	cached.mu.Unlock()
+	rc, _, err := cached.pageAt(num)
 	if err != nil {
 		writeJSONError(w, http.StatusNotFound, err.Error())
 		return

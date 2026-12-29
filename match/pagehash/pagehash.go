@@ -20,6 +20,9 @@ var ErrNoPages = errors.New("pagehash: archive has no pages")
 // applies. This matches how the dump's first_page_md5 column was computed, and
 // it survives CBR-to-CBZ repacking because repacking preserves image bytes.
 func FirstPageMD5(archivePath string) (string, error) {
+	if archive.IsPDF(archivePath) {
+		return "", ErrNoPages // drawn, not stored: its bytes match no index
+	}
 	r, err := archive.Open(archivePath)
 	if err != nil {
 		return "", err

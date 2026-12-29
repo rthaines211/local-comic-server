@@ -149,7 +149,7 @@ func TestOpenSearchDescription(t *testing.T) {
 func TestMimeForExt(t *testing.T) {
 	tests := map[string]string{
 		".cbz": TypeCBZ, "CBZ": TypeCBZ, ".cbr": TypeCBR, ".CBR": TypeCBR,
-		".pdf": "application/octet-stream", "": "application/octet-stream",
+		".pdf": TypePDF, ".PDF": TypePDF, ".cb7": "application/octet-stream", "": "application/octet-stream",
 	}
 	for in, want := range tests {
 		if got := MimeForExt(in); got != want {

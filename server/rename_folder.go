@@ -39,6 +39,9 @@ func (s *Server) HandleRenameFolder(w http.ResponseWriter, r *http.Request) {
 		// folder of that name would be renamed in its place.
 		writeJSONError(w, http.StatusConflict, store.OfflineRefusal)
 		return
+	} else if joined, jerr := s.Store.JoinedSeries(seriesID); err == nil && jerr == nil && joined {
+		writeJSONError(w, http.StatusConflict, store.JoinedRefusal)
+		return
 	}
 
 	// 2. Load issues to get the current folder name and all filenames.

@@ -654,6 +654,30 @@ func TestPlanSkipsNestedSeries(t *testing.T) {
 	}
 }
 
+// A series that also lists its volume folders gets no plan: not all of its
+// comics are in the folder a plan would rename.
+func TestPlanSkipsJoinedSeries(t *testing.T) {
+	st, m := newTestFixture(t)
+	store.SetLibraryRoots([]string{"/lib"})
+	t.Cleanup(func() { store.SetLibraryRoots(nil) })
+	loose, part := store.PathToID("saga v1/saga_01.cbz"), store.PathToID("saga v1/Volume 2/saga_02.cbz")
+	seed(t, st, store.Series{ID: "saga-v1", Name: "saga v1", FolderPath: "/lib/saga v1", IssueCount: 2},
+		[]store.Issue{
+			{ID: loose, SeriesID: "saga-v1", Filename: "saga_01.cbz", Number: "1", Position: 0},
+			{ID: part, SeriesID: "saga-v1", Filename: "saga_02.cbz", Number: "2", Position: 1},
+		},
+		"49019", map[string]string{loose: "317966"})
+	saveDefaultTemplate(t, st, "{series} #{number:03} ({year})")
+
+	p, err := New(st, m, nil, "").Plan()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Series) != 0 {
+		t.Fatalf("joined series should produce no plan, got %+v", p.Series)
+	}
+}
+
 func TestPlanSkipsStrayMoveIntoNestedSeries(t *testing.T) {
 	st, m := newTestFixture(t)
 	store.SetLibraryRoots([]string{"/lib"})

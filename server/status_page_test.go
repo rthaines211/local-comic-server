@@ -71,7 +71,7 @@ func TestStatusPageEmptyLibraryExplainsLayout(t *testing.T) {
 	srv.Admin = &admin.Admin{ScanState: admin.NewScanState(), ComicDirs: []string{"/comics", "/<b>x"}}
 	body := statusBody(t, srv, "/")
 	if !strings.Contains(body, "No series found in /comics, /&lt;b&gt;x.") ||
-		!strings.Contains(body, "one folder per series with CBZ/CBR files inside") {
+		!strings.Contains(body, "one folder per series with CBZ, CBR or PDF files inside") {
 		t.Errorf("want empty-library hint with escaped dirs, got %s", body)
 	}
 	if strings.Contains(body, "Ready") {
