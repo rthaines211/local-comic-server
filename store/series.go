@@ -163,13 +163,15 @@ func (s *Store) ReplaceIssues(seriesID string, issues []Issue) error {
 	}
 	defer tx.Rollback()
 
-	// UPSERT each scanned issue. On conflict only update filename and position so
-	// that editable fields (number, format, writer, penciller) survive rescans.
+	// UPSERT each scanned issue. On conflict only update filename, position and
+	// the owning series (a volume folder can leave a joined series), so that
+	// editable fields (number, format, writer, penciller) survive rescans.
 	for _, iss := range issues {
 		if _, err := tx.Exec(`
 			INSERT INTO issues (id, series_id, filename, number, position)
 			VALUES (?, ?, ?, ?, ?)
 			ON CONFLICT(id) DO UPDATE SET
+				series_id = excluded.series_id,
 				filename = excluded.filename,
 				position = excluded.position
 		`, iss.ID, seriesID, iss.Filename, iss.Number, iss.Position); err != nil {
