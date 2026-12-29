@@ -55,7 +55,7 @@ func (s *Server) HandleListCollections(w http.ResponseWriter, r *http.Request) {
 			Icon:      c.Icon,
 			Color:     c.Color,
 			Position:  c.Position,
-			SeriesIDs: ids,
+			SeriesIDs: s.shownIn(ids),
 			CreatedAt: c.CreatedAt.Format("2006-01-02T15:04:05Z"),
 			UpdatedAt: c.UpdatedAt.Format("2006-01-02T15:04:05Z"),
 		})
@@ -149,9 +149,11 @@ func (s *Server) HandleRemoveSeriesFromCollection(w http.ResponseWriter, r *http
 		return
 	}
 	seriesID := r.PathValue("seriesId")
-	if err := s.Store.RemoveSeriesFromCollection(colID, seriesID); err != nil {
-		writeInternalError(w, err)
-		return
+	for _, id := range s.withAnnuals([]string{seriesID}) {
+		if err := s.Store.RemoveSeriesFromCollection(colID, id); err != nil {
+			writeInternalError(w, err)
+			return
+		}
 	}
 	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
@@ -168,7 +170,7 @@ func (s *Server) HandleReorderCollectionSeries(w http.ResponseWriter, r *http.Re
 		writeJSONError(w, http.StatusBadRequest, "invalid JSON")
 		return
 	}
-	if err := s.Store.ReorderCollectionSeries(colID, req.SeriesIDs); err != nil {
+	if err := s.Store.ReorderCollectionSeries(colID, s.withAnnuals(req.SeriesIDs)); err != nil {
 		writeInternalError(w, err)
 		return
 	}

@@ -57,6 +57,16 @@ type IssueResponse struct {
 	WritebackError  string   `json:"writeback_error,omitempty"`
 	PageCount       float64  `json:"page_count,omitempty"`
 	Characters      []string `json:"characters,omitempty"`
+
+	// An annual shown in a series with regular issues, after them.
+	Annual bool `json:"annual,omitempty"`
+	// The annual's own series, when it is in a folder of its own.
+	AnnualSeriesID string `json:"annual_series_id,omitempty"`
+	// Where the user reads it: a comic id, or store.ReadAtEnd. Empty = when
+	// it came out.
+	ReadAfter string `json:"read_after,omitempty"`
+
+	isAnnual bool
 }
 
 type SeriesDetailResponse struct {
@@ -76,10 +86,11 @@ type SeriesDetailResponse struct {
 	Creators         []store.Creator `json:"creators,omitempty"`
 	EnrichmentStatus string          `json:"enrichment_status,omitempty"`
 	Issues           []IssueResponse `json:"issues"`
+	annualFields
 }
 
 func (s *Server) HandleListLibrary(w http.ResponseWriter, r *http.Request) {
-	allSeries, err := s.Store.ListSeries()
+	allSeries, err := s.Store.ListShownSeries()
 	if err != nil {
 		writeInternalError(w, err)
 		return
@@ -254,7 +265,7 @@ func (s *Server) HandleListLibrary(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) HandleGetSeries(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	series, err := s.Store.GetSeries(id)
+	series, err := s.Store.GetShownSeries(id)
 	if errors.Is(err, store.ErrNotFound) {
 		writeJSONError(w, http.StatusNotFound, "series not found")
 		return
@@ -295,6 +306,9 @@ func (s *Server) HandleGetSeries(w http.ResponseWriter, r *http.Request) {
 		Genres:     genres,
 		Year:       series.Year,
 		Issues:     issues,
+	}
+	if links, err := s.Store.ListAnnualLinks(); err == nil {
+		detail.annualFields = s.annualFieldsFor(series, links)
 	}
 
 	// Overlay enrichment if available; ErrNotFound is silently ignored.
@@ -430,9 +444,9 @@ func (s *Server) HandleRefreshLibrary(w http.ResponseWriter, r *http.Request) {
 
 // seriesProgress is the stored progress of every issue in a series. It
 // lists the series' issue rows, not its folder, so a twin-folder issue
-// (ScanLibrary) counts too.
+// (ScanLibrary) counts too, and so do the annuals shown in the series.
 func (s *Server) seriesProgress(series store.Series) map[string]store.Progress {
-	ids, err := s.Store.IssueIDsForSeries(series.ID)
+	ids, err := s.Store.ShownIssueIDs(series.ID)
 	if err != nil {
 		return nil
 	}
@@ -461,7 +475,8 @@ func (s *Server) countReadIssues(series store.Series) int {
 	return count
 }
 
-func (s *Server) buildIssueList(series *store.Series) []IssueResponse {
+// issueRows is one series row's own issues; buildIssueList adds its annuals.
+func (s *Server) issueRows(series *store.Series) []IssueResponse {
 	// Load issue enrichment once; ignore error — enrichment is optional.
 	issueExtras, err := s.Store.ListIssueEnrichmentForSeries(series.ID)
 	if err != nil {
@@ -486,6 +501,11 @@ func (s *Server) buildIssueList(series *store.Series) []IssueResponse {
 		progressByIssue, err := s.Store.GetProgressForComics(issueIDs)
 		if err != nil {
 			progressByIssue = map[string]store.Progress{}
+		}
+
+		fileDates, err := s.Store.ListFileDates(series.ID)
+		if err != nil {
+			fileDates = map[string]string{}
 		}
 
 		issues := make([]IssueResponse, 0, len(dbIssues))
@@ -514,6 +534,7 @@ func (s *Server) buildIssueList(series *store.Series) []IssueResponse {
 				Format:      iss.Format,
 				Writer:      iss.Writer,
 				Penciller:   iss.Penciller,
+				isAnnual:    isAnnualIssue(iss),
 			}
 			if ie, ok := issueExtras[iss.ID]; ok {
 				ir.Title = ie.Title
@@ -530,6 +551,9 @@ func (s *Server) buildIssueList(series *store.Series) []IssueResponse {
 						}
 					}
 				}
+			}
+			if ir.CoverDate == "" {
+				ir.CoverDate = fileDates[iss.ID]
 			}
 			if wb, ok := writebackStatus[iss.ID]; ok && wb[0] == "error" {
 				ir.WritebackStatus = wb[0]

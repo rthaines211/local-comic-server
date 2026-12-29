@@ -20,7 +20,7 @@ type sourceInfo struct {
 func (s *Server) HandleSources(w http.ResponseWriter, r *http.Request) {
 	counts := map[string]int{}
 	if s.Store != nil {
-		all, err := s.Store.ListSeries()
+		all, err := s.Store.ListShownSeries()
 		if err != nil {
 			writeJSONError(w, http.StatusInternalServerError, err.Error())
 			return

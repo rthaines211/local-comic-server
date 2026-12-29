@@ -45,6 +45,7 @@ func slugify(name string) string { return store.SlugifyName(name) }
 // root-relative path segment joined by "--", which no plain slug contains.
 // So same-named folders under different parents (Batman/Annuals,
 // Superman/Annuals) are separate series, and twins must share a parent.
+// LinkAnnuals shows such an annual in its series without joining the two.
 func entryID(e seriesEntry) string {
 	rel, err := filepath.Rel(e.root, e.dir)
 	if err != nil || filepath.Dir(rel) == "." {
@@ -496,10 +497,16 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		ss.AddLog("DONE", fmt.Sprintf("scan complete · %d series · %d new · %d removed", len(allIDs), newCount, removedCount))
 	}
 
-	if listErr != nil {
-		return nil // can't tell what's protected: prune nothing
+	if listErr == nil { // else we can't tell what's protected: prune nothing
+		if err := st.DeleteSeriesNotIn(keepIDs); err != nil {
+			return err
+		}
 	}
-	return st.DeleteSeriesNotIn(keepIDs)
+	if err := LinkAnnuals(st); err != nil {
+		// Only where annuals are shown; the scan itself is done.
+		log.Printf("scanner: putting annuals in their series: %v", err)
+	}
+	return nil
 }
 
 // naturalLess is the shared natural, case-insensitive order (issues and pages).

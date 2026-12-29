@@ -44,7 +44,7 @@ func (s *Server) buildQueueResponses(queues []store.Queue) ([]QueueResponse, err
 			Icon:      q.Icon,
 			Color:     q.Color,
 			Position:  q.Position,
-			SeriesIDs: ids,
+			SeriesIDs: s.shownIn(ids),
 			CreatedAt: q.CreatedAt.UTC().Format(time.RFC3339),
 			UpdatedAt: q.UpdatedAt.UTC().Format(time.RFC3339),
 		})

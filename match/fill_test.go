@@ -121,3 +121,33 @@ func failingLiveCV(t *testing.T) *comicvine.Client {
 	c.BaseURL = srv.URL
 	return c
 }
+
+// A folder of annuals whose confirmed volume is those annuals is a series
+// like any other: its files bind by number, which is what gives them dates.
+func TestAnnualFolderBindsToItsOwnVolumeByNumber(t *testing.T) {
+	for _, how := range []string{"confirmed before", "picked by the user"} {
+		t.Run(how, func(t *testing.T) {
+			st, _ := store.NewStore(t.TempDir() + "/app.db")
+			defer st.Close()
+			lib := t.TempDir()
+			file := "Saga Annual 002 (2013).cbz"
+			writeCBZ(t, lib+"/Saga Annual (2012)/"+file, []byte("no-hash"))
+			mustSeries(t, st, "saga-annual", "Saga Annual (2012)", lib+"/Saga Annual (2012)", map[string]string{file: "2"})
+			cv := newCVFixtureVolumes(t, "unused", []cvVolume{{id: 80001, name: "Saga Annual", year: "2012", count: 2}},
+				[]cvIssue{{id: 800011, volumeID: 80001, number: "1"}, {id: 800012, volumeID: 80001, number: "2"}})
+			r := NewRunner(st, cv, []string{lib}, func() int64 { return 1 })
+			if how == "confirmed before" {
+				confirmSeries(t, st, "saga-annual", store.SourceComicVine, "80001")
+				if _, err := r.FillConfirmed(context.Background(), mustGetSeries(t, st, "saga-annual")); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := r.Rematch(context.Background(), "saga-annual", store.SourceComicVine, "80001"); err != nil {
+				t.Fatal(err)
+			}
+			ims, _ := st.ListIssueMatchesForSeries("saga-annual")
+			if len(ims) != 1 || ims[0].UpstreamID != "800012" {
+				t.Fatalf("matches = %+v", ims)
+			}
+		})
+	}
+}

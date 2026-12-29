@@ -63,6 +63,9 @@ type File struct {
 	Format string
 }
 
+// IsAnnual reports whether a series title names annuals ("Batman Annual").
+func IsAnnual(title string) bool { return annualRe.MatchString(title) }
+
 // ParseFolder extracts the series name and start year from a folder name.
 func ParseFolder(name string) Folder {
 	var f Folder

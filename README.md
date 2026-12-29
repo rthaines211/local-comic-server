@@ -41,6 +41,20 @@ specials. A folder with a year in its name (`Batman/Batman Vol. 2 (2011)`) is
 a run of its own and stays a separate series. So does a folder you matched to
 another book than the rest. LCS never moves or renames files to do this.
 
+### Annuals
+
+Annuals are shown in their series, after the regular issues, wherever you keep
+them: among the issues (`Batman (2016)/Batman Annual 001.cbz`), in a folder
+inside (`Batman (2016)/Annuals`), or in a folder beside it, the way Comic Vine
+names them (`Batman Annual (2016)`, `Absolute Batman 2025 Annual (2025)`).
+
+A folder beside it goes to the series of that name that was running when the
+annual came out, by the dates from matching or in the files' ComicInfo.xml.
+When no series or more than one fits, it stays a series of its own. You can
+take annuals out of a series, or put them in one, in SpinRack and LCS; a scan
+never changes your choice. Only the lists change: on disk, in matching and in
+renames the folder is still its own.
+
 ## What LCS does
 
 | | |

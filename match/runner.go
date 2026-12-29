@@ -311,6 +311,16 @@ func (r *Runner) recordParsedFormat(issueID string, f parse.File) error {
 	}
 }
 
+// annualVolume reports whether folder and the volume chosen for it are both
+// annuals, so its files can be bound by number like any other series'.
+func (r *Runner) annualVolume(folder parse.Folder, source, volumeID string) bool {
+	if !parse.IsAnnual(folder.Series) {
+		return false
+	}
+	vol, err := r.LookupVolume(source, volumeID)
+	return err == nil && parse.IsAnnual(vol.Name)
+}
+
 // matchSeries runs the passes for one series. forced, when set, is a volume
 // id a human chose in forcedSource; it replaces the hash/name anchor.
 func (r *Runner) matchSeries(ctx context.Context, s store.Series, forcedSource, forced string) (int, string, error) {
@@ -323,6 +333,10 @@ func (r *Runner) matchSeries(ctx context.Context, s store.Series, forcedSource, 
 	}
 
 	folder := parse.ParseFolder(baseName(s.FolderPath, s.Name))
+	// The user picked "Batman Annual" for the folder "Batman Annual (2016)":
+	// its files are that volume's issues, not strays from another one.
+	ownAnnuals := forced != "" && r.annualVolume(folder, forcedSource, forced)
+	stray := func(f parse.File) bool { return f.Format == "annual" && !ownAnnuals }
 
 	var (
 		matched     int
@@ -360,7 +374,7 @@ func (r *Runner) matchSeries(ctx context.Context, s store.Series, forcedSource, 
 			// already known in this library. Count it as unmatched, keep going.
 			// An annual binds only by hash (spec §2): it stays unbound and,
 			// like an annual hit (Ruling B), casts no vote.
-			if file.Format != "annual" {
+			if !stray(file) {
 				stateVote[store.MatchStateNoMatch]++
 				unmatched = append(unmatched, unmatchedIssue{iss, file})
 			}
@@ -374,7 +388,7 @@ func (r *Runner) matchSeries(ctx context.Context, s store.Series, forcedSource, 
 			err = localcv.ErrNotFound
 		}
 		if errors.Is(err, localcv.ErrNotFound) {
-			if file.Format != "annual" { // see above: annuals bind only by hash
+			if !stray(file) { // see above: annuals bind only by hash
 				stateVote[store.MatchStateNoMatch]++
 				unmatched = append(unmatched, unmatchedIssue{iss, file})
 			}
@@ -391,7 +405,7 @@ func (r *Runner) matchSeries(ctx context.Context, s store.Series, forcedSource, 
 		// must NOT reach the folder's vote — not just the volume vote, since
 		// dominantState goes ambiguous if any vote is ambiguous, so one
 		// annual could still poison its parent series. See spec Annuals (#6).
-		if file.Format != "annual" {
+		if !stray(file) {
 			stateVote[v.State]++
 			for k, msg := range v.Penalties {
 				penalties[k] = msg
@@ -549,7 +563,7 @@ func (r *Runner) matchSeries(ctx context.Context, s store.Series, forcedSource, 
 				}
 				items = make([]unmatchedIssue, 0, len(issues))
 				for _, iss := range issues {
-					if f := parse.ParseFile(filepath.Base(iss.Filename)); f.Format != "annual" {
+					if f := parse.ParseFile(filepath.Base(iss.Filename)); !stray(f) {
 						items = append(items, unmatchedIssue{iss, f})
 					}
 				}
