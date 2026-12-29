@@ -20,6 +20,17 @@
   folder's series, matches and reading progress. Its pages answer 404 until
   the server is started without the flag for that folder.
 
+- **Libraries laid out for Kavita.** Volume and Specials folders inside a
+  series folder (`Naruto/Volume 1`, `Naruto/v02`, `Naruto/Specials`) are now
+  one series, in reading order: volumes, then loose chapters, then specials.
+  Before, each folder was a series of its own. A folder with a year in its
+  name (`Batman/Batman Vol. 2 (2011)`) is still its own series, and so is
+  `Annuals`. Nothing on disk moves. The next scan joins folders you already
+  had, and reading progress, bookmarks, queues, collections and matches stay.
+  Folders matched to different books, or with details you typed in for just
+  one of them, stay apart: change the match and scan again to join them. A
+  series spread over several folders can't be renamed or organized yet.
+
 ### Fixed
 
 - Picking a match in Review saves that match or nothing. The server could

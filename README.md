@@ -19,7 +19,27 @@ the `GUTTER_*` settings keep that name, so existing installs need no changes.
 It scans a
 comics folder laid out as one folder per series, CBZ/CBR files inside
 (`<comics>/<Series>/*.cbz`), serves pages and covers, and syncs reading
-progress. Loose files at the top level, deeper subfolders and PDFs are skipped.
+progress. Libraries laid out for Komga or Kavita work as they are; see
+[How folders become series](#how-folders-become-series). Loose files at the
+top level and PDFs are skipped.
+
+## How folders become series
+
+Every folder with comics in it is a series, at any depth. The exception is
+Kavita's layout, where one series fills several folders:
+
+```
+Naruto/
+  Volume 1/          also v01, Vol. 1, Tome 1, Season 1, "Naruto v01"
+  Volume 2/
+  Specials/          also Extras, Omake, Artbooks
+  Naruto Ch 700.cbz
+```
+
+That is one series, "Naruto": volumes in order, then loose chapters, then
+specials. A folder with a year in its name (`Batman/Batman Vol. 2 (2011)`) is
+a run of its own and stays a separate series. So does a folder you matched to
+another book than the rest. LCS never moves or renames files to do this.
 
 ## What LCS does
 

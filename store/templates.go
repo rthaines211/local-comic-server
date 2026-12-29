@@ -55,7 +55,8 @@ type TemplateRenameIssue struct {
 // its primary folder, with the metadata fields needed to resolve a rename
 // template. Issues in a twin folder (InTwinFolder) are left out: every caller
 // renames or moves files, and the downloader that owns a twin folder tracks
-// its files by path and re-downloads any that go missing.
+// its files by path and re-downloads any that go missing. So are issues in a
+// folder inside the primary one (InSubfolder): FolderName wouldn't be theirs.
 func (s *Store) IssuesForTemplateRename(seriesID string) ([]TemplateRenameIssue, error) {
 	rows, err := s.db.Query(`
 		SELECT
@@ -93,7 +94,7 @@ func (s *Store) IssuesForTemplateRename(seriesID string) ([]TemplateRenameIssue,
 		// filepath.Base() call so it is always a single directory component regardless
 		// of how folder_path is stored in the DB.
 		iss.FolderName = filepath.Base(folderPath)
-		if InTwinFolder(folderPath, iss.ID, iss.Filename) {
+		if InTwinFolder(folderPath, iss.ID, iss.Filename) || InSubfolder(folderPath, iss.ID, iss.Filename) {
 			continue
 		}
 		if n, err := strconv.Atoi(coverYear); err == nil {

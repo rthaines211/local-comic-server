@@ -40,9 +40,11 @@ func IssueDir(seriesFolder, issueID, filename string) string {
 // InTwinFolder reports whether an issue's file lives outside its series'
 // primary folder, in a downloader-owned twin folder that must never be
 // renamed or reorganized. Case-insensitive: a case-only spelling drift of
-// the primary folder is not a twin.
+// the primary folder is not a twin. Nor is a folder inside the primary one
+// (InSubfolder): that is the user's own.
 func InTwinFolder(seriesFolder, issueID, filename string) bool {
-	return !strings.EqualFold(IssueDir(seriesFolder, issueID, filename), seriesFolder)
+	return !strings.EqualFold(IssueDir(seriesFolder, issueID, filename), seriesFolder) &&
+		!InSubfolder(seriesFolder, issueID, filename)
 }
 
 // PathToID converts a relative comic path to its URL-safe base64 ID.
