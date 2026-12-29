@@ -19,6 +19,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/rthaines211/gutter-server/archive"
 )
 
 type bubbleSidecar struct {
@@ -244,6 +246,9 @@ func (s *Server) HandleComicBubbles(w http.ResponseWriter, r *http.Request) {
 	cached.mu.Lock()
 	names := cached.reader.PageNames()
 	cached.mu.Unlock()
+	if archive.IsPDF(absPath) {
+		names = nil // no sidecars exist for drawn pages; hashing would draw them all
+	}
 	idx := s.bookIndex(absPath) // read once; nil means hash every page
 	pages := map[string]*bubbleSidecar{}
 	for i := range names {

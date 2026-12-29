@@ -364,7 +364,7 @@ func (ix *kosyncIndex) reindex(s *Server, force bool) bool {
 			continue
 		}
 		for _, iss := range issues {
-			if ext := strings.ToLower(filepath.Ext(iss.Filename)); ext != ".cbz" && ext != ".cbr" {
+			if !comicExts[strings.ToLower(filepath.Ext(iss.Filename))] {
 				continue
 			}
 			if store.FolderOffline(sr.FolderPath) {

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -23,7 +24,7 @@ const scanFileTimeout = 30 * time.Second
 const maxConsecutiveScanFailures = 5
 
 var (
-	fnExtRe   = regexp.MustCompile(`(?i)\.(cbz|cbr)$`)
+	fnExtRe   = regexp.MustCompile(`(?i)\.(cbz|cbr|pdf)$`)
 	fnGroupRe = regexp.MustCompile(`\([^)]*\)|\[[^\]]*\]`)
 	fnVolRe   = regexp.MustCompile(`(?i)\b(?:v|vol\.?|volume)\s*\d+\b`)
 	fnHashRe  = regexp.MustCompile(`#\s*(\d+(?:\.\d+)?)`)
@@ -512,18 +513,25 @@ func listComics(dir string) ([]string, error) {
 		return nil, err
 	}
 	var comics []string
+	archives := map[string]bool{} // base names that have a CBZ or CBR
 	for _, e := range entries {
 		// Dotfiles are writeback temp files (.rewrite-*, .convert-*) or macOS
 		// AppleDouble shadows (._*), never comics.
 		if e.IsDir() || strings.HasPrefix(e.Name(), ".") {
 			continue
 		}
-		ext := strings.ToLower(filepath.Ext(e.Name()))
-		if ext == ".cbz" || ext == ".cbr" {
+		if ext := filepath.Ext(e.Name()); comicExts[strings.ToLower(ext)] {
 			comics = append(comics, e.Name())
+			if !archive.IsPDF(e.Name()) {
+				archives[strings.ToLower(strings.TrimSuffix(e.Name(), ext))] = true
+			}
 		}
 	}
-	return comics, nil
+	// Shops sell one comic as both: "X 001.pdf" beside "X 001.cbz" is the same
+	// issue, and the archive has the original images.
+	return slices.DeleteFunc(comics, func(c string) bool {
+		return archive.IsPDF(c) && archives[strings.ToLower(strings.TrimSuffix(c, filepath.Ext(c)))]
+	}), nil
 }
 
 var errRootOffline = errors.New("folder is offline")
@@ -590,6 +598,9 @@ func readsSkipped(st *store.Store, s *store.Series, skipped []string) bool {
 // with size. ponytail: integer GB steps, cap at 5min — upgrade to a real
 // bytes/sec budget only if the cap starts biting.
 func scanTimeoutFor(comicPath string) time.Duration {
+	if archive.IsPDF(comicPath) {
+		return archive.PDFTimeout + 5*time.Second // it gives up by itself, with ErrPDF
+	}
 	fi, err := os.Stat(comicPath)
 	if err != nil {
 		return scanFileTimeout
@@ -607,9 +618,19 @@ func extractMetadataAndCover(comicPath, thumbPath string) (issueMetadata, bool) 
 		m  issueMetadata
 		ok bool
 	}
+	if archive.IsPDF(comicPath) {
+		archive.PreparePDF() // slow once; not this file's fault, so not on its clock
+	}
 	ch := make(chan result, 1)
 	go func() {
 		ar, err := archive.Open(comicPath)
+		if errors.Is(err, archive.ErrPDF) {
+			// The drive is fine, this PDF isn't: a folder of locked PDFs
+			// must not look like an unplugged drive and abort the scan.
+			log.Printf("scanner: %s: %v", comicPath, err)
+			ch <- result{ok: true}
+			return
+		}
 		if err != nil {
 			ch <- result{ok: false}
 			return

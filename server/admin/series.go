@@ -98,7 +98,7 @@ func (a *Admin) handleSeries(w http.ResponseWriter, r *http.Request) {
 				}
 
 				name := iss.Name
-				for _, ext := range []string{".cbz", ".cbr", ".CBZ", ".CBR"} {
+				for _, ext := range []string{".cbz", ".cbr", ".pdf", ".CBZ", ".CBR", ".PDF"} {
 					name = strings.TrimSuffix(name, ext)
 				}
 

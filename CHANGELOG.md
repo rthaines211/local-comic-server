@@ -4,6 +4,11 @@
 
 ### New
 
+- **PDF comics.** PDFs in a series folder are listed, with covers, and read
+  like any other comic in SpinRack and over OPDS. The next scan adds the ones
+  you already have, except where the same comic is there as a CBZ or CBR. See
+  [PDFs](docs/CONFIG.md#pdfs) for the limits. Nothing to install: the PDF
+  engine (PDFium) is part of the server.
 - **Let an AI app suggest what to read next.** `-mcp` starts LCS as a
   helper that answers an AI app (such as Claude) over standard input and
   output, using your reading history from another LCS server. It changes

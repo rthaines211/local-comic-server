@@ -33,7 +33,7 @@ class GutterServer < Formula
       # LCS (Local Comic Server) config for Homebrew. Edit, then: brew services restart gutter-server
       port: 8081
 
-      # The folder that holds one folder per series, CBZ/CBR files inside.
+      # The folder that holds one folder per series, CBZ, CBR or PDF files inside.
       comic_dirs:
         - /path/to/your/comics
 

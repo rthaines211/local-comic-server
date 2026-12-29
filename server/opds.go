@@ -12,7 +12,7 @@ package server
 //	/opds/reading          in-progress issues (acquisition)
 //	/opds/search?q=        series search (navigation)
 //	/opds/opensearch.xml   OpenSearch description for /opds/search
-//	/opds/download/{id}    raw CBZ/CBR download (records the KOReader digest)
+//	/opds/download/{id}    raw CBZ/CBR/PDF download (records the KOReader digest)
 //
 // Pages stream from the existing /comics/{id}/pages/{num} endpoint (0-based,
 // matching OPDS-PSE's {pageNumber}); covers from /comics/{id}/cover and
@@ -401,8 +401,8 @@ func opdsFirstNonEmpty(vals ...string) string {
 func opdsPageCountKey(id string) string { return "opds:pages:" + id }
 
 // opdsPageCount returns an issue's page count without slow work: a cached
-// count, then the reader's own total from reading progress, then (CBZ only)
-// opening the zip's central directory. CBR counts aren't computed here
+// count, then the reader's own total from reading progress, then (CBZ and PDF
+// only) opening the file, which reads just its index. CBR counts aren't computed here
 // because opening a CBR may extract the whole archive; those issues get a
 // PSE link once they've been opened (progress or cache), and are always
 // downloadable.
@@ -417,14 +417,14 @@ func (s *Server) opdsPageCount(id, filename string, p *store.Progress) int {
 	if p != nil && p.TotalPages > 0 {
 		return p.TotalPages
 	}
-	if !strings.EqualFold(filepath.Ext(filename), ".cbz") {
+	if !strings.EqualFold(filepath.Ext(filename), ".cbz") && !archive.IsPDF(filename) {
 		return 0
 	}
 	abs, err := s.resolveComicPath(id)
 	if err != nil {
 		return 0
 	}
-	zr, err := archive.OpenCBZ(abs)
+	zr, err := archive.Open(abs)
 	if err != nil {
 		return 0
 	}

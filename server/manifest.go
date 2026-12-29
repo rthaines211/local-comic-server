@@ -36,7 +36,12 @@ func (s *Server) HandleComicManifest(w http.ResponseWriter, r *http.Request) {
 		}
 		cached.mu.Lock()
 		out := make([]manifestPage, cached.reader.PageCount())
+		sizer, _ := cached.reader.(interface{ PageSize(int) (w, h int) })
 		for i := range out {
+			if sizer != nil { // a PDF: every page would have to be drawn
+				out[i].Width, out[i].Height = sizer.PageSize(i)
+				continue
+			}
 			rc, _, err := cached.reader.PageAt(i)
 			if err != nil {
 				continue

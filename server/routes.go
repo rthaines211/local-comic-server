@@ -141,7 +141,7 @@ var RouteRegistry = []RouteInfo{
 	{"GET", "/opds/series/{id}", "OPDS", "OPDS acquisition feed of a series' issues, with PSE streaming"},
 	{"GET", "/opds/recent", "OPDS", "OPDS recently added series"},
 	{"GET", "/opds/reading", "OPDS", "OPDS in-progress issues"},
-	{"GET", "/opds/download/{id}", "OPDS", "Download the raw CBZ/CBR (records its KOReader digest)"},
+	{"GET", "/opds/download/{id}", "OPDS", "Download the raw CBZ/CBR/PDF (records its KOReader digest)"},
 	{"GET", "/kosync/healthcheck", "KOReader", "kosync liveness (no auth)"},
 	{"POST", "/kosync/users/create", "KOReader", "kosync register: succeeds with the Gutter password"},
 	{"GET", "/kosync/users/auth", "KOReader", "kosync login check (x-auth-user / x-auth-key)"},

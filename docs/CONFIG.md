@@ -54,7 +54,7 @@ app starts it and sets these itself; set them only to run it by hand.
 | `db_path` | `gutter.db` | SQLite database (`/data/gutter.db` in the container). |
 | `cover_dir` | `covers/` next to the DB | Cover thumbnails. |
 | `scan_interval` | `30m` | Same as `GUTTER_SCAN_INTERVAL`. |
-| `cbr_cache_max_gb` | `2` | Disk cache for unpacked CBR files. |
+| `cbr_cache_max_gb` | `2` | Disk cache for unpacked CBR files and drawn PDF pages. |
 | `scan_file_delay_ms` | `0` | Pause between files during a scan, to go easy on slow drives. |
 | `localcv_db_path` | unset | Your ComicVine dump. Matching is off without it. |
 | `gcd_db_path` | unset | Optional Grand Comics Database dump. |
@@ -70,6 +70,21 @@ See [`config.example.yaml`](../config.example.yaml).
 
 An empty library scans on first start. `http://<host>:8081/` shows a status
 page with progress until the scan finishes.
+
+## PDFs
+
+LCS draws each PDF page as a JPEG the first time it's asked for (2048 pixels
+wide, or 3072 high for a two-page spread) and keeps it in the disk cache.
+
+- When a folder has `X 001.pdf` beside `X 001.cbz` or `X 001.cbr`, only the CBZ
+  or CBR is listed: it has the original images.
+- A PDF over 2 GB, one that needs a password to open, or a damaged one is
+  listed but can't be read; the log says why.
+- A PDF has no ComicInfo.xml, so its series and number come from the folder
+  and file name, and writeback leaves the file alone. The first-page match
+  against a ComicVine dump doesn't work for PDFs either; matching by name does.
+- Drawing takes up to about 0.5 GB of memory. On the first PDF after an
+  install, LCS prepares its PDF engine, which takes a few seconds.
 
 ## Metadata
 

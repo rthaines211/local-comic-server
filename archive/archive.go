@@ -16,6 +16,9 @@ type Reader interface {
 	Close() error
 }
 
+// IsPDF reports whether a file name is a PDF's.
+func IsPDF(name string) bool { return strings.EqualFold(filepath.Ext(name), ".pdf") }
+
 // Open returns the appropriate Reader for the given comic file path.
 func Open(path string) (Reader, error) {
 	ext := strings.ToLower(filepath.Ext(path))
@@ -24,6 +27,8 @@ func Open(path string) (Reader, error) {
 		return OpenCBZ(path)
 	case ".cbr":
 		return OpenCBR(path)
+	case ".pdf":
+		return OpenPDF(path)
 	default:
 		return nil, fmt.Errorf("unsupported format: %s", ext)
 	}
