@@ -13,6 +13,10 @@
   as they are, and a queue or collection that held the annuals holds the
   series. See [Annuals](README.md#annuals). When you pick a Comic Vine volume
   of annuals for a folder of annuals, its files now match by number too.
+- **Comic ePUBs.** ePUBs whose pages are pictures, as manga shops sell them,
+  are listed with covers and read like any other comic, right to left when the
+  book says so. Novels and copy-locked ePUBs are left out. See
+  [ePUBs](docs/CONFIG.md#epubs) for the limits.
 - **PDF comics.** PDFs in a series folder are listed, with covers, and read
   like any other comic in SpinRack and over OPDS. The next scan adds the ones
   you already have, except where the same comic is there as a CBZ or CBR. See

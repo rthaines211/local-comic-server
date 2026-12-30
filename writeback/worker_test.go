@@ -2,6 +2,7 @@ package writeback
 
 import (
 	"archive/zip"
+	"bytes"
 	"database/sql"
 	"os"
 	"path/filepath"
@@ -370,6 +371,28 @@ func TestProcessOneMarksError(t *testing.T) {
 	}
 	if status != "pending" {
 		t.Errorf("status after 1 error: want 'pending', got %q", status)
+	}
+}
+
+// An ePUB must not be taken for a CBR: that one is converted and deleted.
+func TestProcessOneLeavesEPUBsAlone(t *testing.T) {
+	st, libRoot := setupTestStore(t)
+	seedIssue(t, st, libRoot, "Manga", "issue.epub", store.IssueMetadataPatch{})
+	book, err := os.ReadFile("../archive/testdata/epub/kcc.epub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(libRoot, "Manga")
+	os.MkdirAll(dir, 0o755)
+	os.WriteFile(filepath.Join(dir, "issue.epub"), book, 0o644)
+
+	New(st, []string{libRoot}, t.TempDir(), time.Millisecond, nil).ProcessOne()
+	after, err := os.ReadFile(filepath.Join(dir, "issue.epub"))
+	if err != nil || !bytes.Equal(after, book) {
+		t.Errorf("the book was changed: %v", err)
+	}
+	if files, _ := os.ReadDir(dir); len(files) != 1 {
+		t.Errorf("%d files", len(files))
 	}
 }
 

@@ -44,6 +44,9 @@ type ComicInfo struct {
 	Pages       []ComicPage `xml:"Pages>Page" json:"-"`
 	Chapters    []Chapter   `xml:"-" json:"chapters,omitempty"`
 
+	// ReadingDirection is "rtl" when the book itself says so (an ePUB can).
+	ReadingDirection string `xml:"-" json:"reading_direction,omitempty"`
+
 	// Unknown captures any ComicInfo child element this struct does not model
 	// (Notes, Web, Characters, Teams, StoryArc, AgeRating, LanguageISO, Count,
 	// AlternateSeries, Imprint, ScanInformation, …) so writeback preserves

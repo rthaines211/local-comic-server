@@ -627,7 +627,7 @@ func (s *Server) issueRows(series *store.Series) []IssueResponse {
 
 func extractIssueNumber(comicPath string) string {
 	ext := strings.ToLower(filepath.Ext(comicPath))
-	if ext != ".cbz" && ext != ".cbr" {
+	if ext != ".cbz" && ext != ".cbr" && ext != ".epub" {
 		return ""
 	}
 
@@ -666,6 +666,7 @@ func (s *Server) HandleScanStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	snap := s.Admin.ScanState.Snapshot()
+	snap.LockedEPUBs = lockedEPUBs(s.ComicDirs)
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(snap)
 }

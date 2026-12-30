@@ -86,6 +86,23 @@ wide, or 3072 high for a two-page spread) and keeps it in the disk cache.
 - Drawing takes up to about 0.5 GB of memory. On the first PDF after an
   install, LCS prepares its PDF engine, which takes a few seconds.
 
+## ePUBs
+
+LCS reads comic ePUBs: books whose pages are pictures, as manga shops sell them
+and Kindle Comic Converter and calibre make them. Pages come in the book's own
+reading order, and SpinRack turns them right to left when the book says so.
+
+- A page of text only, such as the credits, is left out.
+- A novel isn't listed. Nor is a picture book whose words are text laid over
+  the pictures, because the words would be missing.
+- A copy-locked ePUB from a store can't be opened and isn't listed. The log and
+  `/library/refresh/status` (`locked_epubs`) name it.
+- When a folder has `X 001.epub` beside `X 001.cbz` or `X 001.cbr`, only the CBZ
+  or CBR is listed. Beside `X 001.pdf`, only the ePUB is.
+- Writers, artists, publisher, genres and date come from the book. The series
+  is still the folder, and the number comes from the file name first. Writeback
+  leaves the file alone.
+
 ## Metadata
 
 LCS reads ComicInfo.xml from your files. Matching and enrichment need your

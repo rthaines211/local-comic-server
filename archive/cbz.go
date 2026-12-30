@@ -15,6 +15,7 @@ type CBZReader struct {
 	zr       *zip.ReadCloser
 	pages    []*zip.File
 	comicXML []byte
+	types    map[*zip.File]string // for pages whose name doesn't say; see OpenEPUB
 }
 
 var imageExts = map[string]string{
@@ -73,6 +74,9 @@ func (r *CBZReader) PageAt(index int) (io.ReadCloser, string, error) {
 	f := r.pages[index]
 	ext := strings.ToLower(filepath.Ext(f.Name))
 	contentType := imageExts[ext]
+	if contentType == "" {
+		contentType = r.types[f]
+	}
 	rc, err := f.Open()
 	if err != nil {
 		return nil, "", fmt.Errorf("opening page %d: %w", index, err)

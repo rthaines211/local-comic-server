@@ -132,12 +132,16 @@ func (s *Server) readComicInfo(id string) (*metadata.ComicInfo, error) {
 	cached.mu.Lock()
 	info, err := metadata.ParseComicInfo(cached.reader.ComicInfoXML())
 	pageCount := cached.reader.PageCount()
+	epub, _ := cached.reader.(*archive.EPUBReader)
 	cached.mu.Unlock()
 	if err != nil {
 		return nil, err
 	}
 	if info.PageCount == 0 {
 		info.PageCount = pageCount
+	}
+	if epub != nil && epub.RightToLeft {
+		info.ReadingDirection = "rtl"
 	}
 	s.Cache.Set(cacheKey, info)
 	return info, nil
@@ -224,6 +228,8 @@ func (s *Server) HandleDownloadComic(w http.ResponseWriter, r *http.Request) {
 		contentType = "application/x-cb7"
 	case ".pdf":
 		contentType = "application/pdf"
+	case ".epub":
+		contentType = "application/epub+zip"
 	}
 
 	w.Header().Set("Content-Type", contentType)
