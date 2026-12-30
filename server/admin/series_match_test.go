@@ -132,7 +132,7 @@ func (e *keyEnv) titles(t *testing.T) string {
 
 func TestKeyPickReplacesAWrongMatch(t *testing.T) {
 	e := newKeyEnv(t)
-	if m := e.match(t, "nc"); m.State != matchWaiting || m.Query != "Night Courier" || m.IssueCount != 2 {
+	if m := e.match(t, "nc"); m.State != matchWaiting || m.Name != "Night Courier (2019)" {
 		t.Fatalf("before = %+v", m)
 	}
 	e.post(t, "/review/nc/volume", `{"source":"comicvine","volume_id":"11"}`, 204)
@@ -181,6 +181,7 @@ func TestKeyUnsureSeriesAreListedWithTheirCandidates(t *testing.T) {
 	e := newKeyEnv(t)
 	must(t, e.st.UpsertSeries(store.Series{ID: "pm", Name: "Paper Moons", FolderPath: "/pm"}))
 	must(t, e.st.UpsertSeries(store.Series{ID: "zz", Name: "Zed", FolderPath: "/zz"}))
+	must(t, e.st.UpsertSeries(store.Series{ID: "new", Name: "Just Added", FolderPath: "/new"})) // the worker hasn't seen it
 	for id, st := range map[string]string{"nc": "queued", "pm": "unmatched", "zz": "queued"} {
 		must(t, e.st.SetEnrichmentState(id, st, 0))
 	}
@@ -199,7 +200,7 @@ func TestKeyUnsureSeriesAreListedWithTheirCandidates(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
 		t.Fatal(err)
 	}
-	if out.Count != 2 || out.Waiting != 1 || out.Problem != "" {
+	if out.Count != 2 || out.Waiting != 2 || out.Problem != "" {
 		t.Fatalf("list = %s", w.Body)
 	}
 	nc, pm := out.Items[0], out.Items[1]

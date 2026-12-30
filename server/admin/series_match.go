@@ -26,10 +26,6 @@ import (
 type SeriesMatchInfo struct {
 	SeriesID string `json:"series_id"`
 	Name     string `json:"name"`
-	// Query is the words to start a search with.
-	Query      string `json:"query"`
-	IssueCount int    `json:"issue_count"`
-	CoverURL   string `json:"local_cover_url"`
 	// State: matched; unsure (needs a person); no_match (nothing found);
 	// skipped (a person said it has none); waiting (not looked up yet);
 	// collection (a folder of separate books).
@@ -58,8 +54,7 @@ func (a *Admin) apiReviewGet(w http.ResponseWriter, r *http.Request) {
 		apiFail(w, err)
 		return
 	}
-	info := SeriesMatchInfo{SeriesID: id, Name: s.Name, Query: enrichment.SearchName(s.Name),
-		IssueCount: s.IssueCount, CoverURL: "/library/" + id + "/cover", State: matchWaiting}
+	info := SeriesMatchInfo{SeriesID: id, Name: s.Name, State: matchWaiting}
 	fill := a.fillMatch
 	if a.Match == nil {
 		fill = a.vineFillMatch
@@ -292,12 +287,12 @@ func (a *Admin) vineReviewList(w http.ResponseWriter) {
 		}
 		items = append(items, it)
 	}
-	counts, err := a.Store.CountEnrichmentByStatus()
+	waiting, err := a.Store.CountSeriesNotLookedUp()
 	if err != nil {
 		apiFail(w, err)
 		return
 	}
-	out := map[string]any{"count": len(items), "items": items, "waiting": counts["queued"]}
+	out := map[string]any{"count": len(items), "items": items, "waiting": waiting}
 	if p := a.Vine.Problem(); errors.Is(p, comicvine.ErrKey) {
 		out["problem"] = "key"
 	}

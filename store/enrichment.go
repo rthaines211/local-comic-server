@@ -217,6 +217,18 @@ func (s *Store) CountEnrichmentByStatus() (map[string]int, error) {
 	return counts, rows.Err()
 }
 
+// CountSeriesNotLookedUp is how many series the worker still has to ask
+// ComicVine about, those it hasn't queued yet included.
+func (s *Store) CountSeriesNotLookedUp() (int, error) {
+	var n int
+	err := s.db.QueryRow(`
+		SELECT COUNT(*) FROM series se
+		LEFT JOIN enrichment_state es ON es.series_id = se.id
+		WHERE es.status IS NULL OR es.status = 'queued'
+	`).Scan(&n)
+	return n, err
+}
+
 func (s *Store) ListPendingReview() ([]EnrichmentState, error) {
 	return s.listEnrichmentStates("pending_review")
 }

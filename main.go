@@ -315,6 +315,9 @@ func main() {
 			return // a failed scan (drive gone) must not drive the pipeline
 		}
 		log.Println("scheduled scan complete")
+		if srv.Enrichment != nil {
+			srv.Enrichment.Kick() // look up what's new now, not at the next poll
+		}
 		if cfg.AutoPipeline {
 			if err := adm.RunPipeline(context.Background()); err != nil {
 				log.Printf("pipeline: %v", err)

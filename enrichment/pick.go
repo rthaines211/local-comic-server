@@ -2,7 +2,6 @@ package enrichment
 
 import (
 	"sort"
-	"strings"
 
 	"github.com/rthaines211/gutter-server/comicvine"
 	"github.com/rthaines211/gutter-server/store"
@@ -35,12 +34,6 @@ func (w *Worker) Search(query string, series *store.Series) ([]Candidate, error)
 		out = append(out, NewCandidate(v))
 	}
 	return out, nil
-}
-
-// SearchName is the words to look a series up by: its name without the year
-// and other brackets, which ComicVine's search takes literally.
-func SearchName(name string) string {
-	return strings.TrimSpace(spaceRe.ReplaceAllString(parenRe.ReplaceAllString(name, " "), " "))
 }
 
 // Pick makes volumeID the series' match, in place of any it has. Nothing

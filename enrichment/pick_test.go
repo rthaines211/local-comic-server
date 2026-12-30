@@ -8,19 +8,6 @@ import (
 	"github.com/rthaines211/gutter-server/store"
 )
 
-func TestSearchName(t *testing.T) {
-	for in, want := range map[string]string{
-		"Night Courier (2019)":        "Night Courier",
-		"Night Courier":               "Night Courier",
-		"Night (UK) Courier  (2019) ": "Night Courier",
-		"(2019)":                      "",
-	} {
-		if got := SearchName(in); got != want {
-			t.Errorf("SearchName(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
-
 // slowVine lets a test act while the worker waits for ComicVine.
 type slowVine struct {
 	*fakeVine
