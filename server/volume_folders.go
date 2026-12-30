@@ -109,7 +109,7 @@ func partOf(e seriesEntry, isRoot map[string]bool) (dir string, part seriesPart,
 // parts of the series above them. What the database already holds for such a
 // folder moves with it: see adoptParts. protected says a stored series must
 // be left alone in this scan.
-func joinVolumeFolders(st *store.Store, entries []seriesEntry, isRoot map[string]bool, coverDir string, protected func(*store.Series) bool, note func(string)) []seriesEntry {
+func joinVolumeFolders(st *store.Store, ids scanIDs, entries []seriesEntry, isRoot map[string]bool, coverDir string, protected func(*store.Series) bool, note func(string)) []seriesEntry {
 	type group struct {
 		dir   string
 		root  string
@@ -152,7 +152,7 @@ func joinVolumeFolders(st *store.Store, entries []seriesEntry, isRoot map[string
 		if g := groups[target[i]]; g != nil {
 			e = head(g)
 		}
-		id := entryID(e)
+		id := ids.of(e)
 		if _, ok := owner[id]; ok {
 			continue
 		}
@@ -179,20 +179,20 @@ func joinVolumeFolders(st *store.Store, entries []seriesEntry, isRoot map[string
 	sort.Strings(dirs)
 	for _, dir := range dirs {
 		g := groups[dir]
-		id := entryID(head(g))
+		id := ids.of(head(g))
 		onlySpecials := len(head(g).comics) == 0
 		for _, p := range g.parts {
 			onlySpecials = onlySpecials && p.kind == specialsFolder
 		}
 		// A lone "Specials" says little: the folder above it may be a
-		// publisher's. A name with no Latin letters or digits has no id.
-		if onlySpecials || owner[id] != g.root || slugify(filepath.Base(dir)) == "" {
+		// publisher's.
+		if onlySpecials || owner[id] != g.root {
 			continue
 		}
-		for _, p := range adoptParts(st, id, head(g), g.parts, coverDir, protected, note) {
+		for _, p := range adoptParts(st, ids, id, head(g), g.parts, coverDir, protected, note) {
 			joined[dir] = append(joined[dir], p)
 			moved[p.dir] = true
-			listed[entryID(p.seriesEntry)] = p.seriesEntry
+			listed[ids.of(p.seriesEntry)] = p.seriesEntry
 		}
 	}
 
@@ -208,7 +208,7 @@ func joinVolumeFolders(st *store.Store, entries []seriesEntry, isRoot map[string
 		if moved[e.dir] || done[e.dir] {
 			continue
 		}
-		if p, ok := listed[entryID(e)]; ok {
+		if p, ok := listed[ids.of(e)]; ok {
 			// The same volume in another library folder: its comics would have
 			// the ids of the ones already listed.
 			note(fmt.Sprintf("skipping %s: same volume as %s in another library folder", e.dir, p.dir))
@@ -223,7 +223,7 @@ func joinVolumeFolders(st *store.Store, entries []seriesEntry, isRoot map[string
 // database holds for each into it. A part stays a series of its own when
 // joining would lose something: it is matched to another book than the rest,
 // or has details typed in by hand that the others don't share.
-func adoptParts(st *store.Store, id string, head seriesEntry, parts []seriesPart, coverDir string, protected func(*store.Series) bool, note func(string)) []seriesPart {
+func adoptParts(st *store.Store, ids scanIDs, id string, head seriesEntry, parts []seriesPart, coverDir string, protected func(*store.Series) bool, note func(string)) []seriesPart {
 	parent, err := st.GetSeries(id)
 	exists := err == nil
 	if (err != nil && !errors.Is(err, store.ErrNotFound)) || (exists && protected(parent)) {
@@ -231,7 +231,7 @@ func adoptParts(st *store.Store, id string, head seriesEntry, parts []seriesPart
 		// has no row of its own and must not be given one.
 		var in []seriesPart
 		for _, p := range parts {
-			if _, err := st.GetSeries(entryID(p.seriesEntry)); errors.Is(err, store.ErrNotFound) {
+			if _, err := st.GetSeries(ids.of(p.seriesEntry)); errors.Is(err, store.ErrNotFound) {
 				in = append(in, p)
 			}
 		}
@@ -250,7 +250,7 @@ func adoptParts(st *store.Store, id string, head seriesEntry, parts []seriesPart
 	apart := map[string]bool{}                // it stays its own series
 	carrier := ""                             // whose match and details the series takes
 	for _, p := range parts {
-		pid := entryID(p.seriesEntry)
+		pid := ids.of(p.seriesEntry)
 		s, err := st.GetSeries(pid)
 		if errors.Is(err, store.ErrNotFound) {
 			continue
@@ -270,7 +270,7 @@ func adoptParts(st *store.Store, id string, head seriesEntry, parts []seriesPart
 	}
 	if carrier == "" && !fromParent && !exists {
 		for _, p := range parts { // "don't match this" is a decision too
-			if pid := entryID(p.seriesEntry); claims[pid].DontMatch {
+			if pid := ids.of(p.seriesEntry); claims[pid].DontMatch {
 				carrier = pid
 				break
 			}
@@ -280,7 +280,7 @@ func adoptParts(st *store.Store, id string, head seriesEntry, parts []seriesPart
 	var in []seriesPart
 	merged := map[string]bool{}
 	for _, p := range parts {
-		pid := entryID(p.seriesEntry)
+		pid := ids.of(p.seriesEntry)
 		c, hasRow := claims[pid]
 		if hasRow && !merged[pid] && !apart[pid] {
 			if !c.Within(keep) {

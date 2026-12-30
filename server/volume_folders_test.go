@@ -206,13 +206,13 @@ func TestScanLeavesOtherFoldersApart(t *testing.T) {
 		"Superman/Annuals/Superman Annual 1.cbz",
 		"Marvel/Specials/Holiday.cbz", // a publisher's folder, not a series
 		"Volume 1/Loose 1.cbz",        // directly in the library folder
-		"ナルト/Volume 1/a.cbz",          // no id to give the series
+		"ナルト/Volume 1/a.cbz",          // a series like any other
 		"Split/Volume 1/Split 1.cbz",
 	)
 	addComics(t, other, "Split/Volume 2/Split 2.cbz") // ids are relative to one library folder
 	scan(t, srv, root, other)
 	wantSeries(t, srv.Store, "batman--batman-vol-1-1940", "batman--batman-vol-2-2011", "batman--annuals",
-		"superman--annuals", "marvel--specials", "volume-1", "--volume-1", "split", "split--volume-2")
+		"superman--annuals", "marvel--specials", "volume-1", store.SlugifyName("ナルト"), "split", "split--volume-2")
 	for _, id := range seriesIDs(t, srv.Store) {
 		if got := issuePaths(t, srv.Store, id); len(got) != 1 {
 			t.Errorf("%s = %q", id, got)
