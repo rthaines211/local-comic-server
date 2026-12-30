@@ -156,7 +156,8 @@ func (w *Worker) processOne() (bool, error) {
 		return true, w.apply(series, state.ChosenVolumeID, "confirmed")
 	}
 
-	results, err := w.Client.SearchVolumes(series.Name)
+	name, year := lookup(series)
+	results, err := w.Client.SearchVolumes(name)
 	if w.note(err) != nil {
 		// Stays queued; backoff via recorded attempt. A key or limit problem
 		// is the same for every series, so wait instead of asking for each.
@@ -165,7 +166,7 @@ func (w *Worker) processOne() (bool, error) {
 	if !w.stillQueued(series.ID) {
 		return true, nil
 	}
-	d := Match(series.Name, series.Year, series.IssueCount, results)
+	d := Match(name, year, series.IssueCount, results)
 	switch {
 	case d.Auto:
 		return true, w.apply(series, d.Volume.ID, "auto")

@@ -8,6 +8,47 @@ import (
 	"github.com/rthaines211/gutter-server/store"
 )
 
+func TestLookup(t *testing.T) {
+	for _, c := range []struct {
+		in       string
+		fileYear int
+		name     string
+		year     int
+	}{
+		{"Night Courier (2019)", 0, "Night Courier", 2019},
+		{"Night Courier (2019)", 2021, "Night Courier", 2019}, // an issue's own year
+		{"Night Courier", 2021, "Night Courier", 2021},
+		{"Night (UK) Courier  (2019) ", 0, "Night Courier", 2019},
+		{"Night Courier (2019-2021)", 0, "Night Courier", 0},
+		{"(2019)", 0, "(2019)", 2019},
+	} {
+		name, year := lookup(&store.Series{Name: c.in, Year: c.fileYear})
+		if name != c.name || year != c.year {
+			t.Errorf("lookup(%q, %d) = %q %d, want %q %d", c.in, c.fileYear, name, year, c.name, c.year)
+		}
+	}
+}
+
+// The year in a folder's name tells two series of one name apart.
+func TestWorkerUsesTheFoldersYear(t *testing.T) {
+	st, fake, w := newWorkerTest(t)
+	seed(t, st, "nc", "Night Courier (2019)", 0, 1)
+	if _, err := st.EnqueueMissingEnrichment(); err != nil {
+		t.Fatal(err)
+	}
+	fake.searchResults["Night Courier"] = []comicvine.Volume{
+		{ID: 11, Name: "Night Courier", StartYear: 1988, CountOfIssues: 4},
+		{ID: 12, Name: "Night Courier", StartYear: 2019, CountOfIssues: 24},
+	}
+	fake.volumes[12] = &comicvine.VolumeDetail{Volume: comicvine.Volume{ID: 12, Name: "Night Courier", StartYear: 2019}}
+	if _, err := w.processOne(); err != nil {
+		t.Fatal(err)
+	}
+	if e, err := st.GetSeriesEnrichment("nc"); err != nil || e.VolumeID != 12 || e.Status != "auto" {
+		t.Errorf("matched to %+v, %v", e, err)
+	}
+}
+
 // slowVine lets a test act while the worker waits for ComicVine.
 type slowVine struct {
 	*fakeVine

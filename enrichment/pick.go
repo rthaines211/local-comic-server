@@ -25,8 +25,9 @@ func (w *Worker) Search(query string, series *store.Series) ([]Candidate, error)
 		return nil, err
 	}
 	if series != nil {
+		_, year := lookup(series)
 		sort.SliceStable(vols, func(i, j int) bool {
-			return score(query, series.Year, series.IssueCount, vols[i]) > score(query, series.Year, series.IssueCount, vols[j])
+			return score(query, year, series.IssueCount, vols[i]) > score(query, year, series.IssueCount, vols[j])
 		})
 	}
 	out := make([]Candidate, 0, len(vols))

@@ -65,7 +65,8 @@
   another series at all.
 - The ComicVine worker could replace a match you had confirmed with its own
   guess, and gave up for good on a series after five failed lookups. It now
-  leaves your matches alone, waits when the key is refused or the hour's
+  uses the year in a folder's name (`Batman (2016)`) to tell series of one name
+  apart, leaves your matches alone, waits when the key is refused or the hour's
   lookups are used up, and tries again after a restart.
 - Picking a match in Review saves that match or nothing. The server could
   confirm another series than the one picked, or a Grand Comics Database
