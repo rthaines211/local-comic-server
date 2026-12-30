@@ -134,8 +134,9 @@ func (w *Worker) process(comicID string) (string, error) {
 	// root by folder name could hit a same-named folder in another root.
 	path := filepath.Join(src.Dir, src.Filename)
 
-	// PDFs have no ComicInfo.xml — DB-only metadata is the whole story for PDFs.
-	if strings.EqualFold(filepath.Ext(path), ".pdf") {
+	// PDFs and ePUBs have no ComicInfo.xml — DB-only metadata is the whole story
+	// for them. An ePUB must not fall through: converting it deletes the book.
+	if archive.IsPDF(path) || archive.IsEPUB(path) {
 		return comicID, nil
 	}
 

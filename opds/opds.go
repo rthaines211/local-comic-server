@@ -19,6 +19,7 @@ const (
 	TypeCBZ         = "application/vnd.comicbook+zip"
 	TypeCBR         = "application/vnd.comicbook-rar"
 	TypePDF         = "application/pdf"
+	TypeEPUB        = "application/epub+zip"
 	TypeJPEG        = "image/jpeg"
 
 	// ContentType is what feed responses are served as.
@@ -297,6 +298,8 @@ func MimeForExt(ext string) string {
 		return TypeCBR
 	case "pdf":
 		return TypePDF
+	case "epub":
+		return TypeEPUB
 	default:
 		return "application/octet-stream"
 	}

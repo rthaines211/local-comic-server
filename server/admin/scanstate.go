@@ -31,6 +31,8 @@ type ScanSnapshot struct {
 	RemovedCount    int            `json:"removed_count"`
 	WarningCount    int            `json:"warning_count"`
 	LogEntries      []ScanLogEntry `json:"log_entries"`
+	// File names of copy-locked ePUBs that can't be listed; set by the handler.
+	LockedEPUBs []string `json:"locked_epubs"`
 }
 
 type ScanState struct {

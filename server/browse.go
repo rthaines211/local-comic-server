@@ -20,9 +20,10 @@ type BrowseItem struct {
 }
 
 var comicExts = map[string]bool{
-	".cbz": true,
-	".cbr": true,
-	".pdf": true,
+	".cbz":  true,
+	".cbr":  true,
+	".pdf":  true,
+	".epub": true,
 }
 
 func (s *Server) HandleBrowse(w http.ResponseWriter, r *http.Request) {
