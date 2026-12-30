@@ -448,8 +448,9 @@ func describe(snap *Snapshot, s *server.SyncSeriesResponse) (info seriesInfo, la
 			unread++
 		}
 	}
-	if next := nextIssue(snap, s.Issues); next >= 0 {
-		iss := describeIssue(snap, s.Issues[next])
+	order := server.ReadingOrder(s.Issues)
+	if next := nextIssue(snap, order); next >= 0 {
+		iss := describeIssue(snap, order[next])
 		info.NextIssue = &iss
 	}
 	info.ID, info.Name, info.Year = s.ID, s.Name, s.Year

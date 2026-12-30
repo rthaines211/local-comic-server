@@ -33,7 +33,7 @@ func (s *Server) HandleSearch(w http.ResponseWriter, r *http.Request) {
 		Issues []searchIssue  `json:"issues"`
 	}{[]searchSeries{}, []searchIssue{}}
 	if q != "" {
-		all, err := s.Store.ListSeries()
+		all, err := s.Store.ListShownSeries()
 		if err != nil {
 			writeInternalError(w, err)
 			return
@@ -49,7 +49,15 @@ func (s *Server) HandleSearch(w http.ResponseWriter, r *http.Request) {
 			writeInternalError(w, err)
 			return
 		}
+		parents, err := s.Store.AnnualParents()
+		if err != nil {
+			writeInternalError(w, err)
+			return
+		}
 		for _, h := range hits {
+			if p := parents[h.SeriesID]; p != "" {
+				h.SeriesID = p // where it opens; the name still says which annual
+			}
 			out.Issues = append(out.Issues, searchIssue{h, "/comics/" + h.ID + "/cover"})
 		}
 	}

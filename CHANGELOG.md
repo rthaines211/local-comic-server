@@ -4,6 +4,15 @@
 
 ### New
 
+- **Annuals are part of their series.** `Batman Annual (2016)` beside
+  `Batman (2016)`, or an `Annuals` folder inside it, now shows in that series,
+  after the regular issues, instead of as a series of its own. LCS puts them
+  together on the next scan when it's sure which series they belong to, and
+  you can undo it or choose yourself. "Next issue" in SpinRack opens an annual
+  when it came out, or where you say. Files, matches and reading progress stay
+  as they are, and a queue or collection that held the annuals holds the
+  series. See [Annuals](README.md#annuals). When you pick a Comic Vine volume
+  of annuals for a folder of annuals, its files now match by number too.
 - **PDF comics.** PDFs in a series folder are listed, with covers, and read
   like any other comic in SpinRack and over OPDS. The next scan adds the ones
   you already have, except where the same comic is there as a CBZ or CBR. See
@@ -29,8 +38,7 @@
   series folder (`Naruto/Volume 1`, `Naruto/v02`, `Naruto/Specials`) are now
   one series, in reading order: volumes, then loose chapters, then specials.
   Before, each folder was a series of its own. A folder with a year in its
-  name (`Batman/Batman Vol. 2 (2011)`) is still its own series, and so is
-  `Annuals`. Nothing on disk moves. The next scan joins folders you already
+  name (`Batman/Batman Vol. 2 (2011)`) is still its own series. Nothing on disk moves. The next scan joins folders you already
   had, and reading progress, bookmarks, queues, collections and matches stay.
   Folders matched to different books, or with details you typed in for just
   one of them, stay apart: change the match and scan again to join them. A

@@ -59,9 +59,11 @@ func (r *Runner) FillConfirmed(ctx context.Context, s store.Series) (FillResult,
 		has[im.IssueID] = true
 	}
 	folder := parse.ParseFolder(baseName(s.FolderPath, s.Name))
+	ownAnnuals := r.annualVolume(folder, m.Source, m.VolumeID)
 
 	// items is every unmatched issue; numbered is the subset the number
-	// passes may bind. Annuals bind only by first-page hash (spec §2).
+	// passes may bind. Annuals bind only by first-page hash (spec §2), except
+	// in a folder of annuals whose volume is those annuals.
 	var items, numbered []unmatchedIssue
 	for _, iss := range issues {
 		// Every issue, matched or not (Ruling E): a touched series then
@@ -74,7 +76,7 @@ func (r *Runner) FillConfirmed(ctx context.Context, s store.Series) (FillResult,
 			continue
 		}
 		items = append(items, unmatchedIssue{iss, f})
-		if f.Format != "annual" {
+		if f.Format != "annual" || ownAnnuals {
 			numbered = append(numbered, unmatchedIssue{iss, f})
 		}
 	}
@@ -108,7 +110,7 @@ func (r *Runner) FillConfirmed(ctx context.Context, s store.Series) (FillResult,
 				bound[u.iss.ID] = true // settled: not unbound, not retried below
 				continue
 			}
-			if !hit && u.file.Format != "annual" {
+			if !hit && (u.file.Format != "annual" || ownAnnuals) {
 				rest = append(rest, u)
 			}
 		}

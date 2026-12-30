@@ -226,7 +226,7 @@ func (s *Server) HandleStatsSummary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	allSeries, err := s.Store.ListSeries()
+	allSeries, err := s.Store.ListShownSeries()
 	if err != nil {
 		writeInternalError(w, err)
 		return

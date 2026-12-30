@@ -122,6 +122,29 @@ func migrate(db *sql.DB) error {
 		updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 	);
 
+	-- Annual series and the series they are shown in (store/annuals.go).
+	-- parent_id NULL with set_by 'user' = the user keeps it separate.
+	CREATE TABLE IF NOT EXISTS series_annuals (
+		annual_id  TEXT PRIMARY KEY REFERENCES series(id) ON DELETE CASCADE,
+		parent_id  TEXT REFERENCES series(id) ON DELETE CASCADE,
+		suggest_id TEXT NOT NULL DEFAULT '',
+		set_by     TEXT NOT NULL DEFAULT 'auto'
+	);
+	CREATE INDEX IF NOT EXISTS idx_series_annuals_parent ON series_annuals(parent_id);
+
+	-- When an issue came out, read from its file, for issues matching gave no date.
+	CREATE TABLE IF NOT EXISTS issue_file_dates (
+		issue_id TEXT PRIMARY KEY REFERENCES issues(id) ON DELETE CASCADE,
+		date     TEXT NOT NULL DEFAULT ''
+	);
+
+	-- Where the user reads an annual, instead of when it came out. No FK:
+	-- like reading progress, it outlives a file that is away for a while.
+	CREATE TABLE IF NOT EXISTS annual_order (
+		issue_id TEXT PRIMARY KEY,
+		after_id TEXT NOT NULL
+	);
+
 	CREATE TABLE IF NOT EXISTS collection_series (
 		collection_id INTEGER NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
 		series_id     TEXT NOT NULL,

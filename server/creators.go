@@ -41,8 +41,16 @@ func (s *Server) libraryCreators() (map[string]*creatorAgg, error) {
 		return nil, err
 	}
 
+	parents, err := s.Store.AnnualParents()
+	if err != nil {
+		return nil, err
+	}
+
 	byKey := make(map[string]*creatorAgg)
 	for seriesID, e := range enrichment {
+		if p := parents[seriesID]; p != "" {
+			seriesID = p // an annual's credits count for the series it is in
+		}
 		var credits []store.Creator
 		if e.Creators == "" {
 			continue
@@ -189,6 +197,13 @@ func (s *Server) HandleCreatorDetail(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			writeInternalError(w, err)
 			return
+		}
+		if parents, err := s.Store.AnnualParents(); err == nil {
+			for i := range bibliography {
+				if p := parents[bibliography[i].SeriesID]; p != "" {
+					bibliography[i].SeriesID = p
+				}
+			}
 		}
 		resp.Bibliography = bibliography
 		resp.VolumesTotal = len(bibliography)

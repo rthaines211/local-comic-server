@@ -27,6 +27,9 @@ var comicIDTables = []struct{ table, col string }{
 	{"issue_match", "issue_id"},
 	{"announced_issues", "comic_id"},
 	{"page_flags", "comic_id"},
+	{"issue_file_dates", "issue_id"},
+	{"annual_order", "issue_id"},
+	{"annual_order", "after_id"},
 }
 
 // migrateComicIDTx remaps all comic-keyed rows within an existing transaction.
@@ -127,6 +130,9 @@ func (s *Store) MigrateSeriesFolder(oldSeriesID, newSeriesID, newFolderPath, new
 		{"queue_series", "series_id"},
 		{"reading_sessions", "series_id"},
 		{"series_match", "series_id"},
+		{"series_annuals", "annual_id"},
+		{"series_annuals", "parent_id"},
+		{"series_annuals", "suggest_id"},
 	} {
 		if _, err := tx.Exec(`UPDATE OR REPLACE `+tbl.table+` SET `+tbl.col+`=? WHERE `+tbl.col+`=?`,
 			newSeriesID, oldSeriesID); err != nil {

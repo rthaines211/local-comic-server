@@ -318,6 +318,10 @@ func main() {
 			if err := adm.RunPipeline(context.Background()); err != nil {
 				log.Printf("pipeline: %v", err)
 			}
+			// What was just matched may say when a series ran.
+			if err := server.LinkAnnuals(db); err != nil {
+				log.Printf("annuals: %v", err)
+			}
 		}
 	}
 	srv.Rescan = scanFn
