@@ -13,6 +13,10 @@
   as they are, and a queue or collection that held the annuals holds the
   series. See [Annuals](README.md#annuals). When you pick a Comic Vine volume
   of annuals for a folder of annuals, its files now match by number too.
+- **Folders named in Japanese, Chinese, Korean, Cyrillic and other scripts are
+  series of their own.** They all landed in one series, and so did `ナルト (2002)`
+  and `ワンピース (2002)`. The next scan takes them apart. Reading progress stays
+  with each comic; comics that leave a series are matched again.
 - **Comic ePUBs.** ePUBs whose pages are pictures, as manga shops sell them,
   are listed with covers and read like any other comic, right to left when the
   book says so. Novels and copy-locked ePUBs are left out. See
