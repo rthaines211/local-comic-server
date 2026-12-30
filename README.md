@@ -61,7 +61,7 @@ renames the folder is still its own.
 |---|---|
 | **Serves your library** | Scans one folder per series with CBZ, CBR, PDF or comic ePUB files inside, then serves pages and covers to your readers. It rescans every 30 minutes, or whenever you ask. |
 | **Leaves your files alone** | The library is mounted read-only. Writing ComicInfo.xml back into your files is off unless you turn it on. |
-| **Knows your comics** | Reads ComicInfo.xml from your files. Matching and enrichment work from your own ComicVine dump, with Metron, GCD and a ComicVine API key as extras. |
+| **Knows your comics** | Reads ComicInfo.xml from your files. Looks series up with a free ComicVine API key, or in your own ComicVine dump with Metron and GCD as extras. You decide where it isn't sure. |
 | **Keeps your place** | Reading progress syncs between SpinRack and KOReader, in both directions. SpinRack also syncs bookmarks. |
 | **Speaks OPDS** | An OPDS 1.2 catalog with search, downloads and OPDS-PSE page streaming. |
 | **Has an admin console** | `/_admin/` for folders, scans, metadata matching and logs. |

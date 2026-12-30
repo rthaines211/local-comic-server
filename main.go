@@ -254,6 +254,7 @@ func main() {
 	adm.Config = cfg
 	adm.ServerLog = serverLog
 	adm.Match = matchRunner
+	adm.Vine = srv.Enrichment
 	adm.NewWritebackWorker = func() admin.WritebackRunner {
 		snap := cfg.Snapshot() // the console's folder handlers edit cfg live
 		return writeback.New(db, snap.ComicDirs, snap.CoverDir, 500*time.Millisecond, adm)
@@ -314,6 +315,9 @@ func main() {
 			return // a failed scan (drive gone) must not drive the pipeline
 		}
 		log.Println("scheduled scan complete")
+		if srv.Enrichment != nil {
+			srv.Enrichment.Kick() // look up what's new now, not at the next poll
+		}
 		if cfg.AutoPipeline {
 			if err := adm.RunPipeline(context.Background()); err != nil {
 				log.Printf("pipeline: %v", err)

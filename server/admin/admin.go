@@ -13,6 +13,7 @@ import (
 
 	"github.com/rthaines211/gutter-server/cache"
 	"github.com/rthaines211/gutter-server/config"
+	"github.com/rthaines211/gutter-server/enrichment"
 	"github.com/rthaines211/gutter-server/match"
 	"github.com/rthaines211/gutter-server/store"
 )
@@ -57,6 +58,9 @@ type Admin struct {
 	// matchRunning guards handleMatchRun. A full pass is ~4 minutes of I/O
 	// against an external drive, so a double-click or a second tab must not
 	// start a concurrent one.
+	// Vine matches series with only a ComicVine API key; nil without one. Where
+	// Match is set too, Match decides and Vine only fills in.
+	Vine *enrichment.Worker
 	// ponytail: in-memory, single-process. A run cannot outlive the process
 	// holding the flag, so there is nothing to recover on restart.
 	matchRunning atomic.Bool

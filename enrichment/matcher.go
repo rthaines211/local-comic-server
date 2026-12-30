@@ -5,9 +5,11 @@ package enrichment
 import (
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/rthaines211/gutter-server/comicvine"
+	"github.com/rthaines211/gutter-server/store"
 )
 
 var (
@@ -15,7 +17,24 @@ var (
 	volRe   = regexp.MustCompile(`\b(?:v|vol\.?|volume)\s*\d+\b`)
 	punctRe = regexp.MustCompile(`[^\p{L}\p{N}]+`)
 	spaceRe = regexp.MustCompile(`\s+`)
+	yearRe  = regexp.MustCompile(`\(((?:19|20)\d\d)\)`)
 )
+
+// lookup is what to ask ComicVine about a series: its name without the year
+// and other brackets, which would only be more words to match, and the year it
+// began. The year in the folder's name comes before the files' own, which is
+// often the year of one issue. 0 when neither has one.
+func lookup(s *store.Series) (name string, year int) {
+	year = s.Year
+	if m := yearRe.FindStringSubmatch(s.Name); m != nil {
+		year, _ = strconv.Atoi(m[1])
+	}
+	name = strings.TrimSpace(spaceRe.ReplaceAllString(parenRe.ReplaceAllString(s.Name, " "), " "))
+	if name == "" {
+		name = s.Name
+	}
+	return name, year
+}
 
 // NormalizeName lowercases, drops parenthesized groups ("(2016)") and
 // volume suffixes ("Vol. 2", "v3"), and collapses punctuation/whitespace.

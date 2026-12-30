@@ -267,6 +267,44 @@ func (s *Store) ReplaceIssueMatch(m IssueMatch) error {
 	return tx.Commit()
 }
 
+// RestoreSeriesMatch puts a series' match and its issues' matches back as they
+// were, for a pick that didn't take. A nil m removes the match.
+func (s *Store) RestoreSeriesMatch(seriesID string, m *SeriesMatch, issues []IssueMatch) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`
+		DELETE FROM issue_match
+		 WHERE issue_id IN (SELECT id FROM issues WHERE series_id = ?)`, seriesID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM series_match WHERE series_id = ?`, seriesID); err != nil {
+		return err
+	}
+	if m != nil {
+		if _, err := tx.Exec(`
+			INSERT INTO series_match
+				(series_id, source, volume_id, state, confidence, margin, method, candidates,
+				 penalties, dont_match, match_failed, confirmed_at, confirmed_by, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			seriesID, m.Source, m.VolumeID, m.State, m.Confidence, m.Margin, m.Method, m.Candidates,
+			m.Penalties, m.DontMatch, m.MatchFailed, m.ConfirmedAt, m.ConfirmedBy, m.UpdatedAt); err != nil {
+			return err
+		}
+	}
+	for _, im := range issues {
+		if _, err := tx.Exec(`
+			INSERT INTO issue_match (issue_id, source, upstream_id, state, confidence, method)
+			VALUES (?, ?, ?, ?, ?, ?)`,
+			im.IssueID, im.Source, im.UpstreamID, im.State, im.Confidence, im.Method); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
 func (s *Store) SetDontMatch(seriesID string, dontMatch bool) error {
 	res, err := s.db.Exec(`UPDATE series_match SET dont_match = ? WHERE series_id = ?`,
 		dontMatch, seriesID)

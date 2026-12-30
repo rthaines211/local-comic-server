@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"strings"
 )
 
 // Creator is one role-tagged creator from ComicVine person_credits.
@@ -166,6 +167,26 @@ func (s *Store) SetEnrichmentChosen(seriesID string, volumeID int) error {
 	return nil
 }
 
+// SetEnrichmentState records what a person decided about a series: status, and
+// the volume they chose (0 for none). It keeps the stored candidates, so an
+// undo can offer them again, and makes the row when there isn't one yet.
+func (s *Store) SetEnrichmentState(seriesID, status string, volumeID int) error {
+	_, err := s.db.Exec(`
+		INSERT INTO enrichment_state (series_id, status, chosen_volume_id) VALUES (?, ?, ?)
+		ON CONFLICT(series_id) DO UPDATE SET
+			status = excluded.status, chosen_volume_id = excluded.chosen_volume_id,
+			attempts = 0, last_attempt_at = 0
+	`, seriesID, status, volumeID)
+	return err
+}
+
+// ResetEnrichmentAttempts lets queued series that ran out of attempts try
+// again: a new key, or a connection that is back, may answer them.
+func (s *Store) ResetEnrichmentAttempts() error {
+	_, err := s.db.Exec(`UPDATE enrichment_state SET attempts = 0, last_attempt_at = 0 WHERE status = 'queued' AND attempts > 0`)
+	return err
+}
+
 // RequeueEnrichment resets a series for a fresh match (clears chosen volume
 // and candidates). The caller should also DeleteSeriesEnrichment.
 func (s *Store) RequeueEnrichment(seriesID string) error {
@@ -196,12 +217,38 @@ func (s *Store) CountEnrichmentByStatus() (map[string]int, error) {
 	return counts, rows.Err()
 }
 
+// CountSeriesNotLookedUp is how many series the worker still has to ask
+// ComicVine about, those it hasn't queued yet included.
+func (s *Store) CountSeriesNotLookedUp() (int, error) {
+	var n int
+	err := s.db.QueryRow(`
+		SELECT COUNT(*) FROM series se
+		LEFT JOIN enrichment_state es ON es.series_id = se.id
+		WHERE es.status IS NULL OR es.status = 'queued'
+	`).Scan(&n)
+	return n, err
+}
+
 func (s *Store) ListPendingReview() ([]EnrichmentState, error) {
+	return s.listEnrichmentStates("pending_review")
+}
+
+// ListUnsureEnrichment returns the series a person has to decide on: those
+// with several candidates and those ComicVine had nothing for.
+func (s *Store) ListUnsureEnrichment() ([]EnrichmentState, error) {
+	return s.listEnrichmentStates("pending_review", "unmatched")
+}
+
+func (s *Store) listEnrichmentStates(statuses ...string) ([]EnrichmentState, error) {
+	args := make([]any, len(statuses))
+	for i, st := range statuses {
+		args[i] = st
+	}
 	rows, err := s.db.Query(`
 		SELECT series_id, status, candidates, chosen_volume_id, attempts, last_attempt_at
-		FROM enrichment_state WHERE status = 'pending_review'
+		FROM enrichment_state WHERE status IN (?`+strings.Repeat(",?", len(statuses)-1)+`)
 		ORDER BY series_id ASC
-	`)
+	`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -296,6 +343,40 @@ func (s *Store) DeleteSeriesEnrichment(seriesID string) error {
 		WHERE issue_id IN (SELECT id FROM issues WHERE series_id = ?)
 	`, seriesID); err != nil {
 		return err
+	}
+	return tx.Commit()
+}
+
+// ClearMatchDetails removes what a match wrote about a series and its issues,
+// and keeps what the user typed in (manual_fields).
+func (s *Store) ClearMatchDetails(seriesID string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	const own = ` AND manual_fields NOT IN ('', '[]')`
+	keep := func(table, col, blank string) string {
+		return col + ` = CASE WHEN ` + table + `.manual_fields LIKE '%"` + col + `"%' THEN ` + col + ` ELSE ` + blank + ` END`
+	}
+	const issues = `issue_id IN (SELECT id FROM issues WHERE series_id = ?)`
+	for _, q := range []string{
+		`DELETE FROM series_enrichment WHERE series_id = ? AND manual_fields IN ('', '[]')`,
+		`UPDATE series_enrichment SET comicvine_volume_id = 0, gcd_series_id = 0, volume_name = '',
+			genre = '', secondary_source = '', status = 'manual', ` +
+			keep("series_enrichment", "description", "''") + `, ` +
+			keep("series_enrichment", "publisher", "''") + `, ` +
+			keep("series_enrichment", "start_year", "0") + `, ` +
+			keep("series_enrichment", "creators", "'[]'") + ` WHERE series_id = ?` + own,
+		`DELETE FROM issue_enrichment WHERE ` + issues + ` AND manual_fields IN ('', '[]')`,
+		`UPDATE issue_enrichment SET comicvine_issue_id = 0, cover_date = '', page_count = 0, characters = '[]', ` +
+			keep("issue_enrichment", "title", "''") + `, ` +
+			keep("issue_enrichment", "summary", "''") + ` WHERE ` + issues + own,
+	} {
+		if _, err := tx.Exec(q, seriesID); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }

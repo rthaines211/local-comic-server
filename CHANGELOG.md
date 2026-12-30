@@ -4,6 +4,12 @@
 
 ### New
 
+- **Pick the right series yourself, with just a ComicVine key.** The series
+  LCS isn't sure of were kept where nothing could show them unless you had a
+  ComicVine dump. Now `/review` lists them with the volumes they could be, a
+  match can be replaced (`"replace": true`), taken off or undone, and
+  `GET /review/{id}` says what a series is matched to. Files and reading
+  progress stay as they are, and so do details you typed in.
 - **Annuals are part of their series.** `Batman Annual (2016)` beside
   `Batman (2016)`, or an `Annuals` folder inside it, now shows in that series,
   after the regular issues, instead of as a series of its own. LCS puts them
@@ -54,6 +60,14 @@
 
 ### Fixed
 
+- Picking another series than the guess in Review kept the guess's issue
+  titles and dates, and a file whose contents ComicVine knew couldn't be put in
+  another series at all.
+- The ComicVine worker could replace a match you had confirmed with its own
+  guess, and gave up for good on a series after five failed lookups. It now
+  uses the year in a folder's name (`Batman (2016)`) to tell series of one name
+  apart, leaves your matches alone, waits when the key is refused or the hour's
+  lookups are used up, and tries again after a restart.
 - Picking a match in Review saves that match or nothing. The server could
   confirm another series than the one picked, or a Grand Comics Database
   series that has none of the issues.
