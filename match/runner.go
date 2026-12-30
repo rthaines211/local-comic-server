@@ -387,6 +387,13 @@ func (r *Runner) matchSeries(ctx context.Context, s store.Series, forcedSource, 
 		if err == nil && isReprintPublisher(up.Publisher) {
 			err = localcv.ErrNotFound
 		}
+		// A person picked another volume than the one this file's hash names:
+		// theirs stands, and pass 2 binds the file into it by number. Not for a
+		// trade, whose hash is the only thing that tells which book it is.
+		if err == nil && forced != "" && forcedSource == store.SourceComicVine && !file.IsCollection &&
+			!stray(file) && strconv.FormatInt(up.VolumeID, 10) != forced {
+			err = localcv.ErrNotFound
+		}
 		if errors.Is(err, localcv.ErrNotFound) {
 			if !stray(file) { // see above: annuals bind only by hash
 				stateVote[store.MatchStateNoMatch]++

@@ -26,7 +26,7 @@ const (
 
 // reviewCV is a dump with Saga (volume 49019, issues 1 and 2) whose covers
 // carry real-looking ComicVine URLs.
-func reviewCV(t *testing.T) *localcv.DB {
+func reviewCV(t *testing.T) (*localcv.DB, string) {
 	t.Helper()
 	path := t.TempDir() + "/localcv.db"
 	db, err := sql.Open("sqlite3", path)
@@ -58,13 +58,15 @@ func reviewCV(t *testing.T) *localcv.DB {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { cv.Close() })
-	return cv
+	return cv, path
 }
 
 type reviewEnv struct {
 	a   *Admin
 	st  *store.Store
 	mux *http.ServeMux
+
+	dumpPath string // the matching data file, for a test that adds to it
 }
 
 func newReviewEnv(t *testing.T) *reviewEnv {
@@ -75,11 +77,12 @@ func newReviewEnv(t *testing.T) *reviewEnv {
 	}
 	t.Cleanup(func() { st.Close() })
 	lib := t.TempDir()
-	r := match.NewRunner(st, reviewCV(t), []string{lib}, func() int64 { return time.Now().UnixMilli() })
+	cv, dump := reviewCV(t)
+	r := match.NewRunner(st, cv, []string{lib}, func() int64 { return time.Now().UnixMilli() })
 	a := &Admin{Store: st, Match: r, ComicDirs: []string{lib}, CoverDir: t.TempDir(), ScanState: NewScanState(), Config: &config.Config{}}
 	mux := http.NewServeMux()
 	a.RegisterAPI(mux)
-	return &reviewEnv{a: a, st: st, mux: mux}
+	return &reviewEnv{a: a, st: st, mux: mux, dumpPath: dump}
 }
 
 // seed adds a one-issue series in the given state; cvIssue != "" also records

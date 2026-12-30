@@ -254,6 +254,7 @@ func main() {
 	adm.Config = cfg
 	adm.ServerLog = serverLog
 	adm.Match = matchRunner
+	adm.Vine = srv.Enrichment
 	adm.NewWritebackWorker = func() admin.WritebackRunner {
 		snap := cfg.Snapshot() // the console's folder handlers edit cfg live
 		return writeback.New(db, snap.ComicDirs, snap.CoverDir, 500*time.Millisecond, adm)

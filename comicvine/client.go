@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
 	"io"
@@ -19,6 +20,13 @@ import (
 	"strconv"
 	"strings"
 	"time"
+)
+
+// ErrKey means ComicVine didn't accept the API key; ErrLimit that it turned a
+// request away because the hour's requests are used up.
+var (
+	ErrKey   = errors.New("comicvine: the API key wasn't accepted")
+	ErrLimit = errors.New("comicvine: too many requests this hour")
 )
 
 type Volume struct {
@@ -106,6 +114,12 @@ func (c *Client) get(path string, params url.Values) (*envelope, error) {
 			return nil, fmt.Errorf("comicvine: GET %s: %w", path, err)
 		}
 		defer resp.Body.Close()
+		switch resp.StatusCode {
+		case http.StatusUnauthorized:
+			return nil, ErrKey
+		case 420, http.StatusTooManyRequests:
+			return nil, ErrLimit
+		}
 		if resp.StatusCode != http.StatusOK {
 			return nil, fmt.Errorf("comicvine: HTTP %d for %s", resp.StatusCode, path)
 		}
@@ -118,7 +132,13 @@ func (c *Client) get(path string, params url.Values) (*envelope, error) {
 	if err := json.Unmarshal(body, &env); err != nil {
 		return nil, fmt.Errorf("comicvine: bad JSON for %s: %w", path, err)
 	}
-	if env.StatusCode != 1 {
+	switch env.StatusCode {
+	case 1:
+	case 100:
+		return nil, ErrKey
+	case 107:
+		return nil, ErrLimit
+	default:
 		return nil, fmt.Errorf("comicvine: API error %d: %s", env.StatusCode, env.Error)
 	}
 	if !cached {
@@ -160,12 +180,16 @@ func (r rawVolume) toVolume() Volume {
 	return v
 }
 
-func (c *Client) SearchVolumes(name string) ([]Volume, error) {
+// SearchVolumes is the search behind automatic matching.
+func (c *Client) SearchVolumes(name string) ([]Volume, error) { return c.FindVolumes(name, 10) }
+
+// FindVolumes returns up to limit volumes for a person's search.
+func (c *Client) FindVolumes(query string, limit int) ([]Volume, error) {
 	params := url.Values{
 		"format":     {"json"},
 		"resources":  {"volume"},
-		"query":      {name},
-		"limit":      {"10"},
+		"query":      {query},
+		"limit":      {strconv.Itoa(limit)},
 		"field_list": {"id,name,start_year,publisher,count_of_issues,image,description"},
 	}
 	env, err := c.get("/search/", params)

@@ -23,7 +23,7 @@ password) or `Bearer <GUTTER_API_KEY>`. Only `GET /healthz` is open.
 | `GUTTER_PASSWORD` | none | Password for every endpoint. Required unless `GUTTER_AUTH=off`. `change-me` (the compose placeholder) is refused. |
 | `GUTTER_API_KEY` | none | Optional bearer token for scripts. |
 | `GUTTER_AUTH` | unset | `off` disables authentication. Only for a trusted private network. |
-| `GUTTER_COMICVINE_KEY` | none | ComicVine API key. Adds live lookups. |
+| `GUTTER_COMICVINE_KEY` | none | ComicVine API key. Looks series up on ComicVine; see [Metadata](#metadata). |
 | `GUTTER_METRON_USER`, `GUTTER_METRON_PASS` | none | Metron account. Adds a fallback metadata source. |
 | `GUTTER_WRITEBACK` | off | `true` turns on writing metadata into your files (also needs a read-write mount). `true` or `false` overrides `writeback_disabled`. |
 | `GUTTER_SCAN_INTERVAL` | `30m` | How often to rescan. `off` means manual scans only. |
@@ -56,7 +56,7 @@ app starts it and sets these itself; set them only to run it by hand.
 | `scan_interval` | `30m` | Same as `GUTTER_SCAN_INTERVAL`. |
 | `cbr_cache_max_gb` | `2` | Disk cache for unpacked CBR files and drawn PDF pages. |
 | `scan_file_delay_ms` | `0` | Pause between files during a scan, to go easy on slow drives. |
-| `localcv_db_path` | unset | Your ComicVine dump. Matching is off without it. |
+| `localcv_db_path` | unset | Your ComicVine dump. See [Metadata](#metadata). |
 | `gcd_db_path` | unset | Optional Grand Comics Database dump. |
 | `comicvine_api_key` | unset | Same as `GUTTER_COMICVINE_KEY`. |
 | `metron_user`, `metron_pass` | unset | Same as the `GUTTER_METRON_*` variables. |
@@ -105,9 +105,19 @@ reading order, and SpinRack turns them right to left when the book says so.
 
 ## Metadata
 
-LCS reads ComicInfo.xml from your files. Matching and enrichment need your
-own ComicVine dump (`localcv_db_path`); Metron, GCD and a ComicVine API key
-only add to it. LCS does not ship a dump.
+LCS reads ComicInfo.xml from your files. To look up what each series is, it
+needs one of these:
+
+- **A ComicVine API key** (free, from your ComicVine account). LCS looks each
+  series up on ComicVine, matches the clear ones, and lists the ones it isn't
+  sure of for you to decide. ComicVine allows about 200 lookups an hour, so a
+  large library takes a while.
+- **Your own ComicVine dump** (`localcv_db_path`). It also knows many files by
+  their contents. Metron, GCD and a key only add to it. LCS does not ship one.
+
+You can change a match, take it off or undo it at any time. A match never
+renames, moves or changes a comic file unless you turned on writing (below),
+and reading progress and details you typed in stay.
 
 ## Letting LCS write to your files
 
