@@ -45,6 +45,9 @@ func slugify(name string) string { return store.SlugifyName(name) }
 // root-relative path segment joined by "--", which no plain slug contains.
 // So same-named folders under different parents (Batman/Annuals,
 // Superman/Annuals) are separate series, and twins must share a parent.
+//
+// It is the id of a new series. A scan asks scanIDs, which knows the rows that
+// have an older one.
 func entryID(e seriesEntry) string {
 	rel, err := filepath.Rel(e.root, e.dir)
 	if err != nil || filepath.Dir(rel) == "." {
@@ -55,6 +58,51 @@ func entryID(e seriesEntry) string {
 		parts[i] = slugify(p)
 	}
 	return strings.Join(parts, "--")
+}
+
+// scanIDs gives each folder's series id during one scan: entryID, or the id
+// its row has from before names in other scripts got a hash. Read once at the
+// start, so an id doesn't change while the scan moves rows around.
+type scanIDs map[string]string
+
+func (ids scanIDs) of(e seriesEntry) string {
+	id := entryID(e)
+	if old, ok := ids[id]; ok {
+		return old
+	}
+	return id
+}
+
+// readScanIDs reads the ids to keep, after giving each row without a usable one
+// the id its folder has now.
+func readScanIDs(st *store.Store, coverDir string, protected func(*store.Series) bool) (scanIDs, error) {
+	old, unnamed, err := st.OldSeriesIDs()
+	if err != nil {
+		return nil, err
+	}
+	for _, u := range unnamed {
+		s, err := st.GetSeries(u.OldID)
+		if err != nil {
+			return nil, err
+		}
+		taken, err := st.SeriesExists(u.NewID)
+		if err != nil {
+			return nil, err
+		}
+		if taken || protected(s) {
+			continue
+		}
+		if err := st.MigrateSeriesFolder(u.OldID, u.NewID, u.Folder, u.Name, nil); err != nil {
+			return nil, err
+		}
+		if err := st.TouchSeries(u.NewID); err != nil {
+			log.Printf("scanner: touching %s: %v", u.NewID, err)
+		}
+		if coverDir != "" {
+			os.Remove(filepath.Join(coverDir, "series_"+u.OldID+".jpg"))
+		}
+	}
+	return old, nil
 }
 
 // issueNumberFromFilename derives an issue number from a comic filename
@@ -234,7 +282,15 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 			ss.AddLog("INFO", msg)
 		}
 	}
-	entries = joinVolumeFolders(st, entries, isRoot, coverDir, protected, note)
+	ids, err := readScanIDs(st, coverDir, protected)
+	if err != nil {
+		if ss != nil {
+			ss.AddLog("ERROR", "aborting: cannot read the database")
+			ss.FinishScan(admin.ScanResult{})
+		}
+		return fmt.Errorf("scanner: reading series ids: %w", err)
+	}
+	entries = joinVolumeFolders(st, ids, entries, isRoot, coverDir, protected, note)
 
 	// Two folders in one parent can slugify to one series id: Mylar's folder_format strips
 	// colons, so new issues land in "Rook Exodus (2024)" beside the organized
@@ -251,7 +307,7 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		sizes[e.dir] = e.count()
 	}
 	for _, e := range entries {
-		slug := entryID(e)
+		slug := ids.of(e)
 		if owned[slug] {
 			continue
 		}
@@ -267,15 +323,15 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 	deduped := entries[:0:0]
 	var twins []seriesEntry
 	for _, e := range entries {
-		if keep[entryID(e)] == e.dir {
-			primary[entryID(e)] = len(deduped)
+		if keep[ids.of(e)] == e.dir {
+			primary[ids.of(e)] = len(deduped)
 			deduped = append(deduped, e)
 		} else {
 			twins = append(twins, e)
 		}
 	}
 	for _, tw := range twins { // entries are in root, then name order
-		p := &deduped[primary[entryID(tw)]]
+		p := &deduped[primary[ids.of(tw)]]
 		var msg string
 		if tw.root != p.root {
 			// Same root-relative folder in two roots: the issue ids would
@@ -288,6 +344,16 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		note(msg)
 	}
 	entries = deduped
+	// Folders that shared a series come apart here. Its row goes first and lets
+	// go of the others' comics, so they start without the matches and edits they
+	// had as part of the wrong series.
+	hasRow := map[string]bool{}
+	for _, e := range entries {
+		if exists, err := st.SeriesExists(ids.of(e)); err == nil && exists {
+			hasRow[e.dir] = true
+		}
+	}
+	sort.SliceStable(entries, func(i, j int) bool { return hasRow[entries[i].dir] && !hasRow[entries[j].dir] })
 
 	if ss != nil {
 		ss.SetTotal(len(entries))
@@ -299,7 +365,7 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 	consecutiveFailures := 0
 
 	for _, e := range entries {
-		seriesID := entryID(e)
+		seriesID := ids.of(e)
 		allIDs = append(allIDs, seriesID)
 
 		// Check if series exists with same issue count AND same folder — skip if

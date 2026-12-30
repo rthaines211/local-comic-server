@@ -4,6 +4,10 @@
 
 ### New
 
+- **Folders named in Japanese, Chinese, Korean, Cyrillic and other scripts are
+  series of their own.** They all landed in one series, and so did `ナルト (2002)`
+  and `ワンピース (2002)`. The next scan takes them apart. Reading progress stays
+  with each comic; comics that leave a series are matched again.
 - **PDF comics.** PDFs in a series folder are listed, with covers, and read
   like any other comic in SpinRack and over OPDS. The next scan adds the ones
   you already have, except where the same comic is there as a CBZ or CBR. See
