@@ -248,8 +248,16 @@ func (o *Organizer) applyMoveFile(report *Report, op Op) error {
 	// Series IDs are always the slug of their current folder basename
 	// (scanner and rename_folder.go both maintain this invariant), so the
 	// destination series' row — and its authoritative folder_path — can be
-	// found from the planned folder name.
+	// found from the planned folder name. A name in another script can still
+	// have the slug of before December 2026.
 	targetSeriesID := store.SlugifyName(dstFolder)
+	old, _, err := o.St.OldSeriesIDs()
+	if err != nil {
+		return err
+	}
+	if id, ok := old[targetSeriesID]; ok {
+		targetSeriesID = id
+	}
 	dstFolderAbs, err := o.seriesFolderAbs(targetSeriesID)
 	if err != nil {
 		recordSkip(report, op, "target series folder not found on disk")
