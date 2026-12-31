@@ -32,6 +32,9 @@ func openLibrary(cfg *config.Config, now time.Time) (*store.Store, error) {
 		}
 	}
 
+	if err := store.CheckFormat(cfg.DBPath); err != nil {
+		return nil, err // before anything looks for damage and mends it
+	}
 	rec, err := store.RecoverLibrary(cfg.DBPath, now)
 	if err != nil {
 		return nil, err

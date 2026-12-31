@@ -22,7 +22,11 @@ import (
 	"time"
 )
 
+// build makes the server, or takes the finished one that scripts/check-server.sh names.
 var build = sync.OnceValues(func() (string, error) {
+	if finished := os.Getenv("LCS_SERVER"); finished != "" {
+		return finished, nil
+	}
 	dir, err := os.MkdirTemp("", "wholeserver")
 	if err != nil {
 		return "", err
@@ -112,7 +116,9 @@ func run(t *testing.T, path, data string, more map[string]any, folders ...string
 	for range 200 {
 		if res, err := http.Get(s.url + "/healthz"); err == nil {
 			res.Body.Close()
-			return s
+			if res.Header.Get("Retry-After") == "" { // else it is still starting
+				return s
+			}
 		}
 		time.Sleep(50 * time.Millisecond)
 	}

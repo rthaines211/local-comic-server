@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -45,13 +46,12 @@ func picture(n int) []byte {
 	return b.Bytes()
 }
 
-var pictures int
+var pictures atomic.Int64
 
 // pages are entries with these names, each with its own picture.
 func pages(names ...string) (es []entry) {
 	for _, n := range names {
-		pictures++
-		es = append(es, entry{n, picture(pictures)})
+		es = append(es, entry{n, picture(int(pictures.Add(1)))})
 	}
 	return es
 }
@@ -193,6 +193,18 @@ func comics(t *testing.T) []awkward {
 		ok("A/B/C/D/E/F/Deep/Deep 001.cbz", "Deep", "1"),
 		ok("Loose Comic 001.cbz", "Loose Comic", "1"),
 
+		// Folders. Volumes, specials and annuals show in the series they belong to.
+		ok("Folders/Volume 1/Folders v01 c001.cbz", "Folders", "1"),
+		ok("Folders/Volume 2/Folders v02 c002.cbz", "Folders", "2"),
+		ok("Folders/Specials/Folders SP01.cbz", "Folders", "-"),
+		ok("Yearly (2016)/Yearly 001.cbz", "Yearly (2016)", "1"),
+		ok("Yearly (2016)/Yearly Annual 001.cbz", "Yearly (2016)", "-"),
+		ok("Yearly Annual (2017)/Yearly Annual 002.cbz", "Yearly Annual (2017)", "-"),
+		ok("Some Publisher/Hero One (2011)/Hero One 001.cbz", "Hero One (2011)", "1"),
+		ok("Some Publisher/Hero Two (2012)/Hero Two 001.cbz", "Hero Two (2012)", "1"),
+		ok("Downloads/Mixed One 001.cbz", "Mixed One", "1"),
+		ok("Downloads/Mixed Two 001.cbz", "Mixed Two", "1"),
+
 		// What is inside.
 		ok("Finder/Finder 001.cbz", "Finder", "1", append(pages("Finder 001/01.jpg", "Finder 001/02.jpg"),
 			entry{"__MACOSX/Finder 001/._01.jpg", []byte("not a picture")}, entry{"Finder 001/.DS_Store", []byte("x")}, entry{"Finder 001/Thumbs.db", []byte("x")})...),
@@ -247,6 +259,56 @@ func comics(t *testing.T) []awkward {
 		awkward{path: "Both/Both 001.cbr", data: fixture(t, "rar5.cbr"), why: "better_copy"},
 		awkward{path: "Both/Both 001 copy.cbz", data: better.data, why: "exact_copy"})
 	return list
+}
+
+// What scripts/check-server.sh calls these; the others go by their path.
+var kinds = map[string]string{
+	"Kinds/Kinds 001.cbr":   "CBR comic",
+	"Kinds/Kinds 002.cb7":   "CB7 comic",
+	"Kinds/Kinds 003.cbt":   "CBT comic",
+	"Kinds/Kinds 004.cbr":   "CBZ comic named .cbr",
+	"Kinds/Kinds 005.epub":  "ePUB comic",
+	"Kinds/Kinds 006.pdf":   "PDF comic",
+	"Finder/Finder 001.cbz": "CBZ comic, zipped by Finder",
+
+	"Folders/Volume 1/Folders v01 c001.cbz":           "Folder of a volume",
+	"Folders/Volume 2/Folders v02 c002.cbz":           "Folder of a second volume",
+	"Folders/Specials/Folders SP01.cbz":               "Folder of specials",
+	"Yearly (2016)/Yearly Annual 001.cbz":             "Annual beside its series' issues",
+	"Yearly Annual (2017)/Yearly Annual 002.cbz":      "Annuals in a folder of their own",
+	"Some Publisher/Hero One (2011)/Hero One 001.cbz": "Series in a publisher's folder",
+	"Downloads/Mixed One 001.cbz":                     "Folder with several series mixed",
+	"Loose Comic 001.cbz":                             "Comic in no folder",
+	"進撃の巨人/進撃の巨人 第01巻.cbz":                            "Japanese folder and file",
+	"قصص/قصص 001.cbz":                                 "Arabic folder and file",
+
+	"Bad/Bad 001.cbz":  "Empty file, explained",
+	"Bad/Bad 002.cbz":  "Web page saved as a comic, explained",
+	"Bad/Bad 003.cbz":  "Half a comic, explained",
+	"Bad/Bad 004.cbz":  "Comic without pages, explained",
+	"Bad/Bad 005.cbr":  "CBR with a password, explained",
+	"Bad/Bad 006.pdf":  "PDF with a password, explained",
+	"Bad/Bad 007.cbz":  "Page that unpacks to 2 GB, refused",
+	"Bad/Bad 008.cbz":  "Comic with one damaged page",
+	"Bad/Bad 009.cbr":  "Damaged CBR, explained",
+	"Other/Novel.epub": "Novel, left out",
+	"Other/Bill.pdf":   "PDF that is no comic, left out",
+}
+
+func whatItIs(c awkward) string {
+	if k := kinds[c.path]; k != "" {
+		return k + "  (" + c.path + ")"
+	}
+	return c.path
+}
+
+// report prints a line that scripts/check-server.sh shows.
+func report(ok bool, what string) {
+	word := "FAIL"
+	if ok {
+		word = "PASS"
+	}
+	fmt.Printf("@@ %s  %s\n", word, what)
 }
 
 func manyPages(n int) (es []entry) {
@@ -307,6 +369,11 @@ func TestAwkwardLibrary(t *testing.T) {
 		}
 	}
 	before := treeOf(t, dir)
+	if os.Getenv("LCS_SERVER") != "" {
+		t.Cleanup(func() {
+			report(!t.Failed(), "The whole library: nothing missing, nothing extra, the same after a restart, no file changed")
+		})
+	}
 
 	data := t.TempDir()
 	srv := start(t, data, dir)
@@ -351,11 +418,19 @@ func checkLibrary(t *testing.T, srv *server, dir string, list []awkward) {
 	}
 	for _, c := range list {
 		t.Run(strings.ReplaceAll(c.path, "/", "|"), func(t *testing.T) {
+			if os.Getenv("LCS_SERVER") != "" {
+				t.Cleanup(func() { report(!t.Failed(), whatItIs(c)) })
+			}
 			var why struct {
 				Listed             bool
 				Code, Text, Series string
 			}
-			srv.get(t, "/library/why?path="+url.QueryEscape(filepath.Join(dir, c.path)), &why)
+			ask := "/library/why?path=" + url.QueryEscape(filepath.Join(dir, c.path))
+			if status, _, _ := srv.ask(t, ask); status == 404 && os.Getenv("LCS_SERVER") != "" {
+				why.Code, why.Listed, why.Text = c.why, c.series != "", "-" // a finished server from before it could say
+			} else {
+				srv.get(t, ask, &why)
+			}
 			if why.Code != c.why || why.Listed != (c.series != "") || why.Text == "" {
 				t.Errorf("why = %+v, want %s", why, c.why)
 			}

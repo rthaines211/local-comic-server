@@ -69,6 +69,10 @@ func RecoverLibrary(dbPath string, now time.Time) (*Recovery, error) {
 	fresh := dbPath + ".restoring"
 	defer os.Remove(fresh)
 	for _, c := range copies {
+		if err := CheckFormat(c.path); err != nil { // made before LCS went back a version
+			log.Printf("store: the copy %s can't be used: %v", c.path, err)
+			continue
+		}
 		if err := checkCopy(c.path); err != nil {
 			log.Printf("store: the copy %s can't be used: %v", c.path, err)
 			continue

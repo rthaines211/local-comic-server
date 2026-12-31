@@ -30,6 +30,17 @@
   failed with a server error.
 - **The Logs page shows what the server says,** with the reason a scan failed, and
   not only what it was asked.
+- **An older LCS leaves a newer library alone.** Go back a version and it says
+  which LCS used the library last, and stops without changing anything. How to go
+  back is in [docs/GOING-BACK.md](docs/GOING-BACK.md).
+- **A second LCS on the same library leaves at once,** before it reads or changes
+  anything there. While the server starts, devices hear that it is starting.
+- **LCS's log stays small** when the Mac app runs for months: about 8 MB at most.
+- **Smart lists: a very long "added in the last … days" works.** 200,000 days listed
+  nothing.
+- **Built with Go 1.26.12,** with its security fixes, and a WebP or TIFF page made to
+  use up the memory is refused.
+- `gutter-server -version` says which version it is.
 - **More in the catalog for e-readers and other apps.** Next Up has the next issue
   of each series you're reading. Your collections, reading lists and story arcs are
   there, and the library by publisher, writer and year. Search finds single issues:

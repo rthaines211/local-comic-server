@@ -44,7 +44,13 @@ func NewStore(dbPath string) (*Store, error) {
 	return openStore(dbPath, true)
 }
 
+// openStore opens the library for this program to use, or, without copyOnUpdate,
+// to work on a backup: that keeps its number, so that the LCS it came from still
+// takes it.
 func openStore(dbPath string, copyOnUpdate bool) (*Store, error) {
+	if err := CheckFormat(dbPath); err != nil {
+		return nil, err
+	}
 	// immediate: a transaction that reads first and writes later can't wait for
 	// another writer, it fails at once with "database is locked". Taking its turn at
 	// the start, it waits for up to the busy timeout.
@@ -55,6 +61,10 @@ func openStore(dbPath string, copyOnUpdate bool) (*Store, error) {
 
 	if copyOnUpdate {
 		if err := keepCopyOnUpdate(db, dbPath); err != nil {
+			db.Close()
+			return nil, openProblem(dbPath, "preparing for an update", err)
+		}
+		if err := noteFormat(db, time.Now()); err != nil {
 			db.Close()
 			return nil, openProblem(dbPath, "preparing for an update", err)
 		}

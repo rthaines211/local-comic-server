@@ -8,13 +8,20 @@ import (
 	"testing"
 )
 
-// Point COMIC_READER_TEST_CBR at any real .cbr to run this on it; it is skipped
-// otherwise. cbr_rar5_test.go has small made-up ones.
+// On the small made-up ones in testdata. Point COMIC_READER_TEST_CBR at any real
+// .cbr to run this on that too.
 func TestExtractCBRToDisk_MatchesInMemoryReader(t *testing.T) {
-	cbr := os.Getenv("COMIC_READER_TEST_CBR")
-	if cbr == "" {
-		t.Skip("set COMIC_READER_TEST_CBR=/path/to/real.cbr")
+	cbrs := []string{"testdata/rar4.cbr", "testdata/rar4-solid.cbr", "testdata/rar4-text.cbr",
+		"testdata/rar5.cbr", "testdata/rar5-solid.cbr", "testdata/rar5-copies.cbr"}
+	if real := os.Getenv("COMIC_READER_TEST_CBR"); real != "" {
+		cbrs = append(cbrs, real)
 	}
+	for _, cbr := range cbrs {
+		t.Run(filepath.Base(cbr), func(t *testing.T) { sameOnDisk(t, cbr) })
+	}
+}
+
+func sameOnDisk(t *testing.T, cbr string) {
 	want, err := openCBR(cbr) // the old whole-archive-in-memory reader is the oracle
 	if err != nil {
 		t.Fatal(err)

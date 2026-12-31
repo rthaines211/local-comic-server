@@ -70,6 +70,10 @@ func list(of []string) string {
 }
 
 func inWords(err error) string {
+	var newer store.NewerLibrary
+	if errors.As(err, &newer) {
+		return "that file is from a newer LCS" + newerVersion(newer) + "."
+	}
 	switch {
 	case errors.Is(err, store.ErrNoLibrary):
 		return "LCS has no library yet. Add a comics folder first."

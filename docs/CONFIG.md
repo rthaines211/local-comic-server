@@ -307,8 +307,12 @@ anything, to `db-backups/gutter-before-update-<date>.db` beside `gutter.db`. The
 last three are kept. To go back:
 
 1. Stop LCS.
-2. [Restore](#backups) the dated file.
-3. Start the older version.
+2. [Restore](#backups) the dated file, with the newer version.
+3. Start the older version, without starting the newer one in between.
+
+[Going back to an older LCS](GOING-BACK.md) has the steps for a Mac and Docker, and
+what you keep. A version after 1.3.0 that finds the library of a newer one stops
+and changes nothing.
 
 Anything you read or changed after the update isn't in the copy. If the copy
 can't be made, for example on a full disk, LCS says so in its log and starts
