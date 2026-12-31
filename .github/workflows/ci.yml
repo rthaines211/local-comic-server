@@ -20,14 +20,14 @@ jobs:
       - run: go test ./...
 
   # The same tests in the mode that finds two parts of the server using the same
-  # memory at once. It is slow, so the tests are split in three, and the one that
+  # memory at once. It is slow, so the tests are split in four, and the one that
   # measures speed is left to the job above.
   race:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        part: [server-a-to-l, server-the-rest, all-others]
+        part: [server-a-to-l, server-m-to-r, server-the-rest, all-others]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -36,7 +36,8 @@ jobs:
       - run: |
           case "${{ matrix.part }}" in
             server-a-to-l)   go test -race -timeout 20m ./server -run '^Test[A-L]' ;;
-            server-the-rest) go test -race -timeout 20m ./server -skip '^Test[A-L]|^TestSyncScale' ;;
+            server-m-to-r)   go test -race -timeout 20m ./server -run '^Test[M-R]' ;;
+            server-the-rest) go test -race -timeout 20m ./server -skip '^Test[A-R]|^TestSyncScale' ;;
             all-others)      go test -race -timeout 20m $(go list ./... | grep -v '/server$') ;;
           esac
 

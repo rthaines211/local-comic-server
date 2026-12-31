@@ -24,9 +24,6 @@ var rar5Pages = []string{ // sha-256 of page1, page2, page3, page10
 	"4c44766579cc9cf92cff8c5a690fb3009fae60c69238bf1e42acdaaaa3cc32f9",
 }
 
-// evicting are the tidyings that a test has comics start in the background.
-var evicting sync.WaitGroup
-
 // Tidying takes its turn in the other tests. In the background it would look
 // through the next test's folder, and read the settings while that one changes them.
 func init() { evictSoon = EvictCBRCache }

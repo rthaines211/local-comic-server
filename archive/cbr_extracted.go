@@ -69,11 +69,13 @@ var cbrCacheMaxBytes int64
 
 // SetCBRCacheDir sets the directory used for CBR page extraction cache.
 func SetCBRCacheDir(dir string) {
+	evicting.Wait()
 	cbrCacheDir = dir
 }
 
 // SetCBRCacheMaxGB sets the maximum cache size in gigabytes.
 func SetCBRCacheMaxGB(gb float64) {
+	evicting.Wait()
 	cbrCacheMaxBytes = int64(gb * 1024 * 1024 * 1024)
 }
 
@@ -123,7 +125,10 @@ func extractionInUse(extractDir string) bool {
 }
 
 // evictSoon runs EvictCBRCache in the background; a var so a test can wait for it.
-var evictSoon = func() { go EvictCBRCache() }
+var evictSoon = func() { evicting.Go(EvictCBRCache) }
+
+// evicting is what evictSoon started. The settings change only once it is done.
+var evicting sync.WaitGroup
 
 // openExtractedCBR extracts a CBR archive to a cache directory and returns
 // a reader that serves pages from disk. If already extracted, reuses the cache.
