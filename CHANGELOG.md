@@ -4,6 +4,11 @@
 
 ### New
 
+- **A PDF is sharp when you zoom in** (with LCS for Mac that knows how). Its pages were
+  drawn once, at 2048 pixels wide. The page you look at up close is now drawn again
+  at twice that, and turning pages is as fast as it was.
+- **A thick book opens fast the next day too.** LCS measured every page again after
+  each start. It keeps the sizes now, and measures only a file that changed.
 - **The Docker server runs as you, if you say who that is.** Set `PUID` and `PGID` and
   LCS gives up its full rights at the start; its files are yours, and your comics keep
   their owner. A setup from before goes on as it was until you set them
