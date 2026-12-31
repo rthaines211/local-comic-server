@@ -4,6 +4,43 @@
 
 ### New
 
+- **Exact matches from tagged comics.** ComicTagger, Mylar and similar apps leave
+  ComicVine's number in a comic. With a ComicVine key LCS now matches by that
+  number, whatever the folder is called. If the comics of a folder don't agree,
+  or you typed another year, it asks you. With a ComicVine dump the series the
+  numbers belong to is LCS's guess. After this update LCS reads the details of
+  every comic once more, in the background.
+- **New libraries are looked up faster.** ComicVine's hourly limit counts for each
+  kind of request. LCS counted them all together, so lists of issues used up the
+  searches. It still stays under every limit, also after a restart.
+- **Series without a match are looked up again**, after three weeks and then less
+  and less often. One you took a match off, or said has none, is left alone.
+- **Titles and dates added later show up.** A series that still comes out is looked
+  up again every month. What you typed stays, and a finished series is left alone.
+- **Why a comic isn't in the library.** Ask with a file's path and LCS says why
+  it isn't listed, and what to do: wrong kind of file, in a hidden folder, the
+  same issue as another file, and so on. It works for a whole folder too. See
+  [Why a comic isn't in the library](docs/CONFIG.md#why-a-comic-isnt-in-the-library).
+- **What a scan found.** `/library/refresh/status` counts the series and comics
+  that came and left in the last scan, and gives a reason for each folder that
+  had to be skipped.
+- **Comics that were cut off open.** A CBZ, CBR or CBT whose download stopped
+  halfway shows the pages that arrived in full, and is listed as incomplete
+  instead of damaged. Put the complete file in its place and your reading place,
+  bookmarks and chapters stay with their pages. LCS never writes to such a file.
+- **One damaged page doesn't close a CBR.** The other pages open, and
+  `/comics/{id}/info` names the damaged one in `damaged_pages`. In a CBR that is
+  packed as one block ("solid") the pages after it are lost as well.
+- **A scan waits for files that are still being copied.** It leaves them for the
+  next scan, which comes by itself about a minute later, so a comic caught
+  halfway no longer shows up as damaged or without a cover.
+- **Smart lists find what they should.** "Genre contains Sci" found nothing,
+  whatever you had. "Date added" went by the last scan or new cover, so old
+  series came back as new; it now goes by the day the series was added. "Writer
+  is Tom King" finds the series he wrote with others too, and so does a rule
+  about an artist, also when only the match names them. Lists you saved keep
+  working, with one change: "Writer is not Tom King" now leaves those series out
+  as well. A status typed as "Read" or "In Progress" works.
 - **Details from Mylar's series.json.** A folder with one shows its name, year,
   publisher and description without a ComicVine key. What you typed and what a
   match says still come first, and so does the publisher in the comics' own
@@ -14,6 +51,21 @@
 - **The publisher from the folder above.** Untagged series in a folder called
   Marvel, DC Comics or another publisher LCS knows show that publisher. This is
   only shown, never written into the comics.
+- **Bins stay out of the library.** Comics deleted on a Synology, QNAP or Windows
+  drive came back as series from its recycle bin. LCS no longer looks into those
+  bins, nor into the drives' system folders. A comic put back within 30 days has
+  its match and reading place again.
+- **Linked folders are followed.** A series folder that is a link (`ln -s`) is
+  listed like any other. Links in a circle end, and a folder is listed once. When
+  the drive a link leads to is away, its series stay.
+- **A comic is listed once.** With a CBR and a CBZ of the same issue side by side,
+  LCS lists the CBZ, and your reading place, match and typed details move on to
+  it. Both stay when the CBZ is damaged or misses pages.
+- **ZIP and RAR files with pages are comics.** They are listed without renaming
+  them. A ZIP of documents stays out.
+- **Bills and manuals stay out.** A PDF that is clearly a document isn't listed
+  any more, unless you read, matched or named it. When it isn't clear, it stays.
+  `list_all_pdfs: true` lists them all again.
 - **Folders inside a comic are its chapters.** A volume with its pages in folders
   such as `Chapter 1` and `Chapter 2` lists them by name in SpinRack's Chapters.
   Bookmarks in the comic's own details go first when it has some.
@@ -159,9 +211,29 @@
   Folders matched to different books, or with details you typed in for just
   one of them, stay apart: change the match and scan again to join them. A
   series spread over several folders can't be renamed or organized yet.
+- **More styles of file names are read.** Underscores or dots for spaces
+  (`wolverine_002`, `Saga.001.2012.Digital`), a year or a full date after the
+  number (`Batman 025 2017`), volume and chapter together (`Naruto v01 c003`)
+  and European albums (`Asterix T01`). Numbers that were read wrong are put
+  right once, when this version starts. A number you typed stays, and so do
+  your series, matches and reading places.
+- **No more series called "TPB", "Issues" or "2016".** They are named after the
+  folder above: "Batman (TPB)", matched as collected editions, and "Batman
+  (2016)". `Batman/Issues` and `Batman/Digital` join "Batman".
+- **More volume folders join their series.** Band 2, Tomo 1, Libro 2, T01,
+  Book 3 and Chapter 5 do what Volume 1 did. One you matched to another book, or
+  named yourself, stays apart.
 
 ### Fixed
 
+- **Typing a writer changes only the writer.** Someone who wrote and drew a series
+  stays as its artist, and colorists, letterers and the rest stay too. The same
+  goes for the artist.
+- **Genres you typed stay as you typed them.** The Grand Comics Database no longer
+  adds its own.
+- **Undo forgets a wrong pick.** The Inbox offered the series you had just rejected
+  as LCS's own guess. Now the guess from before the pick is back, and so is what
+  LCS thought of each issue.
 - **Series with common names can be matched.** ComicVine knows 72 series named
   just "Batman", and LCS looked at 30 of what it found, so DC's of 2016 was
   never offered. It now looks at 100, for the same one lookup. When you search

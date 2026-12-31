@@ -67,11 +67,11 @@ type EPUBReader struct {
 // OpenEPUB opens a comic ePUB. A zip called .epub with no book in it is read
 // as a CBZ.
 func OpenEPUB(path string) (*EPUBReader, error) {
-	zr, err := zip.OpenReader(path)
+	zr, err := openWholeZip(path)
 	if err != nil {
 		return nil, fmt.Errorf("opening epub: %w", err)
 	}
-	book, err := readEPUB(&zr.Reader)
+	book, err := readEPUB(zr.Reader)
 	if err == nil && book != nil {
 		err = book.addCover()
 	}
@@ -98,12 +98,12 @@ func OpenEPUB(path string) (*EPUBReader, error) {
 // CheckEPUB returns an ErrEPUB when the ePUB at path isn't a comic that can be
 // shown, without reading its pictures.
 func CheckEPUB(path string) error {
-	zr, err := zip.OpenReader(path)
+	zr, err := openWholeZip(path)
 	if err != nil {
 		return err
 	}
 	defer zr.Close()
-	_, err = readEPUB(&zr.Reader)
+	_, err = readEPUB(zr.Reader)
 	return err
 }
 

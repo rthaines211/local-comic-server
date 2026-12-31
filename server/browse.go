@@ -28,6 +28,15 @@ var comicExts = map[string]bool{
 	".epub": true,
 }
 
+// packedExts are the endings of files that can be a comic nobody renamed, and
+// anything else as well. Only the ones a scan listed are comics.
+var packedExts = map[string]bool{".zip": true, ".rar": true}
+
+func isComicName(name string) bool {
+	ext := strings.ToLower(filepath.Ext(name))
+	return comicExts[ext] || packedExts[ext]
+}
+
 func (s *Server) HandleBrowse(w http.ResponseWriter, r *http.Request) {
 	relPath := r.URL.Query().Get("path")
 	cleaned := filepath.Clean(relPath)
@@ -53,15 +62,21 @@ func (s *Server) HandleBrowse(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, entry := range entries {
 			name := entry.Name()
-			if strings.HasPrefix(name, ".") {
+			if leftOutFolder(name) {
 				continue
 			}
-			if entry.IsDir() {
+			isDir := entry.IsDir()
+			if isLink(entry.Type()) {
+				fi, err := os.Stat(filepath.Join(absPath, name))
+				isDir = err == nil && fi.IsDir()
+			}
+			if isDir {
 				items = append(items, BrowseItem{
 					Name: name, Type: "dir",
 					Path: filepath.Join(cleaned, name),
 				})
-			} else if comicExts[strings.ToLower(filepath.Ext(name))] {
+			} else if comicExts[strings.ToLower(filepath.Ext(name))] ||
+				isComicName(name) && s.Store != nil && s.Store.ComicExists(pathToID(filepath.Join(cleaned, name))) {
 				info, _ := entry.Info()
 				var size int64
 				if info != nil {

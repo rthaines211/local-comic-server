@@ -30,7 +30,7 @@ func TestIssueNumber(t *testing.T) {
 		{"Batman 024 Every Epilogue Part 2.cbz", "Batman", "24", true},
 		{"Batman 125 - Part 2.cbz", "Batman", "125", false},
 		{"Batman 3 of 6.cbz", "Batman", "3", true},
-		{"Batman 12 2016.cbz", "Batman", "12", false},
+		{"Batman 12 2016.cbz", "Batman", "12", true},
 		{"Saga 01-06.cbz", "Saga", "", false},
 		// As before.
 		{"Saga 004.cbz", "Saga", "4", true},
@@ -115,11 +115,53 @@ func TestListAndMatcherReadTheSameNumber(t *testing.T) {
 		{"2000 AD 1950.cbz", "2000 AD", "1950", "2000 AD"},
 		// Other ways to write it.
 		{"Batman 001.cbz", "Batman 001", "1", "Batman"},
-		{"wolverine_002.cbz", "Wolverine", "2", "wolverine_002"},
+		{"wolverine_002.cbz", "Wolverine", "2", "wolverine"},
 		{"AbsBat-15.cbz", "Absolute Batman", "15", "AbsBat-15"},
 		{"Batman Annual 003 (2019).cbz", "Batman (2016)", "3", "Batman Annual"},
 		{"Astérix 04 Gladiateur.cbz", "Astérix", "4", "Astérix"},
 		{"ナルト 012.cbz", "ナルト", "12", "ナルト"},
+		// Underscores and dots for spaces (tasks 78 and 79).
+		{"Wolverine.003.cbz", "Wolverine", "3", "Wolverine"},
+		{"Amazing_Spider-Man_#12_(1964).cbz", "Amazing Spider-Man", "12", "Amazing Spider-Man"},
+		{"100_Bullets_001.cbz", "100 Bullets", "1", "100 Bullets"},
+		{"Saga.001.2012.Digital.cbz", "Saga", "1", "Saga"},
+		{"Saga.001.(2012).(Digital).cbz", "Saga", "1", "Saga"},
+		{"Saga 001.2012.cbz", "Saga", "1", "Saga"},
+		{"Saga.v02.2013.Digital.cbz", "Saga", "2", "Saga"},
+		{"Batman.12.1.cbz", "Batman", "12.1", "Batman"},
+		{"Batman.2017.01.cbz", "Batman", "1", "Batman 2017"},
+		{"S.H.I.E.L.D.001.cbz", "S.H.I.E.L.D.", "1", "S.H.I.E.L.D"},
+		{"What.If...001.cbz", "What If...", "1", "What If"},
+		{"What If... 001.cbz", "What If...", "1", "What If..."},
+		// A date or a year after the number (task 80).
+		{"Batman 025 2017.cbz", "Batman", "25", "Batman"},
+		{"Batman 25 2017.cbz", "Batman", "25", "Batman"},
+		{"Batman 25 - 2017.cbz", "Batman", "25", "Batman"},
+		{"Batman 025 2017-06-07.cbz", "Batman", "25", "Batman"},
+		{"Batman_025_2017_06_07.cbz", "Batman", "25", "Batman"},
+		{"Batman 25 07.06.2017.cbz", "Batman", "25", "Batman"},
+		{"Batman 25 20170607.cbz", "Batman", "25", "Batman"},
+		{"2017-06-07 Batman 025.cbz", "Batman", "25", "Batman"},
+		{"Action Comics 1000 2018.cbz", "Action Comics", "1000", "Action Comics"},
+		{"Batman 3 of 6 2017.cbz", "Batman", "3", "Batman"},
+		{"Batman 2017.cbz", "Batman", "2017", "Batman"}, // 2000 AD has such numbers
+		{"Spider-Man 2099 2015.cbz", "Spider-Man", "", "Spider-Man 2099 2015"},
+		{"Blade Runner 2049 001 2019.cbz", "Blade Runner 2049", "1", "Blade Runner 2049"},
+		// A chapter of a volume (task 81).
+		{"Naruto_v01_c003.cbz", "Naruto", "3", "Naruto"},
+		{"Naruto v01c003.cbz", "Naruto", "3", "Naruto"},
+		{"[Viz] Naruto - v01 - c003.cbz", "Naruto", "3", "Naruto"},
+		{"Naruto Volume 1 Chapter 3.cbz", "Naruto", "3", "Naruto"},
+		{"Naruto - c003 (v01) [Viz].cbz", "Naruto", "3", "Naruto"},
+		{"Naruto Ch. 700.5.cbz", "Naruto", "700.5", "Naruto"},
+		// European albums (task 82).
+		{"Asterix 01 Asterix the Gaul.cbz", "Asterix", "1", "Asterix"},
+		{"Asterix - 01 - Asterix the Gaul.cbz", "Asterix", "1", "Asterix"},
+		{"Asterix 12 - Asterix at the Olympic Games.cbz", "Asterix", "12", "Asterix"},
+		{"Asterix - T01 - Asterix le Gaulois.cbz", "Asterix", "1", "Asterix"},
+		{"Asterix Tome 1 Asterix le Gaulois.cbz", "Asterix", "1", "Asterix"},
+		{"Asterix Band 01 - Asterix der Gallier.cbz", "Asterix", "1", "Asterix"},
+		{"The Band 3.cbz", "The Band", "3", "The Band"},
 	} {
 		list := ReadNumber(c.file, c.folder)
 		f := ParseFileIn(c.file, c.folder)
@@ -146,9 +188,28 @@ func TestParseFileAlone(t *testing.T) {
 		{"100 Bullets 001.cbz", "001", "100 Bullets"},
 		{"Batman 8AU.cbz", "8AU", "Batman"},
 		{"300.cbz", "300", ""},
+		{"wolverine_002.cbz", "002", "wolverine"},
+		{"Wolverine.003.cbz", "003", "Wolverine"},
+		{"Saga.001.2012.Digital.cbz", "001", "Saga"},
+		{"Batman 25 2017.cbz", "25", "Batman"},
+		{"Batman 25 - 2017-06-07.cbz", "25", "Batman"},
+		{"Naruto c003.cbz", "003", "Naruto"},
+		{"Asterix - 1 - Asterix the Gaul.cbz", "1", "Asterix"},
+		{"Asterix - T01 - Asterix le Gaulois.cbz", "01", "Asterix"},
 	} {
 		if f := ParseFile(c.file); f.Number != c.number || f.Series != c.series {
 			t.Errorf("ParseFile(%q) = %q, %q; want %q, %q", c.file, f.Number, f.Series, c.number, c.series)
+		}
+	}
+}
+
+func TestYearsOutsideBrackets(t *testing.T) {
+	for file, want := range map[string]int{
+		"Saga.001.2012.Digital.cbz": 2012, "Batman 025 2017.cbz": 2017, "Batman 025 2017-06-07.cbz": 2017,
+		"Batman 025 (2017-06-07).cbz": 2017, "Batman 025 2017 (2018).cbz": 2018, "Batman 2017.cbz": 0, "Blade Runner 2049.cbz": 0,
+	} {
+		if f := ParseFile(file); f.Year != want {
+			t.Errorf("%q: year %d, want %d", file, f.Year, want)
 		}
 	}
 }

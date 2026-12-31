@@ -415,10 +415,7 @@ func migrate(db *sql.DB) error {
 	if err != nil {
 		return err
 	}
-	if _, err := db.Exec(matchBeforeSchema); err != nil {
-		return err
-	}
-	if _, err := db.Exec(removedSchema); err != nil {
+	if _, err := db.Exec(removedSchema + looksSchema + leftOutSchema + matchBeforeSchema); err != nil {
 		return err
 	}
 	if err := migrateAnnounced(db); err != nil {
@@ -427,6 +424,7 @@ func migrate(db *sql.DB) error {
 
 	// Add columns if they don't exist (idempotent).
 	alters := []string{
+		"ALTER TABLE inner_mounts ADD COLUMN linked INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE series ADD COLUMN publisher TEXT",
 		"ALTER TABLE series ADD COLUMN year INTEGER",
 		"ALTER TABLE reader_settings ADD COLUMN page_animation TEXT NOT NULL DEFAULT 'slide'",
@@ -509,6 +507,14 @@ func migrate(db *sql.DB) error {
 	for _, stmt := range alters {
 		db.Exec(stmt) // ignore "duplicate column" errors
 	}
+	// What a comic that was cut off had (partial_pages.go). Before, such a comic
+	// was called damaged, or (a CBR) complete, so those are looked at again.
+	if _, err := db.Exec("ALTER TABLE issue_file_dates ADD COLUMN partial_pages TEXT NOT NULL DEFAULT ''"); err == nil {
+		if _, err := db.Exec(`UPDATE issue_file_dates SET problem = NULL
+			WHERE problem = 'damaged' OR issue_id IN (SELECT id FROM issues WHERE filename LIKE '%.cbr')`); err != nil {
+			return err
+		}
+	}
 	// Issues that landed in a matched series before this column existed were
 	// never looked up. Added once, so this runs once.
 	if _, err := db.Exec("ALTER TABLE enrichment_state ADD COLUMN refresh_at INTEGER NOT NULL DEFAULT 0"); err == nil {
@@ -556,6 +562,10 @@ func migrate(db *sql.DB) error {
 	}
 
 	if err := once(db, "tidy_names", tidyLibrary); err != nil {
+		return err
+	}
+
+	if err := once(db, "reread_numbers", rereadNumbers); err != nil {
 		return err
 	}
 

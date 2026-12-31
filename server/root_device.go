@@ -218,7 +218,7 @@ func lostMounts(st *store.Store, walked map[string]uint64, skipped []string) ([]
 		if _, on := walked[m]; ok && (on || slices.ContainsFunc(skipped, func(d string) bool { return inside(m, d) })) {
 			continue
 		}
-		if ok && root != m { // one that became a library folder has checkRootDevice
+		if ok && root != m && !linkRemoved(st, m) { // one that became a library folder has checkRootDevice
 			here, err := holdsComics(st, root, m)
 			if err != nil {
 				return nil, err
@@ -235,18 +235,35 @@ func lostMounts(st *store.Store, walked map[string]uint64, skipped []string) ([]
 	return lost, nil
 }
 
+// linkRemoved reports whether m was a link to another drive that someone took
+// away: its drive didn't take it along.
+func linkRemoved(st *store.Store, m string) bool {
+	if !st.InnerMountLinked(m) {
+		return false
+	}
+	_, err := os.Lstat(m)
+	_, above := os.Stat(filepath.Dir(m))
+	return errors.Is(err, os.ErrNotExist) && above == nil
+}
+
 // holdsComics reports whether most of the comics listed in dir, a folder
 // somewhere in root, are there.
 func holdsComics(st *store.Store, root, dir string) (bool, error) {
+	total, there, err := comicsIn(st, root, dir)
+	return err == nil && (total == 0 || there*2 > total), err
+}
+
+// comicsIn counts the comics listed in dir, a folder somewhere in root, and those
+// of them that are there.
+func comicsIn(st *store.Store, root, dir string) (total, there int, err error) {
 	all, err := st.ListSeries()
 	if err != nil {
-		return false, err
+		return 0, 0, err
 	}
 	issues, err := st.ListIssueFiles()
 	if err != nil {
-		return false, err
+		return 0, 0, err
 	}
-	total, there := 0, 0
 	listings := map[string][]os.DirEntry{}
 	for _, s := range all {
 		for _, iss := range issues[s.ID] {
@@ -260,5 +277,5 @@ func holdsComics(st *store.Store, root, dir string) (bool, error) {
 			}
 		}
 	}
-	return total == 0 || there*2 > total, nil
+	return total, there, nil
 }
