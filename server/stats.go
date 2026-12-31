@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"net/http"
 	"path/filepath"
@@ -25,6 +26,22 @@ type CreateSessionResponse struct {
 	ID int64 `json:"id"`
 }
 
+// impossibleSession says what is wrong with a session that nobody can have had.
+// A device's clock may be a day off.
+func impossibleSession(req CreateSessionRequest, startedAt time.Time) string {
+	switch {
+	case req.ComicID == "":
+		return "no comic_id"
+	case req.PagesRead < 0:
+		return fmt.Sprintf("pages_read is %d", req.PagesRead)
+	case req.DurationS > 24*60*60:
+		return "duration_s is more than a day"
+	case startedAt.Year() < 2000 || time.Until(startedAt) > 24*time.Hour:
+		return "started_at is " + req.StartedAt
+	}
+	return ""
+}
+
 func (s *Server) HandleCreateSession(w http.ResponseWriter, r *http.Request) {
 	var req CreateSessionRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -40,6 +57,11 @@ func (s *Server) HandleCreateSession(w http.ResponseWriter, r *http.Request) {
 	startedAt, err := time.Parse(time.RFC3339, req.StartedAt)
 	if err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid started_at: expected RFC3339")
+		return
+	}
+
+	if why := impossibleSession(req, startedAt); why != "" {
+		writeJSONError(w, http.StatusBadRequest, "impossible reading session: "+why)
 		return
 	}
 
@@ -72,8 +94,10 @@ type Streak struct {
 	Longest int `json:"longest"`
 }
 
+// truncDay is the date of t. As midnight UTC, because days there always have 24
+// hours: a clock change must not end a streak.
 func truncDay(t time.Time) time.Time {
-	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, t.Location())
+	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
 }
 
 func computeStreaks(days []time.Time, now time.Time) Streak {
