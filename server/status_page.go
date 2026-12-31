@@ -5,6 +5,7 @@ import (
 	"html/template"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 
@@ -58,6 +59,10 @@ func (s *Server) HandleStatusPage(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	connect := "" // on this computer itself there is no address SpinRack could use
+	if !local {
+		connect = "lcs://connect?url=" + url.QueryEscape(urls[0])
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	statusPageTmpl.Execute(w, map[string]any{
 		"Version":    admin.Version,
@@ -72,6 +77,7 @@ func (s *Server) HandleStatusPage(w http.ResponseWriter, r *http.Request) {
 		"Dirs":       strings.Join(dirs, ", "),
 		"Match":      match,
 		"URLs":       urls,
+		"Connect":    connect,
 		"Local":      local,
 		"Container":  inContainer(),
 		"Port":       port,

@@ -164,7 +164,17 @@ func TestStatusPageOpenedOnTheServerItself(t *testing.T) {
 
 // Safari on an iPad reads this for the bar that gets or opens SpinRack.
 func TestStatusPageOpensSpinRack(t *testing.T) {
-	if body := statusBody(t, newTestServer(t), "/"); !strings.Contains(body, `<meta name="apple-itunes-app" content="app-id=6831270255">`) {
-		t.Errorf("no bar in %s", body[:600])
+	for target, want := range map[string]string{
+		"http://nas.local:8081/":   `content="app-id=6831270255, app-argument=lcs://connect?url=http%3A%2F%2Fnas.local%3A8081"`,
+		"http://localhost:8081/":   `content="app-id=6831270255"`, // no address for an iPad
+		"http://a,b\"c.home:8081/": `content="app-id=6831270255, app-argument=lcs://connect?url=http%3A%2F%2Fa%2Cb%22c.home%3A8081"`,
+	} {
+		req := httptest.NewRequest("GET", "/", nil)
+		req.Host = strings.TrimSuffix(strings.TrimPrefix(target, "http://"), "/")
+		rec := httptest.NewRecorder()
+		newTestServer(t).HandleStatusPage(rec, req)
+		if body := rec.Body.String(); !strings.Contains(body, `<meta name="apple-itunes-app" `+want+`>`) {
+			t.Errorf("%s: no %s in %s", target, want, body[:700])
+		}
 	}
 }
