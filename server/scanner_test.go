@@ -430,27 +430,26 @@ func TestIssueNumberFromFilename(t *testing.T) {
 	}
 }
 
-func TestExtractMetadataAndCover(t *testing.T) {
+func TestReadFirstComic(t *testing.T) {
 	dir := t.TempDir()
 	comic := filepath.Join(dir, "Batman 001.cbz")
 	createTestCBZ(t, comic, "Tom King", "David Finch", "001")
-	thumb := filepath.Join(dir, "thumb.jpg")
 
-	m, ok := extractMetadataAndCover(comic, thumb)
-	if !ok {
+	r := readFirstComic(comic)
+	if !r.ok {
 		t.Fatal("expected ok=true for a valid archive")
 	}
-	if m.Writer != "Tom King" || m.Penciller != "David Finch" {
+	if m := r.details; m.Writer != "Tom King" || m.Penciller != "David Finch" {
 		t.Errorf("metadata = %+v, want writer/penciller Tom King/David Finch", m)
 	}
-	if _, err := os.Stat(thumb); err != nil {
-		t.Errorf("thumbnail not written: %v", err)
+	if len(r.cover) == 0 {
+		t.Error("no cover")
 	}
 
 	// A non-archive file must report ok=false (drive/corruption signal).
 	bad := filepath.Join(dir, "bad.cbz")
 	os.WriteFile(bad, []byte("not a zip"), 0644)
-	if _, ok := extractMetadataAndCover(bad, filepath.Join(dir, "bad.jpg")); ok {
+	if readFirstComic(bad).ok {
 		t.Error("expected ok=false for an unreadable archive")
 	}
 }
@@ -668,6 +667,9 @@ func TestScanLibraryRetriesSeriesWithMissingMetadata(t *testing.T) {
 	if _, err := srv.Store.DB().Exec(
 		`UPDATE series SET publisher='', writer='' WHERE id=?`,
 		"detective-comics-2016"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := srv.Store.DB().Exec(`DELETE FROM issue_file_dates`); err != nil { // and its details weren't read either
 		t.Fatal(err)
 	}
 

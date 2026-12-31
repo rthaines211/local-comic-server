@@ -4,6 +4,17 @@
 
 ### New
 
+- **Scans are faster.** LCS reads six comics at once in a scan instead of one, so
+  a library on a network share or a slow disk is ready about four times sooner.
+  With `scan_file_delay_ms` set it still reads one at a time.
+- **A scan leaves untagged comics alone.** A series without a writer and a
+  publisher had its first comic opened again in every scan. Now that happens
+  only when the file changed or couldn't be read.
+- **A scan doesn't unpack CBRs.** It takes the cover and the details out, and
+  writes no pages to disk. The same goes for CB7 and CBT.
+- **Pages come side by side.** Several pages of one comic are read at the same
+  time, and LCS reads only the start of each page to learn its size, so opening
+  a comic from a slow disk no longer waits for that.
 - **A list of the comics that can't be read.** `/library/refresh/status` names
   each one in `unreadable_comics`, with the reason: damaged, locked with a
   password, empty, too large, or packed in a way LCS can't read. A library you

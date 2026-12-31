@@ -91,8 +91,8 @@ func pageNames(absPath string) ([]string, error) {
 		return nil, err
 	}
 	defer cached.release()
-	cached.mu.Lock()
-	defer cached.mu.Unlock()
+	cached.mu.RLock()
+	defer cached.mu.RUnlock()
 	return cached.reader.PageNames(), nil
 }
 
@@ -244,9 +244,9 @@ func (s *Server) HandleComicBubbles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer cached.release() // open until every page is hashed
-	cached.mu.Lock()
+	cached.mu.RLock()
 	names := cached.reader.PageNames()
-	cached.mu.Unlock()
+	cached.mu.RUnlock()
 	if archive.IsPDF(absPath) {
 		names = nil // no sidecars exist for drawn pages; hashing would draw them all
 	}

@@ -19,16 +19,8 @@ const (
 	thumbnailQuality = 70
 )
 
-// GenerateThumbnail reads an image from src, resizes it to thumbnailWidth pixels wide
-// (maintaining aspect ratio), and saves as JPEG to destPath.
-func GenerateThumbnail(src io.Reader, destPath string) error {
-	data, err := thumbnail(src)
-	if err != nil {
-		return err
-	}
-	return saveWhole(destPath, data)
-}
-
+// thumbnail makes a JPEG of the image in src, thumbnailWidth pixels wide and in
+// the same shape.
 func thumbnail(src io.Reader) ([]byte, error) {
 	srcImg, _, err := image.Decode(src)
 	if err != nil {

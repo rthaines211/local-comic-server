@@ -17,14 +17,13 @@ const maxComicInfo = 16 << 20
 // an error when it has one that can't be read. It doesn't keep the pages, as
 // Open does for a CBR, so it can be asked of every comic in a library.
 func ReadComicInfo(path string) ([]byte, error) {
-	switch formatOf(path) {
-	case isZip:
-		if strings.EqualFold(filepath.Ext(path), ".cbr") {
-			return cbrComicInfo(path) // as Open does
-		}
-		return zipComicInfo(path)
-	case isRAR4, isRAR5, is7z, isTar:
+	f := formatOf(path)
+	if f.unpacks(path) {
 		return cbrComicInfo(path)
+	}
+	switch f {
+	case isZip:
+		return zipComicInfo(path)
 	case isPDF:
 		return nil, nil
 	}
@@ -57,7 +56,7 @@ func zipComicInfo(path string) ([]byte, error) {
 		}
 		// The last one, as OpenCBZ has it.
 		var b bytes.Buffer
-		_, err = io.Copy(&limitedBuffer{&b}, rc)
+		_, err = io.Copy(&limitedBuffer{b: &b, max: maxComicInfo}, rc)
 		rc.Close()
 		if err != nil {
 			return nil, fmt.Errorf("reading %s: %w", f.Name, err)
@@ -75,7 +74,7 @@ func cbrComicInfo(path string) ([]byte, error) {
 		if !isComicInfo(name) {
 			return nil
 		}
-		if err := write(&limitedBuffer{&data}); err != nil {
+		if err := write(&limitedBuffer{b: &data, max: maxComicInfo}); err != nil {
 			return fmt.Errorf("reading %s: %w", name, err)
 		}
 		return errFound
@@ -86,11 +85,17 @@ func cbrComicInfo(path string) ([]byte, error) {
 	return data.Bytes(), nil
 }
 
-type limitedBuffer struct{ b *bytes.Buffer }
+// limitedBuffer fails once it would hold more than max.
+type limitedBuffer struct {
+	b    *bytes.Buffer
+	max  int
+	full bool
+}
 
 func (l *limitedBuffer) Write(p []byte) (int, error) {
-	if l.b.Len()+len(p) > maxComicInfo {
-		return 0, errors.New("ComicInfo.xml is too large")
+	if l.b.Len()+len(p) > l.max {
+		l.full = true
+		return 0, errors.New("too large")
 	}
 	return l.b.Write(p)
 }

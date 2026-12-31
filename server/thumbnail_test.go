@@ -5,6 +5,7 @@ import (
 	"image/color"
 	"image/jpeg"
 	"image/png"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -31,6 +32,14 @@ func createTestImage(t *testing.T, path string, width, height int, format string
 	case "jpeg":
 		jpeg.Encode(f, img, &jpeg.Options{Quality: 90})
 	}
+}
+
+func GenerateThumbnail(src io.Reader, destPath string) error {
+	data, err := thumbnail(src)
+	if err != nil {
+		return err
+	}
+	return saveWhole(destPath, data)
 }
 
 func TestGenerateThumbnail(t *testing.T) {

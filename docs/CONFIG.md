@@ -55,7 +55,7 @@ app starts it and sets these itself; set them only to run it by hand.
 | `cover_dir` | `covers/` next to the DB | Cover thumbnails. |
 | `scan_interval` | `30m` | Same as `GUTTER_SCAN_INTERVAL`. |
 | `cbr_cache_max_gb` | `2` | Disk cache for unpacked CBR, CB7 and CBT files and drawn PDF pages. |
-| `scan_file_delay_ms` | `0` | Pause between files during a scan, to go easy on slow drives. |
+| `scan_file_delay_ms` | `0` | Pause between files during a scan, to go easy on slow drives. At `0` a scan reads six comics at once; with a pause, one at a time. |
 | `localcv_db_path` | unset | Your ComicVine dump. See [Metadata](#metadata). |
 | `gcd_db_path` | unset | Optional Grand Comics Database dump. |
 | `comicvine_api_key` | unset | Same as `GUTTER_COMICVINE_KEY`. |

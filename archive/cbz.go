@@ -114,6 +114,16 @@ func (r *CBZReader) PageAt(index int) (io.ReadCloser, string, error) {
 	return io.NopCloser(bytes.NewReader(data)), contentType, nil
 }
 
+// OpenPage is PageAt for who needs only the start of a page: the rest isn't read
+// from the drive, and a page that is damaged further on isn't noticed. Close it
+// before the comic.
+func (r *CBZReader) OpenPage(index int) (io.ReadCloser, error) {
+	if index < 0 || index >= len(r.pages) {
+		return nil, fmt.Errorf("page index %d out of range (0-%d)", index, len(r.pages)-1)
+	}
+	return r.pages[index].Open()
+}
+
 // ComicInfoXML returns the raw bytes of ComicInfo.xml if present, or nil.
 func (r *CBZReader) ComicInfoXML() []byte { return r.comicXML }
 

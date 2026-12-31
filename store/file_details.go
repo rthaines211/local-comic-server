@@ -78,6 +78,14 @@ func (s *Store) ListFileDetails(seriesID string) (map[string]FileDetails, error)
 	return m, rows.Err()
 }
 
+// FileRead tells which state of a comic's file was read for details, and the
+// problem it had. The error is sql.ErrNoRows when it wasn't read yet.
+func (s *Store) FileRead(issueID string) (stamp FileStamp, problem string, err error) {
+	err = s.db.QueryRow(`SELECT size, mtime, problem FROM issue_file_dates WHERE issue_id = ? AND problem IS NOT NULL`, issueID).
+		Scan(&stamp.Size, &stamp.MTime, &problem)
+	return stamp, problem, err
+}
+
 // UnreadSeries is a series with comics whose files haven't been read for
 // details, or have changed since.
 type UnreadSeries struct {

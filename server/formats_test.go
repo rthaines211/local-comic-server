@@ -76,7 +76,7 @@ func TestEveryKindOfComic(t *testing.T) {
 		if json.Unmarshal(w.Body.Bytes(), &m); len(m.Pages) != 3 || m.Pages[2] != (manifestPage{400, 600}) {
 			t.Errorf("%s: sizes %v", name, m.Pages)
 		}
-		if m, ok := extractMetadataAndCover(filepath.Join(dir, name), filepath.Join(srv.CoverDir, "x.jpg")); !ok {
+		if r := readFirstComic(filepath.Join(dir, name)); !r.ok || len(r.cover) == 0 {
 			t.Errorf("%s: scan failed, %v", name, m)
 		}
 	}
