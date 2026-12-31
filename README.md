@@ -144,7 +144,7 @@ Specials named after a series do the same: `Giant-Size X-Men (1975)` and
 | **Knows your comics** | Reads ComicInfo.xml from your files. Looks series up with a free ComicVine API key, or in your own ComicVine dump with Metron and GCD as extras. You decide where it isn't sure. |
 | **Keeps your place** | Reading progress syncs between SpinRack and KOReader, in both directions. SpinRack also syncs bookmarks. |
 | **Speaks OPDS** | An OPDS 1.2 catalog with search, downloads and OPDS-PSE page streaming. |
-| **Has an admin console** | `/_admin/` for folders, scans, metadata matching and logs. |
+| **Has an admin console** | `/_admin/` for folders, scans, metadata matching and logs. Off inside the LCS Mac app, except the list of comics you own twice: the rest is in its window. |
 | **Is easy to share** | The status page has an App Store link and a QR code, so anyone you share the server with can get the reader. |
 | **Runs light** | One Go binary with SQLite, in one Docker container. Reach it from outside your home with [Tailscale or a reverse proxy](docs/REMOTE-ACCESS.md). |
 

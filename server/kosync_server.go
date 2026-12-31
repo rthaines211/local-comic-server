@@ -108,7 +108,7 @@ func kosyncAuth(w http.ResponseWriter, r *http.Request, next http.Handler, passw
 	}
 	if secret != "" {
 		var wait time.Duration
-		if ok, wait = guard.check(r, secret, ok); wait > 0 {
+		if ok, wait = guard.check(r, secret, ok, false); wait > 0 {
 			writeKosyncError(w, http.StatusTooManyRequests, kosync.CodeUnauthorized, tooMany(w, wait))
 			return
 		}
@@ -141,7 +141,7 @@ func (s *Server) HandleKosyncCreateUser(w http.ResponseWriter, r *http.Request) 
 	ok := s.AuthOff
 	if !ok {
 		var wait time.Duration
-		if ok, wait = s.guesses.check(r, req.Password, kosyncKeyOK(req.Password, s.Password, s.APIKey)); wait > 0 {
+		if ok, wait = s.guesses.check(r, req.Password, kosyncKeyOK(req.Password, s.Password, s.APIKey), false); wait > 0 {
 			writeKosyncError(w, http.StatusTooManyRequests, kosync.CodeUnauthorized, tooMany(w, wait))
 			return
 		}

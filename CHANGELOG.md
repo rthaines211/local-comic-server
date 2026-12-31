@@ -4,6 +4,18 @@
 
 ### New
 
+- **A guest password.** Someone who signs in with it reads your comics and can't
+  change anything: no names, matches, deletions, reading lists or places. They
+  don't see your places or history either.
+- **Back up and restore.** `-backup <file>` saves the library anywhere, also while
+  LCS runs, and `-restore <file>` puts it back, on another computer too. The
+  library it replaces is always kept, and so are newer reading places.
+- **Smaller pages on request.** `?width=1200` on a page's address gives it that
+  wide, for a slow connection.
+- **After going back to a copy of the library** devices get all of it again.
+  Before, they kept showing what had changed since the copy.
+- **One tap from the server's page to SpinRack.** Open that page in Safari on an
+  iPhone or iPad and a bar at its top gets SpinRack from the App Store, or opens it.
 - **A faster first scan of a network drive.** With 10,000 comics on a slow drive it
   takes about a third less time: LCS asked the drive for the date of each comic
   more than once.
