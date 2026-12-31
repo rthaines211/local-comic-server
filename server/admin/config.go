@@ -144,8 +144,8 @@ func (a *Admin) syncDirs() {
 	if err := a.Store.UseLibraryRoots(dirs); err != nil {
 		log.Printf("admin: library folders: %v", err)
 	}
-	if a.Match != nil {
-		a.Match.SetRoots(dirs)
+	if a.matcher() != nil {
+		a.matcher().SetRoots(dirs)
 	}
 }
 

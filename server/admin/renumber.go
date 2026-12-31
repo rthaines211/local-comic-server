@@ -9,9 +9,9 @@ import (
 // Renumbered gives a comic whose number someone changed the details of the issue
 // that now has it, when its series is matched.
 func (a *Admin) Renumbered(ctx context.Context, seriesID, issueID string) error {
-	if a.Match != nil {
-		defer a.Match.Decide()()
-		ours, err := a.Match.Renumbered(ctx, seriesID, issueID)
+	if a.matcher() != nil {
+		defer a.matcher().Decide()()
+		ours, err := a.matcher().Renumbered(ctx, seriesID, issueID)
 		if err == match.ErrOffline {
 			err = nil // it gets them with the next run
 		}

@@ -82,6 +82,25 @@ func SeriesFolderName(s *Series) string {
 	return s.Name
 }
 
+// MatchFolder is what to look a series up by in a matching data file: the name and
+// the year someone typed, or else what its folder says.
+func (s *Store) MatchFolder(sr *Series) (parse.Folder, error) {
+	folder := parse.ParseFolder(SeriesFolderName(sr))
+	if NameTyped(sr) {
+		if typed := parse.ParseFolder(sr.Name); len(parse.Words(typed.Series)) > 0 {
+			folder.Series = typed.Series
+			if typed.Year != 0 {
+				folder.Year = typed.Year
+			}
+		}
+	}
+	typed, err := s.YearTyped(sr.ID)
+	if err == nil && typed && sr.Year > 0 {
+		folder.Year = sr.Year
+	}
+	return folder, err
+}
+
 // vagueFolderRe is a folder where comics lie until someone sorts them.
 var vagueFolderRe = regexp.MustCompile(`(?i)^(?:(?:my[\s_-]*)?(?:new|unsorted|unread|unknown|misc(?:ellaneous)?|various|other|temp|tmp|inbox|incoming|imports?|imported|downloads?|downloaded|to[\s_-]*(?:read|sort|do)|desktop|documents|torrents|stuff)` +
 	`(?:[\s_-]*(?:comics?|issues?|releases?|arrivals|files|folder|stuff))?|untitled[\s_-]*folder|(?:my|all|some|more|old)[\s_-]*comics?)(?:[\s_-]*\(?\d{1,3}\)?)?$`)

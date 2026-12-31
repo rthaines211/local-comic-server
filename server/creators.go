@@ -183,8 +183,8 @@ func (s *Server) HandleCreatorDetail(w http.ResponseWriter, r *http.Request) {
 	// During a rebuild the single pinned connection PersonName reads from is
 	// busy for ~15s; skip the index entirely rather than blocking the
 	// request on it, and fall back to the library-derived name below.
-	if s.Creators != nil && s.Creators.Ready() {
-		if n, err := s.Creators.PersonName(personID); err == nil {
+	if s.creators() != nil && s.creators().Ready() {
+		if n, err := s.creators().PersonName(personID); err == nil {
 			name = n
 			knownToIndex = true
 		}
@@ -206,18 +206,18 @@ func (s *Server) HandleCreatorDetail(w http.ResponseWriter, r *http.Request) {
 		resp.SeriesIds = []string{}
 	}
 
-	if s.Creators != nil && s.Creators.Ready() {
+	if s.creators() != nil && s.creators().Ready() {
 		owned, err := s.Store.OwnedCVIssues()
 		if err != nil {
 			writeInternalError(w, err)
 			return
 		}
-		ownership, err := s.Creators.Ownership(owned)
+		ownership, err := s.creators().Ownership(owned)
 		if err != nil {
 			writeInternalError(w, err)
 			return
 		}
-		bibliography, err := s.Creators.Bibliography(personID, ownership)
+		bibliography, err := s.creators().Bibliography(personID, ownership)
 		if err != nil {
 			writeInternalError(w, err)
 			return
@@ -239,7 +239,7 @@ func (s *Server) HandleCreatorDetail(w http.ResponseWriter, r *http.Request) {
 	} else {
 		resp.VolumesOwned = len(resp.SeriesIds)
 		resp.VolumesTotal = 0
-		resp.BibliographyPending = s.Creators != nil && !s.Creators.Ready()
+		resp.BibliographyPending = s.creators() != nil && !s.creators().Ready()
 	}
 
 	writeJSON(w, resp)
@@ -263,8 +263,8 @@ func (s *Server) HandleCreatorLookup(w http.ResponseWriter, r *http.Request) {
 	}
 
 	matches := []creatorMatchJSON{}
-	if s.Creators != nil && s.Creators.Ready() {
-		found, err := s.Creators.LookupByName(name)
+	if s.creators() != nil && s.creators().Ready() {
+		found, err := s.creators().LookupByName(name)
 		if err != nil {
 			writeInternalError(w, err)
 			return
@@ -291,7 +291,7 @@ func (s *Server) HandleCreatorLookup(w http.ResponseWriter, r *http.Request) {
 
 // HandleCreatorVolume handles GET /creators/volumes/{id}.
 func (s *Server) HandleCreatorVolume(w http.ResponseWriter, r *http.Request) {
-	if s.Creators == nil {
+	if s.creators() == nil {
 		writeJSONError(w, http.StatusServiceUnavailable, "creator index unavailable")
 		return
 	}
@@ -301,7 +301,7 @@ func (s *Server) HandleCreatorVolume(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	detail, err := s.Creators.VolumeInfo(id)
+	detail, err := s.creators().VolumeInfo(id)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			writeJSONError(w, http.StatusNotFound, "volume not found")
@@ -326,12 +326,12 @@ func (s *Server) HandleCreatorIssueCredits(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	if s.Creators == nil {
+	if s.creators() == nil {
 		writeJSONError(w, http.StatusServiceUnavailable, "creator index unavailable")
 		return
 	}
 
-	credits, err := s.Creators.IssueCredits(cvIssueID)
+	credits, err := s.creators().IssueCredits(cvIssueID)
 	if err != nil {
 		// A CV issue id stored on the comic that's missing from localcv
 		// (stale sidecar, partial rebuild) surfaces as sql.ErrNoRows — same
@@ -348,3 +348,14 @@ func (s *Server) HandleCreatorIssueCredits(w http.ResponseWriter, r *http.Reques
 	}
 	writeJSON(w, credits)
 }
+
+// creators is the index of who made what, nil without a matching data file.
+func (s *Server) creators() *creators.Index {
+	if s.Creators != nil {
+		return s.Creators
+	}
+	return s.lateCreators.Load()
+}
+
+// SetCreators gives a server that runs the index of a data file that came later.
+func (s *Server) SetCreators(x *creators.Index) { s.lateCreators.Store(x) }

@@ -44,8 +44,8 @@ func OpenIndex(sidecarPath, localcvPath string) (*Index, error) {
 	// connection that never ran the ATTACH.
 	db.SetMaxOpenConns(1)
 
-	escaped := strings.ReplaceAll(localcvPath, "'", "''")
-	if _, err := db.Exec(fmt.Sprintf(`ATTACH DATABASE 'file:%s?mode=ro' AS cv`, escaped)); err != nil {
+	x := &Index{db: db, localcvPath: localcvPath}
+	if err := x.attach(); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -63,7 +63,21 @@ func OpenIndex(sidecarPath, localcvPath string) (*Index, error) {
 		return nil, err
 	}
 
-	return &Index{db: db, localcvPath: localcvPath}, nil
+	return x, nil
+}
+
+func (x *Index) attach() error {
+	_, err := x.db.Exec(fmt.Sprintf(`ATTACH DATABASE 'file:%s?mode=ro' AS cv`, strings.ReplaceAll(x.localcvPath, "'", "''")))
+	return err
+}
+
+// Reload is Build for another file at localcv's path.
+func (x *Index) Reload(ctx context.Context) error {
+	x.db.Exec(`DETACH DATABASE cv`) // it isn't attached when the last Reload failed
+	if err := x.attach(); err != nil {
+		return err
+	}
+	return x.Build(ctx)
 }
 
 // Close closes the sidecar database (and detaches cv).

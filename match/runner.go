@@ -19,7 +19,6 @@ import (
 	"github.com/rthaines211/gutter-server/comicvine"
 	"github.com/rthaines211/gutter-server/match/gcd"
 	"github.com/rthaines211/gutter-server/match/localcv"
-	"github.com/rthaines211/gutter-server/match/pagehash"
 	"github.com/rthaines211/gutter-server/match/parse"
 	"github.com/rthaines211/gutter-server/metadata"
 	"github.com/rthaines211/gutter-server/metron"
@@ -220,23 +219,89 @@ func withoutArticle(words []string) []string {
 	return words
 }
 
-// SearchVolumes finds volumes in both dumps whose canonical name contains
-// every word of q, up to limit from each, ComicVine first, for the console's
-// manual pin. fit says how well one fits what's looked for, and the best are
-// kept; without it (nil) the newest are. A linear scan over ~250k names is a few
-// milliseconds.
-func (r *Runner) SearchVolumes(q string, limit int, fit func(localcv.Volume) int) ([]SearchHit, error) {
-	// "&" is left out, and "and" finds it too.
-	keysOf := func(q string) (words []string) {
-		for _, w := range withoutArticle(strings.Fields(parse.ArticleFirst(strings.TrimSpace(q)))) {
+// Meaning is what a search says of one volume it found.
+type Meaning struct {
+	Name string // q without the words that are the volume's year or publisher
+	Year int    // the year in q, when that isn't part of the name
+}
+
+// Meant is what q, a person's search, means if v is what they look for: its name or
+// another it has holds every word, but for the year it began, give or take one, and its
+// publisher, which people put beside a name ("Saga 2012", "Image Saga"). ok is false
+// when it can't be v.
+func Meant(q string, v localcv.Volume) (m Meaning, ok bool) { return newSearch(q).meant(v) }
+
+type searchWord struct {
+	text, key string
+	year      int
+}
+
+// volumeSearch is a search taken apart, to hold beside many volumes.
+type volumeSearch struct {
+	q     string
+	words []searchWord
+	// "&" is left out of the keys, and "and" finds it too.
+	joined []string
+}
+
+func newSearch(q string) volumeSearch {
+	split := func(q string) (words []searchWord) {
+		q = parse.InFull(parse.ArticleFirst(strings.TrimSpace(q)))
+		for _, w := range withoutArticle(strings.Fields(q)) {
 			if k := parse.CanonicalKey(w); k != "" {
-				words = append(words, k)
+				sw := searchWord{text: w, key: k}
+				if y, err := strconv.Atoi(k); err == nil && len(k) == 4 && y >= 1900 && y < 2100 {
+					sw.year = y
+				}
+				words = append(words, sw)
 			}
 		}
 		return words
 	}
-	words, joined := keysOf(q), keysOf(parse.Joined(q))
-	if len(words) == 0 {
+	s := volumeSearch{q: q, words: split(q)}
+	for _, w := range split(parse.Joined(q)) {
+		s.joined = append(s.joined, w.key)
+	}
+	return s
+}
+
+func (s volumeSearch) meant(v localcv.Volume) (Meaning, bool) {
+	if len(s.words) == 0 {
+		return Meaning{}, false
+	}
+	hasAll := func(k string) bool {
+		return !slices.ContainsFunc(s.words, func(w searchWord) bool { return !strings.Contains(k, w.key) })
+	}
+	name, joined := parse.CanonicalKey(v.Name), parse.JoinedKey(v.Name)
+	if hasAll(name) || slices.ContainsFunc(v.Aliases, func(a string) bool { return hasAll(parse.CanonicalKey(a)) }) ||
+		!slices.ContainsFunc(s.joined, func(w string) bool { return !strings.Contains(joined, w) }) {
+		return Meaning{Name: s.q}, true
+	}
+	var m Meaning
+	var left []string
+	began, _ := strconv.Atoi(v.StartYear)
+	publisher := parse.CanonicalKey(v.Publisher)
+	for _, w := range s.words {
+		switch {
+		case strings.Contains(name, w.key):
+			left = append(left, w.text)
+		case w.year != 0 && began != 0 && m.Year == 0 && w.year-began <= yearSlack && began-w.year <= yearSlack:
+			m.Year = w.year
+		case !strings.Contains(publisher, w.key):
+			return Meaning{}, false
+		}
+	}
+	m.Name = strings.Join(left, " ")
+	return m, len(left) > 0
+}
+
+// SearchVolumes finds volumes in both dumps that q can mean (Meant), up to limit from each, ComicVine first, for the console's
+// manual pin. fit says how well one fits what's looked for, and the best are
+// kept; without it (nil) the newest are. A linear scan over ~250k names is a few
+// milliseconds.
+func (r *Runner) SearchVolumes(q string, limit int, fit func(localcv.Volume) int) ([]SearchHit, error) {
+	search := newSearch(q)
+	if len(search.words) == 0 {
 		return nil, nil
 	}
 	var out []SearchHit
@@ -247,11 +312,7 @@ func (r *Runner) SearchVolumes(q string, limit int, fit func(localcv.Volume) int
 		}
 		var hits []localcv.Volume
 		for _, v := range idx.all {
-			hasAll := func(k string, words []string) bool {
-				return !slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(k, w) })
-			}
-			if hasAll(parse.CanonicalKey(v.Name), words) || hasAll(parse.JoinedKey(v.Name), joined) ||
-				slices.ContainsFunc(v.Aliases, func(a string) bool { return hasAll(parse.CanonicalKey(a), words) }) {
+			if _, ok := search.meant(v); ok {
 				hits = append(hits, v)
 			}
 		}
@@ -384,9 +445,7 @@ func (r *Runner) RunSome(ctx context.Context, want func(*store.Series, *store.Se
 	if err != nil {
 		return res, err
 	}
-	r.volsMu.Lock()
-	r.cvVols, r.gcdVols = nil, nil // a dump may have been replaced since the last run
-	r.volsMu.Unlock()
+	r.DataChanged() // a dump may have been replaced since the last run
 
 	for _, s := range all {
 		if err := ctx.Err(); err != nil {
@@ -401,6 +460,13 @@ func (r *Runner) RunSome(ctx context.Context, want func(*store.Series, *store.Se
 		}
 	}
 	return res, nil
+}
+
+// DataChanged has the names of the volumes read again.
+func (r *Runner) DataChanged() {
+	r.volsMu.Lock()
+	r.cvVols, r.gcdVols = nil, nil
+	r.volsMu.Unlock()
 }
 
 // runOne is Run for one series. An error ends the run.
@@ -521,7 +587,10 @@ func (r *Runner) matchSeries(ctx context.Context, s store.Series, forcedSource, 
 	if err := r.st.NameFromFiles(&s); err != nil {
 		return 0, "", err
 	}
-	folder := parse.ParseFolder(store.SeriesFolderName(&s))
+	folder, err := r.st.MatchFolder(&s)
+	if err != nil {
+		return 0, "", err
+	}
 	foreign := foreignEdition(&s, issues)
 	title := seriesTitle(s, issues)
 	// The user picked "Batman Annual" for the folder "Batman Annual (2016)":
@@ -554,7 +623,7 @@ func (r *Runner) matchSeries(ctx context.Context, s store.Series, forcedSource, 
 		// id, since a series can span twin folders (store.IssueDir).
 		archivePath := filepath.Join(store.IssueDir(s.FolderPath, iss.ID, iss.Filename, iss.Root), iss.Filename)
 
-		sum, err := pagehash.FirstPageMD5(archivePath)
+		sum, err := r.firstPage(iss.ID, archivePath)
 		if err != nil {
 			if errors.Is(err, fs.ErrNotExist) && r.libraryGone() {
 				// The drive is unmounted. Abort the batch — see libraryGone.
@@ -846,6 +915,11 @@ func (r *Runner) matchSeries(ctx context.Context, s store.Series, forcedSource, 
 		state = store.MatchStateAmbiguous
 	}
 
+	if msg := r.yearOff(folder, seriesMethod, seriesSource, volumeID); msg != "" && state == store.MatchStateHighConfidence {
+		penalties["year"] = msg
+		state = store.MatchStateAmbiguous
+	}
+
 	penJSON, _ := json.Marshal(penalties)
 
 	if err := r.st.UpsertSeriesMatch(store.SeriesMatch{
@@ -861,6 +935,23 @@ func (r *Runner) matchSeries(ctx context.Context, s store.Series, forcedSource, 
 		return matched, "", err
 	}
 	return matched, state, nil
+}
+
+// yearOff says that a volume found by its name alone began in another year than the
+// folder names, "" when it didn't. A year beside it often is the same series, but
+// often enough another of that name, so a person has a look.
+func (r *Runner) yearOff(folder parse.Folder, method, source, volumeID string) string {
+	if method != MethodNameYear || folder.Year == 0 || volumeID == "" {
+		return ""
+	}
+	vol, err := r.LookupVolume(source, volumeID)
+	if err != nil {
+		return ""
+	}
+	if y, err := strconv.Atoi(vol.StartYear); err == nil && y != 0 && y != folder.Year {
+		return fmt.Sprintf("local %d vs volume start %d", folder.Year, y)
+	}
+	return ""
 }
 
 // takeBackNoMatch takes back the no_match votes of issues that a later pass bound:

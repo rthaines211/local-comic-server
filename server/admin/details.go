@@ -49,8 +49,8 @@ func (a *Admin) MatchInfo(seriesID string) (MatchInfo, error) {
 	}
 	info := MatchInfo{Source: source, VolumeID: vol, URL: volumeURL(source, vol)}
 	var numbers []string
-	if a.Match != nil {
-		if numbers, err = a.Match.NumbersIn(source, vol); err != nil {
+	if a.matcher() != nil {
+		if numbers, err = a.matcher().NumbersIn(source, vol); err != nil {
 			numbers = nil // the page can do without
 		}
 	}
@@ -91,8 +91,8 @@ func (a *Admin) DetailsAgain(seriesID string) (apply func() error, err error) {
 	if vol == "" && !confirmed {
 		return func() error { return nil }, nil
 	}
-	if a.Match != nil && confirmed && !a.onlyOnline(source, vol) {
-		again := func() error { return a.Match.Apply(seriesID) }
+	if a.matcher() != nil && confirmed && !a.onlyOnline(source, vol) {
+		again := func() error { return a.matcher().Apply(seriesID) }
 		return again, again() // what was typed is still marked as that
 	}
 	if a.Vine != nil && source == store.SourceComicVine {

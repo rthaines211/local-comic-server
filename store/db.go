@@ -511,7 +511,7 @@ func migrate(db *sql.DB) error {
 	if err != nil {
 		return err
 	}
-	if _, err := db.Exec(removedSchema + looksSchema + copiesSchema + leftOutSchema + aliasesSchema + matchBeforeSchema + pageChecksSchema +
+	if _, err := db.Exec(removedSchema + looksSchema + copiesSchema + leftOutSchema + aliasesSchema + matchBeforeSchema + pageChecksSchema + firstPagesSchema +
 		movedSchema + listsSchema + unreadSchema + syncClockSchema + kosyncSchema); err != nil {
 		return err
 	}
@@ -704,6 +704,9 @@ func migrate(db *sql.DB) error {
 		return err
 	}
 	if err := once(db, "retry_failed_chapters", retryFailedChapters); err != nil {
+		return err
+	}
+	if err := once(db, "paragraphs_sent", resendParagraphs); err != nil {
 		return err
 	}
 	if err := once(db, "volume_issues", rereadVolumeIssues); err != nil {

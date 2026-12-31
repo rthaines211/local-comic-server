@@ -71,7 +71,7 @@ func TestOpenIsReadOnly(t *testing.T) {
 	}
 	defer d.Close()
 
-	if _, err := d.db.Exec("INSERT INTO cv_publisher(id, name) VALUES (99, 'Nope')"); err == nil {
+	if _, err := d.now.Load().db.Exec("INSERT INTO cv_publisher(id, name) VALUES (99, 'Nope')"); err == nil {
 		t.Fatal("expected write to fail on a read-only handle")
 	}
 }

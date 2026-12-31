@@ -35,6 +35,7 @@ var comicIDTables = []struct{ table, col string }{
 	{"device_reading", "comic_id"},
 	{"unread_marks", "comic_id"},
 	{"page_checks", "issue_id"},
+	{"first_pages", "issue_id"},
 	{"kosync_documents", "comic_id"},
 	{"kosync_aliases", "comic_id"},
 	{"kosync_progress", "comic_id"},

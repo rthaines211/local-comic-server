@@ -205,7 +205,7 @@ func (w *Worker) process(comicID string) (string, error) {
 		Number: src.Number,
 		Title:  src.Title,
 		// Enrichment keeps ComicVine HTML verbatim; files get plain text, as the API serves.
-		Summary:   comicvine.StripHTML(src.Summary),
+		Summary:   comicvine.StripToLine(src.Summary),
 		Format:    canonicalFormat(src.Format),
 		Publisher: src.Publisher,
 		Genre:     strings.Join(src.Genres, ", "),

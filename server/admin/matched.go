@@ -29,7 +29,7 @@ func volumeURL(source, volumeID string) string {
 func (a *Admin) dataHit(source string, v localcv.Volume) VolumeHit {
 	id := strconv.FormatInt(v.VolumeID, 10)
 	return VolumeHit{Source: source, VolumeID: id, Name: v.Name, Year: v.StartYear, Publisher: v.Publisher,
-		IssueCount: v.IssueCount, CoverURL: a.Match.VolumeCoverURL(source, id), URL: volumeURL(source, id), aliases: v.Aliases}
+		IssueCount: v.IssueCount, CoverURL: a.matcher().VolumeCoverURL(source, id), URL: volumeURL(source, id), aliases: v.Aliases}
 }
 
 // addressed is the one series that a pasted ComicVine address is about, nil when
@@ -39,15 +39,15 @@ func (a *Admin) addressed(volume, issue int) (*VolumeHit, error) {
 		h.Likely = true // it was named, so nothing is to be weighed
 		return &h
 	}
-	if a.Match != nil {
+	if a.matcher() != nil {
 		id := int64(volume)
 		if issue > 0 {
-			if i, err := a.Match.LookupIssue(store.SourceComicVine, strconv.Itoa(issue)); err == nil {
+			if i, err := a.matcher().LookupIssue(store.SourceComicVine, strconv.Itoa(issue)); err == nil {
 				id = i.VolumeID
 			}
 		}
 		if id > 0 {
-			v, err := a.Match.LookupVolume(store.SourceComicVine, strconv.FormatInt(id, 10))
+			v, err := a.matcher().LookupVolume(store.SourceComicVine, strconv.FormatInt(id, 10))
 			if err == nil {
 				return one(a.dataHit(store.SourceComicVine, *v)), nil
 			}
@@ -70,7 +70,7 @@ func (a *Admin) addressed(volume, issue int) (*VolumeHit, error) {
 		return nil, unknown(err)
 	}
 	h := vineHit(enrichment.NewCandidate(v.Volume))
-	h.Online = a.Match != nil
+	h.Online = a.matcher() != nil
 	return one(h), nil
 }
 
@@ -86,7 +86,7 @@ func unknown(err error) error {
 // onlineSearch is what ComicVine finds beyond the matching data file, which ends
 // on the day it was made.
 func (a *Admin) onlineSearch(q string, want *enrichment.Wanted) ([]VolumeHit, error) {
-	if a.Match == nil || a.Vine == nil || q == "" {
+	if a.matcher() == nil || a.Vine == nil || q == "" {
 		return nil, nil
 	}
 	hits, err := a.vineHits(q, want)
@@ -94,7 +94,7 @@ func (a *Admin) onlineSearch(q string, want *enrichment.Wanted) ([]VolumeHit, er
 		return nil, err
 	}
 	hits = slices.DeleteFunc(hits, func(h VolumeHit) bool {
-		_, err := a.Match.LookupVolume(h.Source, h.VolumeID)
+		_, err := a.matcher().LookupVolume(h.Source, h.VolumeID)
 		return err == nil
 	})
 	for i := range hits {
@@ -106,10 +106,10 @@ func (a *Admin) onlineSearch(q string, want *enrichment.Wanted) ([]VolumeHit, er
 // onlyOnline is whether a volume isn't in the matching data file, so that its
 // details have to come from ComicVine.
 func (a *Admin) onlyOnline(source, vol string) bool {
-	if a.Match == nil || a.Vine == nil || source != store.SourceComicVine {
+	if a.matcher() == nil || a.Vine == nil || source != store.SourceComicVine {
 		return false
 	}
-	_, err := a.Match.LookupVolume(source, vol)
+	_, err := a.matcher().LookupVolume(source, vol)
 	return errors.Is(err, localcv.ErrNotFound)
 }
 
@@ -178,7 +178,7 @@ func (a *Admin) apiMatched(w http.ResponseWriter, r *http.Request) {
 	if !a.matchingOn(w) {
 		return
 	}
-	rows, err := a.Store.ListMatchedByItself(a.Match != nil)
+	rows, err := a.Store.ListMatchedByItself(a.matcher() != nil)
 	if err != nil {
 		apiFail(w, err)
 		return
@@ -200,8 +200,8 @@ func (a *Admin) apiMatched(w http.ResponseWriter, r *http.Request) {
 
 // savedHit is what a series is matched to, from what is on this Mac.
 func (a *Admin) savedHit(m store.MatchedSeries) VolumeHit {
-	if a.Match != nil {
-		if v, err := a.Match.LookupVolume(m.Source, m.VolumeID); err == nil {
+	if a.matcher() != nil {
+		if v, err := a.matcher().LookupVolume(m.Source, m.VolumeID); err == nil {
 			return a.dataHit(m.Source, *v)
 		}
 	}

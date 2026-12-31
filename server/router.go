@@ -29,8 +29,9 @@ type Server struct {
 	Rescan       func()       // scan + pipeline; HandleRefreshLibrary uses it when set
 	Changes      *ChangeWatch // nil: nobody tells of changes in the comics folders
 	Enrichment   *enrichment.Worker
-	Details      *DetailsReader  // nil in tests
-	Creators     *creators.Index // nil when localcv isn't configured
+	Details      *DetailsReader                 // nil in tests
+	Creators     *creators.Index                // nil when localcv isn't configured
+	lateCreators atomic.Pointer[creators.Index] // SetCreators
 	ocrRunner    ocr.PageOCR
 	guesses      *guessGuard // wrong passwords, by device
 	detectOnce   sync.Once

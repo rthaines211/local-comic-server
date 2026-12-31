@@ -127,5 +127,8 @@ func (s *Server) HandlePatchSeriesMetadata(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	s.Store.TouchSeries(id)
+	if s.Admin != nil && (req.Name != nil || req.Year != nil) {
+		s.Admin.MatchAgain(id)
+	}
 	w.WriteHeader(http.StatusNoContent)
 }

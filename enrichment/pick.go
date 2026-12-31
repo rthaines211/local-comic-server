@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/rthaines211/gutter-server/comicvine"
+	"github.com/rthaines211/gutter-server/match/parse"
 )
 
 // What a person decides about a match. None of it touches a comic file or
@@ -65,8 +66,17 @@ func (w *Worker) Search(query string) ([]Candidate, error) {
 	if err != nil && !spent(err) {
 		return nil, err
 	}
+	var also []string
+	name := query
 	if m := Typed(query, nil); len(m) > 0 {
-		more, merr := w.asked(m[0].Name)
+		name = m[0].Name
+		also = append(also, name)
+	}
+	if full := parse.InFull(name); full != name { // it finds no Doctor for Dr.
+		also = append(also, full)
+	}
+	for _, name := range also {
+		more, merr := w.asked(name)
 		if merr != nil && !spent(merr) {
 			return nil, merr
 		}

@@ -66,6 +66,7 @@ var removedTables = []keptTable{
 	{"issue_match_before", "issue_id IN (SELECT id FROM issues WHERE series_id = ?)"},
 	{"issue_file_dates", "issue_id IN (SELECT id FROM issues WHERE series_id = ?)"},
 	{"page_checks", "issue_id IN (SELECT id FROM issues WHERE series_id = ?)"},
+	{"first_pages", "issue_id IN (SELECT id FROM issues WHERE series_id = ?)"},
 }
 
 type keptTable = struct{ table, where string }

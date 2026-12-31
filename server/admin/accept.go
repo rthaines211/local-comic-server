@@ -36,7 +36,7 @@ var errChanged = errors.New("the guess changed since")
 
 func (a *Admin) apiReviewAccept(w http.ResponseWriter, r *http.Request) {
 	a.each(w, r, a.accept, a.vineAccept)
-	if a.Match == nil && a.Vine != nil {
+	if a.matcher() == nil && a.Vine != nil {
 		a.Vine.Kick()
 	}
 }
@@ -57,7 +57,7 @@ func (a *Admin) each(w http.ResponseWriter, r *http.Request, withData, withKey f
 		return
 	}
 	do := withData
-	if a.Match == nil {
+	if a.matcher() == nil {
 		do = withKey
 	}
 	out := acceptAnswer{Done: []string{}, Failed: []string{}}
@@ -151,7 +151,7 @@ func (a *Admin) dataLikely(it ReviewItem, m store.SeriesMatch) bool {
 	if err != nil {
 		return false
 	}
-	named, err := a.Match.VolumesNamed(m.Source, want.Name)
+	named, err := a.matcher().VolumesNamed(m.Source, want.Name)
 	if err != nil {
 		return false
 	}
@@ -168,8 +168,8 @@ func (a *Admin) dataLikely(it ReviewItem, m store.SeriesMatch) bool {
 // then.
 func (a *Admin) deciding(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if a.Match != nil {
-			defer a.Match.Decide()()
+		if a.matcher() != nil {
+			defer a.matcher().Decide()()
 		}
 		h(w, r)
 	}

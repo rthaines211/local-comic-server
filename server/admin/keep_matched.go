@@ -41,10 +41,16 @@ func DataFileFrom(path string, err error) DataFile {
 	default:
 		d.Problem = "unreadable"
 	}
-	if fi, err := os.Stat(path); err == nil {
-		d.stamp = fmt.Sprintf("%s|%d|%d", path, fi.Size(), fi.ModTime().UnixMilli())
-	}
+	d.stamp, _ = stampOf(path)
 	return d
+}
+
+func stampOf(path string) (string, error) {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%s|%d|%d", path, fi.Size(), fi.ModTime().UnixMilli()), nil
 }
 
 // sentence says the problem to a person.
@@ -52,7 +58,7 @@ func (d DataFile) sentence() string {
 	name := filepath.Base(d.Path)
 	switch d.Problem {
 	case "missing":
-		return fmt.Sprintf("The matching data file %q isn't where it was. If it's on a drive, connect the drive and restart LCS, or choose the file again.", name)
+		return fmt.Sprintf("The matching data file %q isn't where it was. If it's on a drive, connect the drive, or choose the file again.", name)
 	case "no_access":
 		return fmt.Sprintf("LCS isn't allowed to read the matching data file %q. Choose it again.", name)
 	case "not_data":
@@ -67,7 +73,7 @@ func (a *Admin) apiMatchData(w http.ResponseWriter, r *http.Request) {
 	out := struct {
 		DataFile
 		Text string `json:"text,omitempty"`
-	}{DataFile: a.DataFile}
+	}{DataFile: a.dataFile()}
 	if out.Problem != "" {
 		out.Text = out.sentence()
 	}
@@ -90,9 +96,9 @@ func (a *Admin) StartKeepMatched(busy func() bool) (kick func()) {
 		default:
 		}
 	}
-	if a.Match == nil {
-		return kick
-	}
+	a.againMu.Lock()
+	a.keepKick = kick
+	a.againMu.Unlock()
 	go func() {
 		for range wake {
 			for busy() {
@@ -108,15 +114,59 @@ func (a *Admin) StartKeepMatched(busy func() bool) (kick func()) {
 	return kick
 }
 
+// MatchAgain has a series matched with the matching data file once more, after
+// someone typed its name or its year.
+func (a *Admin) MatchAgain(seriesID string) {
+	a.againMu.Lock()
+	kick := a.keepKick
+	if kick != nil {
+		if a.again == nil {
+			a.again = map[string]bool{}
+		}
+		a.again[seriesID] = true
+	}
+	a.againMu.Unlock()
+	if kick != nil {
+		kick()
+	}
+}
+
+// takeAgain is what MatchAgain named since the last time.
+func (a *Admin) takeAgain() map[string]bool {
+	a.againMu.Lock()
+	defer a.againMu.Unlock()
+	again := a.again
+	a.again = nil
+	return again
+}
+
 var errBusy = errors.New("other work on the library is going on; trying again later")
 
-func (a *Admin) keepMatched(ctx context.Context) error {
-	file, last, err := a.Store.MatchedWith()
+func (a *Admin) keepMatched(ctx context.Context) (err error) {
+	if a.matcher() == nil {
+		return nil // WatchDataFile wakes it when there is a file
+	}
+	file := a.dataFile()
+	again := a.takeAgain()
+	defer func() {
+		if err == nil {
+			return
+		}
+		a.againMu.Lock() // they are still to do
+		defer a.againMu.Unlock()
+		if a.again == nil {
+			a.again = map[string]bool{}
+		}
+		for id := range again {
+			a.again[id] = true
+		}
+	}()
+	with, last, err := a.Store.MatchedWith()
 	if err != nil {
 		return err
 	}
 	started := time.Now().UnixMilli()
-	newFile := file != a.DataFile.stamp
+	newFile := with != file.stamp
 	changed, err := a.Store.ListChangedSince(last)
 	if err != nil {
 		return err
@@ -136,7 +186,7 @@ func (a *Admin) keepMatched(ctx context.Context) error {
 			return err
 		}
 		at, isChanged := changed[s.ID]
-		if !newFile && !isChanged && m != nil {
+		if !newFile && !isChanged && !again[s.ID] && m != nil {
 			continue
 		}
 		if store.FolderOffline(s.FolderPath) {
@@ -158,7 +208,7 @@ func (a *Admin) keepMatched(ctx context.Context) error {
 			return err
 		}
 	}
-	if err := a.Store.SetMatchedWith(a.DataFile.stamp, until); err != nil {
+	if err := a.Store.SetMatchedWith(file.stamp, until); err != nil {
 		return err
 	}
 	return a.applyOnceMore()
@@ -191,7 +241,7 @@ func (a *Admin) applyOnceMore() error {
 		if m.State != store.MatchStateConfirmed || m.DontMatch || m.VolumeID == "" || m.Source != store.SourceComicVine {
 			continue
 		}
-		if err := a.Match.Apply(s.ID); err != nil {
+		if err := a.matcher().Apply(s.ID); err != nil {
 			return err
 		}
 		if err := a.Store.TouchSeries(s.ID); err != nil {
@@ -205,11 +255,11 @@ func (a *Admin) matchThese(ctx context.Context, todo map[string]bool) error {
 	if !waitFor(ctx, a.canStartMatchRun, pipelineGateWait) {
 		return errBusy
 	}
-	log.Printf("match: %d series with %s", len(todo), a.DataFile.Path)
+	log.Printf("match: %d series with %s", len(todo), a.dataFile().Path)
 	a.Events.Publish("match.started", map[string]any{})
 	// Not capped like a run someone starts: a first pass over a large library on a
 	// slow share takes its time, and would start anew each time it was cut off.
-	res, err := a.Match.RunSome(ctx, func(s *store.Series, m *store.SeriesMatch) bool {
+	res, err := a.matcher().RunSome(ctx, func(s *store.Series, m *store.SeriesMatch) bool {
 		theirs, err := a.guessIsTheirs(m)
 		return todo[s.ID] && !theirs && err == nil
 	})

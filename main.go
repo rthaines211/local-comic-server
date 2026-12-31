@@ -23,14 +23,10 @@ import (
 	"github.com/rthaines211/gutter-server/cache"
 	"github.com/rthaines211/gutter-server/comicvine"
 	"github.com/rthaines211/gutter-server/config"
-	"github.com/rthaines211/gutter-server/creators"
 	"github.com/rthaines211/gutter-server/enrichment"
 	"github.com/rthaines211/gutter-server/macbridge"
 	"github.com/rthaines211/gutter-server/match"
-	"github.com/rthaines211/gutter-server/match/gcd"
-	"github.com/rthaines211/gutter-server/match/localcv"
 	"github.com/rthaines211/gutter-server/mcpserver"
-	"github.com/rthaines211/gutter-server/metron"
 	"github.com/rthaines211/gutter-server/moves"
 	"github.com/rthaines211/gutter-server/notify"
 	"github.com/rthaines211/gutter-server/push"
@@ -224,73 +220,16 @@ func main() {
 		log.Printf("tagger: disabled (tagger_enabled: false)")
 	}
 
+	data := matchingData{cfg: cfg, db: db, srv: srv, vine: cvClient}
+	defer data.close()
 	var matchRunner *match.Runner
 	var dataFile admin.DataFile
 	if cfg.LocalCVDBPath != "" {
-		cvDB, err := localcv.Open(cfg.LocalCVDBPath)
+		var err error
+		matchRunner, err = data.open()
 		dataFile = admin.DataFileFrom(cfg.LocalCVDBPath, err)
 		if err != nil {
-			log.Printf("match: disabled (opening %s: %v)", cfg.LocalCVDBPath, err)
-		} else {
-			defer cvDB.Close()
-
-			creatorsIdx, err := creators.OpenIndex(
-				filepath.Join(filepath.Dir(cfg.LocalCVDBPath), "creators_index.db"), cfg.LocalCVDBPath)
-			if err != nil {
-				log.Printf("creators: index disabled (opening: %v)", err)
-			} else {
-				defer creatorsIdx.Close()
-				srv.Creators = creatorsIdx
-				go func() {
-					if err := creatorsIdx.Build(context.Background()); err != nil {
-						log.Printf("creators: index build failed: %v", err)
-					}
-				}()
-				log.Printf("creators: index build started")
-			}
-
-			cvRebuilder := arcsync.NewCVRebuilder(db, cvDB)
-			if cvClient != nil {
-				cvRebuilder.SetDescriptionSource(cvClient)
-			}
-			cvRebuilder.Start()
-			defer cvRebuilder.Stop()
-			log.Printf("arcsync: comicvine arc rebuilder started")
-
-			matchRunner = match.NewRunner(db, cvDB, cfg.ComicDirs, func() int64 {
-				return time.Now().UnixMilli()
-			})
-			if cvClient != nil {
-				matchRunner.SetLive(cvClient)
-				log.Printf("match: enabled (%s) with live ComicVine fill", cfg.LocalCVDBPath)
-			} else {
-				log.Printf("match: enabled (%s), live fill off (no comicvine_api_key)", cfg.LocalCVDBPath)
-			}
-
-			if cfg.MetronUser != "" && cfg.MetronPass != "" {
-				metronCacheDir := filepath.Join(filepath.Dir(cfg.CoverDir), "metron_cache")
-				if err := os.MkdirAll(metronCacheDir, 0755); err != nil {
-					log.Printf("metron: disabled (cache dir: %v)", err)
-				} else {
-					matchRunner.SetMetron(metron.New(cfg.MetronUser, cfg.MetronPass, metronCacheDir))
-					log.Printf("metron: fallback enabled (cache: %s)", metronCacheDir)
-				}
-			} else {
-				log.Printf("metron: disabled (no metron_user/metron_pass)")
-			}
-
-			if cfg.GCDDBPath != "" {
-				gcdDB, err := gcd.Open(cfg.GCDDBPath)
-				if err != nil {
-					log.Printf("gcd: disabled (opening %s: %v)", cfg.GCDDBPath, err)
-				} else {
-					defer gcdDB.Close()
-					matchRunner.SetGCD(gcdDB)
-					log.Printf("gcd: fallback enabled (%s)", cfg.GCDDBPath)
-				}
-			} else {
-				log.Printf("gcd: disabled (gcd_db_path not set)")
-			}
+			log.Printf("match: disabled for now (opening %s: %v)", cfg.LocalCVDBPath, err)
 		}
 	} else {
 		log.Printf("match: disabled (localcv_db_path not set)")
@@ -384,11 +323,13 @@ func main() {
 	reading := func() bool { return scanned.Load() || details.Busy() }
 	if w := srv.Enrichment; w != nil {
 		w.Reading, w.Pages = reading, server.PagesOf
+		adm.ShareMatches(w)
 		w.Start()
 	}
 	if !cfg.AutoPipeline { // which matches what a scan finds itself
 		keepMatched = adm.StartKeepMatched(reading)
 	}
+	adm.WatchDataFile(admin.DataOpener{Open: data.open, Reopen: data.reopen})
 	covers := server.StartCoverKeeper(srv, scanState.IsScanning)
 	var again *server.FollowUp
 	// afterLock scans the library, or only the series id. The caller has scanMu.

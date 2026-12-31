@@ -82,7 +82,9 @@ var booksRe = regexp.MustCompile(`(?i)^(?:(?:an?|the|this|is|ongoing|series|line
 
 // Books is whether a volume's description says that it is collected editions of
 // another one.
-func Books(description string) bool { return booksRe.MatchString(strings.TrimSpace(description)) }
+func Books(description string) bool {
+	return booksRe.MatchString(strings.Join(strings.Fields(description), " "))
+}
 
 func samePublisher(a, b string) bool {
 	return strings.EqualFold(metadata.OnePublisher(a), metadata.OnePublisher(b))

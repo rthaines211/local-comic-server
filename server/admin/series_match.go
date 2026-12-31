@@ -18,8 +18,8 @@ import (
 	"github.com/rthaines211/gutter-server/store"
 )
 
-// Matching works two ways. With a matching data file (a.Match), series_match
-// says what each series is. With only a ComicVine API key (a.Vine, and a.Match
+// Matching works two ways. With a matching data file (a.matcher()), series_match
+// says what each series is. With only a ComicVine API key (a.Vine, and a.matcher()
 // nil), enrichment_state and series_enrichment do. This file gives the app one
 // view of both.
 
@@ -57,7 +57,7 @@ func (a *Admin) apiReviewGet(w http.ResponseWriter, r *http.Request) {
 	}
 	info := SeriesMatchInfo{SeriesID: id, Name: s.Name, State: matchWaiting}
 	fill := a.fillMatch
-	if a.Match == nil {
+	if a.matcher() == nil {
 		fill = a.vineFillMatch
 	}
 	if err := fill(&info); err != nil {
@@ -84,10 +84,10 @@ func (a *Admin) fillMatch(info *SeriesMatchInfo) error {
 	case m.State == store.MatchStateConfirmed:
 		info.State, info.Auto = matchMatched, m.ConfirmedBy == "pipeline"
 		info.Match = &VolumeHit{Source: m.Source, VolumeID: m.VolumeID, URL: volumeURL(m.Source, m.VolumeID)}
-		if v, err := a.Match.LookupVolume(m.Source, m.VolumeID); err == nil {
+		if v, err := a.matcher().LookupVolume(m.Source, m.VolumeID); err == nil {
 			info.Match.Name, info.Match.Year, info.Match.Publisher = v.Name, v.StartYear, v.Publisher
 			info.Match.IssueCount = v.IssueCount
-			info.Match.CoverURL = a.Match.VolumeCoverURL(m.Source, m.VolumeID)
+			info.Match.CoverURL = a.matcher().VolumeCoverURL(m.Source, m.VolumeID)
 		} else if e, err := a.Store.GetSeriesEnrichment(info.SeriesID); err == nil && strconv.Itoa(e.VolumeID) == m.VolumeID {
 			// Matched with a ComicVine key, and newer than the file.
 			info.Match.Name, info.Match.Publisher = e.VolumeName, e.Publisher
@@ -106,7 +106,7 @@ func (a *Admin) fillMatch(info *SeriesMatchInfo) error {
 // pick makes a volume the series' match and confirms it, or changes nothing.
 // ErrAlreadyConfirmed when it has a confirmed match and replace is false.
 func (a *Admin) pick(ctx context.Context, id, source, vol string, replace bool) error {
-	if source != store.SourceComicVine && source != store.SourceGCD || source == store.SourceGCD && !a.Match.HasGCD() {
+	if source != store.SourceComicVine && source != store.SourceGCD || source == store.SourceGCD && !a.matcher().HasGCD() {
 		return ErrBadSource
 	}
 	s, err := a.Store.GetSeries(id)
@@ -156,7 +156,7 @@ func (a *Admin) pick(ctx context.Context, id, source, vol string, replace bool) 
 	if err := a.confirm(id); err != nil {
 		putBack()
 		if before != nil && before.State == store.MatchStateConfirmed {
-			if err := a.Match.Apply(id); err != nil {
+			if err := a.matcher().Apply(id); err != nil {
 				log.Printf("match: put back %s: %v", id, err)
 			}
 		}

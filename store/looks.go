@@ -161,6 +161,7 @@ func (s *Store) TakeOverComics(list []ComicTakeover) error {
 		// What a file says and what is to be written into it are the file's own.
 		do(`DELETE FROM issue_file_dates WHERE issue_id = ?`, t.Old)
 		do(`DELETE FROM page_checks WHERE issue_id = ?`, t.Old)
+		do(`DELETE FROM first_pages WHERE issue_id = ?`, t.Old)
 		do(`DELETE FROM metadata_writeback WHERE comic_id = ?`, t.Old)
 		do(keepDigests, t.Old, t.New) // an e-reader has the old file
 		for _, c := range comicIDTables {
