@@ -2,7 +2,6 @@ package server
 
 import (
 	"encoding/json"
-	"image"
 	"net/http"
 	"os"
 	"strconv"
@@ -35,26 +34,16 @@ func (s *Server) HandleComicManifest(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer cached.release()
-		cached.mu.Lock()
+		cached.mu.RLock()
 		out := make([]manifestPage, cached.reader.PageCount())
-		sizer, _ := cached.reader.(interface{ PageSize(int) (w, h int) })
-		cached.mu.Unlock()
+		cached.mu.RUnlock()
 		read := 0
 		for i := range out {
-			if sizer != nil { // a PDF: every page would have to be drawn
-				out[i].Width, out[i].Height = sizer.PageSize(i)
+			w, h, ok := cached.pageSize(i)
+			if ok {
 				read++
-				continue
+				out[i] = manifestPage{w, h}
 			}
-			rc, _, err := cached.pageAt(i)
-			if err != nil {
-				continue
-			}
-			read++
-			if cfg, _, err := image.DecodeConfig(rc); err == nil {
-				out[i] = manifestPage{cfg.Width, cfg.Height}
-			}
-			rc.Close()
 		}
 		pages = out
 		if read > 0 { // none: its drive is away, so ask again next time

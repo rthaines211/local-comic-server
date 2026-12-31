@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -609,38 +608,41 @@ func (s *Server) issueRows(series *store.Series) []IssueResponse {
 	return issues
 }
 
+// extractIssueNumber is a comic's number by its own details, "" when they don't say.
 func extractIssueNumber(comicPath string) string {
+	n, _ := askIssueNumber(comicPath)
+	return n
+}
+
+// askIssueNumber is extractIssueNumber; ok is false when the comic couldn't be read.
+func askIssueNumber(comicPath string) (number string, ok bool) {
 	ext := strings.ToLower(filepath.Ext(comicPath))
 	if ext != ".cbz" && ext != ".cbr" && ext != ".cb7" && ext != ".cbt" && ext != ".epub" {
-		return ""
+		return "", true
 	}
-
-	if _, err := os.Stat(comicPath); err != nil {
-		return ""
+	type result struct {
+		number string
+		ok     bool
 	}
-
-	ch := make(chan string, 1)
+	ch := make(chan result, 1)
 	go func() {
-		ar, err := archive.Open(comicPath)
+		data, err := archive.ReadComicInfo(comicPath)
 		if err != nil {
-			ch <- ""
+			ch <- result{}
 			return
 		}
-		defer ar.Close()
-
-		info, err := metadata.ParseComicInfo(ar.ComicInfoXML())
-		if err == nil && info.Number != "" {
-			ch <- info.Number
-			return
+		info, err := metadata.ParseComicInfo(data)
+		if err != nil {
+			info = &metadata.ComicInfo{}
 		}
-		ch <- ""
+		ch <- result{info.Number, true}
 	}()
 	select {
-	case num := <-ch:
-		return num
+	case r := <-ch:
+		return r.number, r.ok
 	case <-time.After(scanFileTimeout):
 		log.Printf("scanner: timeout reading issue number from %s (>%s), skipping", comicPath, scanFileTimeout)
-		return ""
+		return "", false
 	}
 }
 

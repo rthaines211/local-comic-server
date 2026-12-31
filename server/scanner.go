@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -108,8 +109,9 @@ func readScanIDs(st *store.Store, coverDir string, protected func(*store.Series)
 }
 
 // issueNumber is a comic's number from its name (parse.IssueNumber), else from
-// its own details, which needs the file opened. series is the folder's name.
-func issueNumber(f comicFile, series string) string {
+// its own details, which needs the file opened: ask does that. series is the
+// folder's name.
+func issueNumber(f comicFile, series string, ask func(path string) string) string {
 	if f.special {
 		return ""
 	}
@@ -117,13 +119,22 @@ func issueNumber(f comicFile, series string) string {
 	if sure {
 		return guess
 	}
-	if n := extractIssueNumber(filepath.Join(f.dir, f.name)); n != "" { // rare
+	if n := ask(f.path()); n != "" { // rare
 		return n
 	}
 	if guess != "" {
 		return guess
 	}
 	return f.volumeNumber // "" for most
+}
+
+// asksFile reports whether issueNumber opens the file.
+func asksFile(f comicFile, series string) bool {
+	if f.special {
+		return false
+	}
+	_, sure := parse.IssueNumber(f.name, series)
+	return !sure
 }
 
 // seriesTitle is the series' name for issueNumber: see parse.SeriesTitle.
@@ -486,6 +497,18 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 	var newCount, damagedCount int
 	failures := map[string]int{} // place -> comics in a row that couldn't be read
 	lost := map[string]bool{}    // places whose drive went away during this scan
+	noteDamaged := func(path, problem string) {
+		damagedCount++
+		why := "the file looks damaged"
+		if problem != "" {
+			why = problemText(problem, path)
+		}
+		msg := "can't open " + path + ": " + why
+		log.Printf("scanner: %s", msg)
+		if ss != nil {
+			ss.AddLog("WARN", msg)
+		}
+	}
 	placeOf := func(dir string) string {
 		best := ""
 		for _, p := range places {
@@ -496,10 +519,73 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		return best
 	}
 
-	for _, e := range entries {
+	coverFile := func(seriesID string) string { return filepath.Join(coverDir, "series_"+seriesID+".jpg") }
+	isLost := func(e seriesEntry) bool { return lost[e.root] || lost[placeOf(e.comicsDir())] }
+	// unread reports whether the first comic of a series without details has to
+	// be read (again). When it was read and is the same file, it has none.
+	unread := func(first comicFile) (problem string, yes bool) {
+		size, mtime := seen.of(first), times[comicKey(first.path())]
+		was, problem, err := st.FileRead(first.id())
+		return problem, err != nil || size == 0 || was != store.FileStamp{Size: size, MTime: mtime} || problem == archive.Slow || problem == noAccess
+	}
+
+	// The comics are read ahead. What a turn changes can prove a guess wrong,
+	// and then the series reads its comic itself, as it does when the reading
+	// failed: only then the loop knows that its drive is gone now.
+	ahead := newReadAhead(len(entries), readsAtOnce, func(i int) func() comicRead {
+		e := entries[i]
+		id := ids.of(e)
+		if isLost(e) {
+			return nil
+		}
+		s, err := st.GetSeries(id)
+		known := err == nil && !made[id] && !split[id]
+		if known && (protected(s) || hasMetadata(s) && s.IssueCount == e.count() && s.FolderPath == e.dir) {
+			return nil
+		}
+		files := e.files(func(string) {})
+		stored, err := st.ListIssues(id)
+		if err != nil {
+			return nil
+		}
+		files = inReadingOrder(e, files, stored)
+		first := files[0].path()
+		if known && !renamed[id] && s.FolderPath == e.dir && sameIssueIDs(stored, e, files) {
+			if _, yes := unread(files[0]); hasMetadata(s) || !yes {
+				return nil
+			}
+		}
+		numbered := map[string]bool{}
+		for _, iss := range stored {
+			numbered[iss.ID] = true
+		}
+		title := seriesTitle(e, files)
+		var ask []string
+		for _, f := range files[1:] {
+			if !numbered[f.id()] && asksFile(f, title) {
+				ask = append(ask, f.path())
+			}
+		}
+		return func() comicRead {
+			defer takeTurn(first)()
+			r := readFirstComic(first, coverFile(id))
+			if !r.ok {
+				return r
+			}
+			r.numbers = map[string]string{}
+			for _, path := range ask {
+				if n, ok := askIssueNumber(path); ok { // else it is asked again
+					r.numbers[path] = n
+				}
+			}
+			return r
+		}
+	})
+
+	for turn, e := range entries {
 		seriesID := ids.of(e)
 		allIDs = append(allIDs, seriesID)
-		if lost[e.root] || lost[placeOf(e.comicsDir())] {
+		if isLost(e) {
 			if ss != nil {
 				ss.IncrScanned()
 			}
@@ -563,32 +649,37 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		}
 		files = inReadingOrder(e, files, stored)
 		changed := isNew || renamed[seriesID] || existing.IssueCount != len(files) || existing.FolderPath != e.dir || !sameIssueIDs(stored, e, files)
-		if !changed && hasMetadata(existing) {
-			if ss != nil {
-				ss.IncrScanned()
+		if !changed {
+			problem, again := "", false
+			if !hasMetadata(existing) {
+				problem, again = unread(files[0])
 			}
-			continue
+			if !again {
+				// Of the ones that open, there was nothing to say the first time.
+				if problem != "" && problem != archive.Empty && !archive.IsPDF(files[0].name) {
+					noteDamaged(files[0].path(), problem)
+				}
+				if ss != nil {
+					ss.IncrScanned()
+				}
+				continue
+			}
 		}
 
 		// Full processing: metadata, cover, upsert, issues
-		thumbPath := filepath.Join(coverDir, "series_"+seriesID+".jpg")
 		first := files[0]
-		firstPath := filepath.Join(first.dir, first.name)
-		m, ok := extractMetadataAndCover(firstPath, thumbPath)
+		firstPath := first.path()
+		read, _ := ahead.take(turn)
+		if !read.ok || read.path != firstPath {
+			read = readFirstComic(firstPath, coverFile(seriesID))
+		}
+		m, ok := read.details, read.ok
 		if !ok && fileReads(firstPath) {
 			// The drive gave us the file, so it's the file: it is listed like
 			// any other, and says nothing about the drive.
 			ok = true
-			damagedCount++
-			why := "the file looks damaged"
-			if d, _ := readFileDetails(firstPath); d.Problem != "" {
-				why = problemText(d.Problem, firstPath)
-			}
-			msg := "can't open " + firstPath + ": " + why
-			log.Printf("scanner: %s", msg)
-			if ss != nil {
-				ss.AddLog("WARN", msg)
-			}
+			d, _ := readFileDetails(firstPath)
+			noteDamaged(firstPath, d.Problem)
 		}
 		place := placeOf(first.dir)
 		if ok {
@@ -620,7 +711,13 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 			time.Sleep(scanFileDelay)
 		}
 
-		coverPath, _ := filepath.Rel(first.root, filepath.Join(first.dir, first.name))
+		if len(read.cover) > 0 && coverDir != "" {
+			if err := saveWhole(coverFile(seriesID), read.cover); err != nil {
+				log.Printf("scanner: saving the cover of %s: %v", seriesID, err)
+			}
+		}
+
+		coverPath, _ := filepath.Rel(first.root, firstPath)
 
 		series := store.Series{
 			ID:         seriesID,
@@ -659,7 +756,15 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		for i, f := range files {
 			iss := store.Issue{ID: f.id(), SeriesID: seriesID, Filename: f.name, Position: i, Root: e.otherRoot(f)}
 			if !numbered[iss.ID] {
-				iss.Number = issueNumber(f, title)
+				iss.Number = issueNumber(f, title, func(path string) string {
+					if path == firstPath {
+						return read.number
+					}
+					if n, ok := read.numbers[path]; ok {
+						return n
+					}
+					return extractIssueNumber(path)
+				})
 			}
 			dbIssues = append(dbIssues, iss)
 		}
@@ -740,7 +845,7 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 	}
 
 	enough := time.Now().Add(scanDetailsTime)
-	if err := ReadFileDetails(st, func() bool { return time.Now().After(enough) }); err != nil {
+	if err := readDetails(st, readsAtOnce, func() bool { return time.Now().After(enough) }); err != nil {
 		log.Printf("scanner: reading titles and dates: %v", err)
 	}
 
@@ -1099,10 +1204,6 @@ func readsSkipped(st *store.Store, s *store.Series, skipped []string) bool {
 	return false
 }
 
-// extractMetadataAndCover opens comicPath once, parses series metadata from
-// ComicInfo.xml and writes the series cover if there is none. Returns the
-// metadata and ok=false when the archive could not be opened (a corruption
-// or drive-disconnect signal). Bounded by scanFileTimeout.
 // scanTimeoutFor scales the archive-open budget by file size so multi-GB
 // omnibus editions don't hit the 30s floor before their cover reads. Opening a
 // large cbz reads the central directory at EOF then decodes page 0; both grow
@@ -1124,34 +1225,47 @@ func scanTimeoutFor(comicPath string) time.Duration {
 	return d
 }
 
-func extractMetadataAndCover(comicPath, thumbPath string) (issueMetadata, bool) {
-	type result struct {
-		m  issueMetadata
-		ok bool
-	}
+// comicRead is what a scan reads from the first comic of a series.
+type comicRead struct {
+	path    string
+	ok      bool // false when it couldn't be opened: it is damaged, or its drive is gone
+	details issueMetadata
+	number  string            // by its details
+	cover   []byte            // for the series, nil when it has one or this comic gives none
+	numbers map[string]string // of the series' other new comics whose names don't say, by path
+}
+
+// openFront is archive.OpenFront; a var so a test can be a slow disk.
+var openFront = archive.OpenFront
+
+// readFirstComic opens a comic once for its details and, unless there is a file
+// at coverPath, for the series' cover. It keeps nothing on disk. Bounded by
+// scanTimeoutFor.
+func readFirstComic(comicPath, coverPath string) comicRead {
 	if archive.IsPDF(comicPath) {
 		archive.PreparePDF() // slow once; not this file's fault, so not on its clock
 	}
-	ch := make(chan result, 1)
+	ch := make(chan comicRead, 1)
 	go func() {
+		read := comicRead{path: comicPath}
+		defer func() { ch <- read }()
 		stamp := comicStamp(comicPath) // before it is read
-		ar, err := archive.Open(comicPath)
+		ar, err := openFront(comicPath, coverPages+nextPages)
 		if errors.Is(err, archive.ErrPDF) {
 			// The drive is fine, this PDF isn't: a folder of locked PDFs
 			// must not look like an unplugged drive and abort the scan.
 			log.Printf("scanner: %s: %v", comicPath, err)
-			ch <- result{ok: true}
+			read.ok = true
 			return
 		}
 		if err != nil {
-			ch <- result{ok: false}
 			return
 		}
 		defer ar.Close()
-
-		var m issueMetadata
+		read.ok = true
 		if info, err := metadata.ParseComicInfo(ar.ComicInfoXML()); err == nil {
-			m = issueMetadata{
+			read.number = info.Number
+			read.details = issueMetadata{
 				Writer:    info.Writer,
 				Penciller: info.Penciller,
 				Publisher: metadata.CanonicalPublisher(info.Publisher),
@@ -1161,23 +1275,31 @@ func extractMetadataAndCover(comicPath, thumbPath string) (issueMetadata, bool) 
 		}
 		// CoverKeeper sees to the rest after the scan: a cover from another file
 		// than this one, and a series whose first comic gives none.
-		if _, have := noteOf(thumbPath); have {
-		} else if cover, err := makeCover(coverSourceOf(comicPath, ar)); !cover.made {
-			log.Printf("scanner: no cover from %s: %v", comicPath, err)
-		} else if err := saveWhole(thumbPath, withNote(cover.data, coverNote(stamp))); err != nil {
-			log.Printf("scanner: failed to save the cover of %s: %v", comicPath, err)
+		if _, have := noteOf(coverPath); have {
+			return
 		}
-		ch <- result{m: m, ok: true}
+		src := coverSourceOf(comicPath, ar)
+		src.decoding = scanDecoding
+		cover, err := makeCover(src)
+		if !cover.made {
+			log.Printf("scanner: no cover from %s: %v", comicPath, err)
+			return
+		}
+		read.cover = withNote(cover.data, coverNote(stamp))
 	}()
 	timeout := scanTimeoutFor(comicPath)
 	select {
-	case r := <-ch:
-		return r.m, r.ok
+	case read := <-ch:
+		return read
 	case <-time.After(timeout):
 		log.Printf("scanner: timeout reading %s (>%s), skipping", comicPath, timeout)
-		return issueMetadata{}, false
+		return comicRead{path: comicPath}
 	}
 }
+
+// scanDecoding leaves half the processor to who is reading while a scan makes
+// covers, and bounds the memory for whole pages.
+var scanDecoding = make(chan struct{}, min(4, max(1, runtime.NumCPU()/2)))
 
 type issueMetadata struct {
 	Writer    string
@@ -1290,6 +1412,8 @@ type comicFile struct {
 	// special: "Naruto SP01" is not chapter 1, so it gets no number.
 	special bool
 }
+
+func (f comicFile) path() string { return filepath.Join(f.dir, f.name) }
 
 // id is the comic's path-derived id, relative to the library root.
 func (f comicFile) id() string {

@@ -101,9 +101,9 @@ func comicCover(path string) (coverPicture, error) {
 	archiveMu.Unlock()
 	if c != nil {
 		defer c.release()
-		c.mu.Lock()
+		c.mu.RLock()
 		src = coverSourceOf(path, c.reader)
-		c.mu.Unlock()
+		c.mu.RUnlock()
 		src.page = c.pageAt
 	} else {
 		ar, err := archive.OpenFront(path, coverPages+nextPages)

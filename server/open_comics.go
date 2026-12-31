@@ -2,6 +2,7 @@ package server
 
 import (
 	"fmt"
+	"image"
 	"io"
 	"os"
 	"sync"
@@ -25,7 +26,7 @@ type cachedArchive struct {
 	path   string
 	stamp  string         // fileStamp when it was opened
 	reader archive.Reader // replaced under mu when a page can't be read
-	mu     sync.Mutex     // per-archive lock for page reads
+	mu     sync.RWMutex   // held for reading while the reader is used
 
 	// Under archiveMu.
 	users   int
@@ -42,25 +43,68 @@ var (
 // pageAt reads a page. When that fails the comic is opened again and the page
 // tried once more: an open file stays broken after its drive went away and came
 // back, and a CBR's unpacked pages can be cleared from the cache. A PDF's reader
-// opens the file for every page, so it needs neither that nor the lock, and a
-// page it has already drawn shouldn't wait for one it is drawing.
+// opens the file for every page, so it needs neither that nor the lock.
+//
+// Pages are read side by side: a device asks for several at once. No reader
+// changes anything after it opened, and what PageAt returns doesn't need it any
+// more, so only opening again has to have the comic to itself.
 func (c *cachedArchive) pageAt(i int) (io.ReadCloser, string, error) {
 	if archive.IsPDF(c.path) {
 		return c.reader.PageAt(i)
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	rc, contentType, err := c.reader.PageAt(i)
-	if err == nil || i < 0 || i >= c.reader.PageCount() {
+	c.mu.RLock()
+	broken := c.reader
+	rc, contentType, err := broken.PageAt(i)
+	there := i >= 0 && i < broken.PageCount()
+	c.mu.RUnlock()
+	if err == nil || !there {
 		return rc, contentType, err
 	}
-	fresh, openErr := archive.Open(c.path)
-	if openErr != nil {
-		return nil, "", err // still away; the next page tries again
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.reader == broken { // else another page has opened it again
+		fresh, openErr := archive.Open(c.path)
+		if openErr != nil {
+			return nil, "", err // still away; the next page tries again
+		}
+		c.reader.Close()
+		c.reader = fresh
 	}
-	c.reader.Close()
-	c.reader = fresh
 	return c.reader.PageAt(i)
+}
+
+// pageSize is a page's width and height in pixels, 0 when its picture can't be
+// understood. ok is false when the page can't be read.
+func (c *cachedArchive) pageSize(i int) (w, h int, ok bool) {
+	c.mu.RLock()
+	switch r := c.reader.(type) {
+	case interface{ PageSize(int) (w, h int) }: // a PDF: every page would have to be drawn
+		w, h = r.PageSize(i)
+		c.mu.RUnlock()
+		return w, h, true
+	case interface {
+		OpenPage(int) (io.ReadCloser, error)
+	}: // the start of the page says it, and spares the drive the rest
+		if rc, err := r.OpenPage(i); err == nil {
+			cfg, _, err := image.DecodeConfig(rc)
+			rc.Close()
+			if err == nil {
+				c.mu.RUnlock()
+				return cfg.Width, cfg.Height, true
+			}
+		}
+	}
+	c.mu.RUnlock()
+	rc, _, err := c.pageAt(i)
+	if err != nil {
+		return 0, 0, false
+	}
+	defer rc.Close()
+	cfg, _, err := image.DecodeConfig(rc)
+	if err != nil {
+		return 0, 0, true
+	}
+	return cfg.Width, cfg.Height, true
 }
 
 // fileStamp tells one file from another that took its name, or "" when it can't

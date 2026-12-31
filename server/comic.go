@@ -108,11 +108,11 @@ func (s *Server) readComicInfo(id string) (*metadata.ComicInfo, error) {
 		return nil, err
 	}
 	defer cached.release()
-	cached.mu.Lock()
+	cached.mu.RLock()
 	info, err := metadata.ParseComicInfo(cached.reader.ComicInfoXML())
 	pageCount := cached.reader.PageCount()
 	epub, _ := cached.reader.(*archive.EPUBReader)
-	cached.mu.Unlock()
+	cached.mu.RUnlock()
 	if err != nil {
 		// Its details can't be read, but the comic can: a reader needs only the
 		// page count to open it.

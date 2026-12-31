@@ -9,8 +9,6 @@ import (
 	"hash/crc32"
 	"io"
 	"os"
-	"path/filepath"
-	"strings"
 	"syscall"
 
 	"github.com/nwaples/rardecode/v2"
@@ -220,14 +218,12 @@ func zipPageProblem(f *zip.File) error {
 // reads little, so it can be asked of every comic in a library, and doesn't
 // notice a page that is damaged further on.
 func Inspect(path string) (comicInfo []byte, err error) {
-	switch formatOf(path) {
-	case isZip:
-		if strings.EqualFold(filepath.Ext(path), ".cbr") {
-			return inspectUnpacked(path) // as Open does
-		}
-		return inspectZip(path)
-	case isRAR4, isRAR5, is7z, isTar:
+	f := formatOf(path)
+	if f.unpacks(path) {
 		return inspectUnpacked(path)
+	}
+	if f == isZip {
+		return inspectZip(path)
 	}
 	r, err := Open(path)
 	if err != nil {

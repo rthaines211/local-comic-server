@@ -132,9 +132,9 @@ func (s *Server) writeNotOpened(w http.ResponseWriter, path string, err error) {
 
 // writeNoPage answers for page number num, which gave err.
 func (s *Server) writeNoPage(w http.ResponseWriter, c *cachedArchive, num int, err error) {
-	c.mu.Lock()
+	c.mu.RLock()
 	count := c.reader.PageCount()
-	c.mu.Unlock()
+	c.mu.RUnlock()
 	code := ""
 	switch {
 	case num < 0 || num >= count && count > 0: // there is no such page

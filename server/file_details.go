@@ -23,28 +23,65 @@ var scanDetailsTime = 15 * time.Second
 // ReadFileDetails reads what comics say about themselves, for each one that
 // wasn't read yet or has changed, until stop says so. It changes no file.
 func ReadFileDetails(st *store.Store, stop func() bool) error {
+	return readDetails(st, 0, stop) // one at a time: someone may be reading a comic
+}
+
+// readDetails is ReadFileDetails with atOnce comics read side by side.
+func readDetails(st *store.Store, atOnce int, stop func() bool) error {
 	unread, err := st.ListUnreadFiles()
 	if err != nil {
 		return err
 	}
-	failures := map[string]int{} // library folder -> comics in a row its drive didn't give us
+	type comic struct{ folder, id, root, path string }
+	var comics []comic
 	for _, sr := range unread {
 		home, _ := store.RootOf(sr.Folder)
-		details := map[string]store.FileDetails{}
 		for _, iss := range sr.Issues {
 			root := home
 			if iss.Root != "" {
 				root = iss.Root
 			}
+			comics = append(comics, comic{sr.Folder, iss.ID, root,
+				filepath.Join(store.IssueDir(sr.Folder, iss.ID, iss.Filename, iss.Root), iss.Filename)})
+		}
+	}
+	failures := map[string]int{} // library folder -> comics in a row its drive didn't give us
+	away := func(root string) bool {
+		return failures[root] >= maxConsecutiveScanFailures || store.RootOffline(root)
+	}
+	type result struct {
+		store.FileDetails
+		ok bool
+	}
+	ahead := newReadAhead(len(comics), atOnce, func(i int) func() result {
+		c := comics[i]
+		if away(c.root) {
+			return nil
+		}
+		return func() result {
+			defer takeTurn(c.path)()
+			d, ok := readIssueDetails(c.folder, c.id, c.path)
+			return result{d, ok}
+		}
+	})
+	begin := 0
+	for _, sr := range unread {
+		details := map[string]store.FileDetails{}
+		for i, iss := range sr.Issues {
+			turn := begin + i
+			root, path := comics[turn].root, comics[turn].path
 			if stop() {
 				break
 			}
-			if failures[root] >= maxConsecutiveScanFailures || store.RootOffline(root) {
+			if away(root) {
 				continue
 			}
-			path := filepath.Join(store.IssueDir(sr.Folder, iss.ID, iss.Filename, iss.Root), iss.Filename)
-			d, ok := readIssueDetails(sr.Folder, iss.ID, path)
-			if !ok {
+			r, read := ahead.take(turn)
+			if !read || r.ok && r.Problem == archive.Slow { // it may have waited for the others
+				r.FileDetails, r.ok = readIssueDetails(sr.Folder, iss.ID, path)
+			}
+			d := r.FileDetails
+			if !r.ok {
 				failures[root]++
 				continue // asked again after the next scan
 			}
@@ -57,6 +94,7 @@ func ReadFileDetails(st *store.Store, stop func() bool) error {
 				time.Sleep(scanFileDelay)
 			}
 		}
+		begin += len(sr.Issues)
 		if len(details) > 0 {
 			if err := st.SaveFileDetails(sr.ID, sr.First, details); err != nil {
 				return err

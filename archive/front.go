@@ -15,14 +15,9 @@ import (
 // OpenFront opens a comic for its first n pages: PageCount is n at most. An
 // archive that has to be unpacked is unpacked only that far, and into memory.
 func OpenFront(path string, n int) (Reader, error) {
-	switch formatOf(path) {
-	case isRAR4, isRAR5, is7z, isTar:
-	case isZip:
-		if !strings.EqualFold(filepath.Ext(path), ".cbr") {
-			return Open(path)
-		}
-	default:
-		return Open(path)
+	f := formatOf(path)
+	if !f.unpacks(path) {
+		return openAs(f, path)
 	}
 	if cbrCacheDir != "" {
 		if _, err := os.Stat(filepath.Join(cbrCacheDir, cbrCacheKey(path), ".extracted")); err == nil {
@@ -32,7 +27,7 @@ func OpenFront(path string, n int) (Reader, error) {
 	var names []string
 	info := true // got it, or there is none
 	if err := walkCBR(path, func(name string, _ func(io.Writer) error) error {
-		if isInfo(name) {
+		if isComicInfo(name) {
 			info = false
 		}
 		if isImageName(name) && !isMacJunk(name) {
@@ -49,18 +44,18 @@ func OpenFront(path string, n int) (Reader, error) {
 	got := map[string]bool{}
 	enough := errors.New("enough")
 	err := walkCBR(path, func(name string, write func(io.Writer) error) error {
-		if !isInfo(name) && !slices.Contains(names, name) {
+		if !isComicInfo(name) && !slices.Contains(names, name) {
 			return nil
 		}
 		var b bytes.Buffer
 		err := write(&b)
 		switch {
-		case isInfo(name):
+		case isComicInfo(name):
 			r.info, info = b.Bytes(), true
 		case err == nil:
 			r.pages[name] = b.Bytes()
 		}
-		if !isInfo(name) {
+		if !isComicInfo(name) {
 			got[name] = true
 		}
 		if info && len(got) == len(names) {
@@ -94,8 +89,4 @@ func (r *frontReader) PageAt(i int) (io.ReadCloser, string, error) {
 		return nil, "", fmt.Errorf("reading page %d: damaged", i)
 	}
 	return io.NopCloser(bytes.NewReader(data)), imageExts[strings.ToLower(filepath.Ext(r.names[i]))], nil
-}
-
-func isInfo(name string) bool {
-	return strings.EqualFold(filepath.Base(name), "ComicInfo.xml") && !isMacJunk(name)
 }

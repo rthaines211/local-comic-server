@@ -20,21 +20,34 @@ type Reader interface {
 func IsPDF(name string) bool { return strings.EqualFold(filepath.Ext(name), ".pdf") }
 
 // Open returns the appropriate Reader for the given comic file path.
-func Open(path string) (Reader, error) {
-	switch formatOf(path) {
+func Open(path string) (Reader, error) { return openAs(formatOf(path), path) }
+
+func openAs(f format, path string) (Reader, error) {
+	if f.unpacks(path) {
+		return OpenCBR(path)
+	}
+	switch f {
 	case isZip:
-		if strings.EqualFold(filepath.Ext(path), ".cbr") {
-			break // unarr reads zips packed in ways Go's reader doesn't know
-		}
 		return OpenCBZ(path)
 	case isPDF:
 		return OpenPDF(path)
 	case isEPUB:
 		return OpenEPUB(path)
-	case unknown:
-		return nil, fmt.Errorf("unsupported format: %s", filepath.Ext(path))
 	}
-	return OpenCBR(path)
+	return nil, fmt.Errorf("unsupported format: %s", filepath.Ext(path))
+}
+
+// unpacks reports whether the comic at path, of format f, has to be unpacked to
+// be read.
+func (f format) unpacks(path string) bool {
+	switch f {
+	case isZip:
+		// unarr reads zips packed in ways Go's reader doesn't know.
+		return strings.EqualFold(filepath.Ext(path), ".cbr")
+	case isRAR4, isRAR5, is7z, isTar:
+		return true
+	}
+	return false
 }
 
 // OpenCBR opens a comic that has to be unpacked: a CBR, CB7 or CBT.

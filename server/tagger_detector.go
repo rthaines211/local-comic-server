@@ -28,8 +28,8 @@ func (s *Server) PageMeta(comicID string) (int, []string, error) {
 		return 0, nil, err
 	}
 	defer cached.release()
-	cached.mu.Lock()
-	defer cached.mu.Unlock()
+	cached.mu.RLock()
+	defer cached.mu.RUnlock()
 	return cached.reader.PageCount(), cached.reader.PageNames(), nil
 }
 
@@ -45,9 +45,9 @@ func (s *Server) Detect(comicID string) ([]tagger.DetectedChapter, error) {
 		return nil, err
 	}
 	defer cached.release()
-	cached.mu.Lock()
+	cached.mu.RLock()
 	pageCount := cached.reader.PageCount()
-	cached.mu.Unlock()
+	cached.mu.RUnlock()
 
 	if s.ocrRunner != nil {
 		pageAt := func(i int) (io.ReadCloser, error) {

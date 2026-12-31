@@ -39,6 +39,16 @@ type coverSource struct {
 	page        func(i int) (io.ReadCloser, string, error)
 	size        func(i int) (w, h int) // nil: from the page itself
 	rightToLeft bool
+	decoding    chan struct{} // nil, or takes one for each picture being decoded
+}
+
+func (c coverSource) decode(data []byte) (image.Image, error) {
+	if c.decoding != nil {
+		c.decoding <- struct{}{}
+		defer func() { <-c.decoding }()
+	}
+	img, _, err := image.Decode(bytes.NewReader(data))
+	return img, err
 }
 
 func coverSourceOf(path string, r archive.Reader) coverSource {
@@ -82,7 +92,7 @@ func makeCover(c coverSource) (coverPicture, error) {
 			whole = coverPicture{data: data, contentType: contentType}
 			err = errNoCoverPage
 		}
-		img, _, derr := image.Decode(bytes.NewReader(data))
+		img, derr := c.decode(data)
 		if derr != nil {
 			log.Printf("cover of %s: page %d: %v", filepath.Base(c.path), i+1, derr)
 			var j jpeg.UnsupportedError
