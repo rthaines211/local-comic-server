@@ -3,9 +3,12 @@ package archive
 import (
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // Twenty comics opened three times at once, with room for only a few of them:
@@ -100,4 +103,59 @@ func TestOpenCBRIsNotEvicted(t *testing.T) {
 	pages(true)
 	first.Close()
 	pages(false)
+}
+
+// Over the limit, the comics opened longest ago go, whole, and they open again.
+func TestOldestPagesAreCleared(t *testing.T) {
+	cache := t.TempDir()
+	useCBRCache(t, cache)
+	oldEvict, oldMax := evictSoon, cbrCacheMaxBytes
+	evictSoon = func() {}
+	defer func() { evictSoon, cbrCacheMaxBytes = oldEvict, oldMax }()
+	dir := t.TempDir()
+	open := func(i int) {
+		t.Helper()
+		path := filepath.Join(dir, fmt.Sprintf("Saga %03d.cbr", i))
+		if _, err := os.Stat(path); err != nil {
+			write(t, path, rar4([2]string{"10.jpg", strings.Repeat("ten", 1000)}, [2]string{"2.jpg", fmt.Sprintf("two of %d", i)}))
+		}
+		r, err := Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.Close()
+		rc, _, err := r.PageAt(0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rc.Close()
+		if b, _ := io.ReadAll(rc); string(b) != fmt.Sprintf("two of %d", i) {
+			t.Errorf("comic %d: page %q", i, b)
+		}
+	}
+	left := func() (out string) {
+		entries, _ := os.ReadDir(cache)
+		for _, e := range entries {
+			_, name, _ := strings.Cut(e.Name(), "_")
+			out += name + " "
+		}
+		return out
+	}
+	for i := 1; i <= 4; i++ {
+		open(i)
+		// The mark in a folder tells when it was last opened.
+		marks, _ := filepath.Glob(filepath.Join(cache, fmt.Sprintf("*Saga*%03d*", i), ".extracted"))
+		if len(marks) != 1 {
+			t.Fatalf("comic %d: %v in %s", i, marks, left())
+		}
+		at := time.Now().Add(time.Duration(i-10) * time.Hour)
+		os.Chtimes(marks[0], at, at)
+	}
+	open(1) // again, so 2 and 3 are the oldest
+	cbrCacheMaxBytes = 7000
+	EvictCBRCache()
+	if now := left(); !strings.Contains(now, "001") || !strings.Contains(now, "004") || strings.Contains(now, "002") || strings.Contains(now, "003") {
+		t.Errorf("left: %s", now)
+	}
+	open(2)
 }
