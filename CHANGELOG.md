@@ -4,6 +4,10 @@
 
 ### New
 
+- **Adding or removing a comics folder doesn't interrupt anyone** (with LCS for Mac
+  that knows how): the server takes the new list while it runs. A folder that got
+  another name, or whose drive did, keeps its comics, places and matches without
+  being read again.
 - **An older LCS leaves a newer library alone.** Go back a version and it says
   which LCS used the library last, and stops without changing anything. How to go
   back is in [docs/GOING-BACK.md](docs/GOING-BACK.md).

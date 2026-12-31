@@ -25,7 +25,6 @@ import (
 	"github.com/rthaines211/gutter-server/config"
 	"github.com/rthaines211/gutter-server/creators"
 	"github.com/rthaines211/gutter-server/enrichment"
-	"github.com/rthaines211/gutter-server/macbridge"
 	"github.com/rthaines211/gutter-server/match"
 	"github.com/rthaines211/gutter-server/match/gcd"
 	"github.com/rthaines211/gutter-server/match/localcv"
@@ -103,7 +102,7 @@ func main() {
 		return
 	}
 	if len(bookmarks)+len(offline) > 0 {
-		dirs, off, err := launchDirs(bookmarks, offline, macbridge.Open)
+		dirs, off, err := launchDirs(bookmarks, offline, openBookmark)
 		if err != nil {
 			// Fatal, not skipped: a dropped root would scan as complete
 			// and prune every series in it.
@@ -409,6 +408,10 @@ func main() {
 		} else {
 			err = server.ScanLibrary(cfg.Snapshot().ComicDirs, db, cfg.CoverDir, scanState)
 		}
+		if errors.Is(err, server.ErrFoldersChanged) {
+			log.Println("scan stopped: the comics folders change")
+			return
+		}
 		if err != nil {
 			log.Printf("scheduled scan failed: %v", err)
 			notifier.ScanFailed(err)
@@ -464,6 +467,12 @@ func main() {
 		// A rename of whole folders tells of itself, and a scan then does nothing.
 		func() bool { return !scanState.IsOrganizeRunning() && tryScan() },
 		func() bool { return cfg.Snapshot().ScanInterval != "off" })
+	if len(bookmarks)+len(offline) > 0 {
+		srv.AppKey = os.Getenv("LCS_APP_KEY")
+		srv.UseFolders = func(c server.FolderChange) error {
+			return useFolders(c, cfg, db, adm, &scanMu, scanFn)
+		}
+	}
 	scheduler := admin.NewScheduler(scanFn)
 	scheduler.LastScan = scanState.LastScan
 	scheduler.Start(cfg.ScanInterval)
