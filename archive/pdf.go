@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/klippa-app/go-pdfium"
+	pdfiumerrors "github.com/klippa-app/go-pdfium/errors"
 	"github.com/klippa-app/go-pdfium/references"
 	"github.com/klippa-app/go-pdfium/requests"
 	"github.com/klippa-app/go-pdfium/webassembly"
@@ -132,21 +133,21 @@ func withPDF(path string, timeout time.Duration, fn func(pdfium.Pdfium, referenc
 		return err
 	}
 	if fi.Size() > MaxPDFBytes {
-		return fmt.Errorf("%w: over 2 GB", ErrPDF)
+		return fmt.Errorf("%w: %w: over 2 GB", ErrPDF, ErrTooLarge)
 	}
 	pool, err := pdfPool()
 	if err != nil {
-		return fmt.Errorf("starting pdfium: %w", err)
+		return fmt.Errorf("%w: %w", errPDFEngine, err)
 	}
 	pdfSlots <- struct{}{}
 	defer func() { <-pdfSlots }()
 	key := pdfKey(path, fi)
 	if _, stuck := pdfStuck.Load(key); stuck {
-		return fmt.Errorf("%w: it took too long before", ErrPDF)
+		return fmt.Errorf("%w: %w before", ErrPDF, ErrSlow)
 	}
 	inst, err := pool.GetInstance(time.Second) // only waits when pdfMaxStuck are stuck
 	if err != nil {
-		return fmt.Errorf("starting pdfium: %w", err)
+		return fmt.Errorf("%w: %w", errPDFEngine, err)
 	}
 
 	in := &pdfFile{f: f}
@@ -162,6 +163,9 @@ func withPDF(path string, timeout time.Duration, fn func(pdfium.Pdfium, referenc
 				}
 			}()
 			doc, err := inst.OpenDocument(&requests.OpenDocument{FileReader: in, FileReaderSize: fi.Size()})
+			if errors.Is(err, pdfiumerrors.ErrPassword) || errors.Is(err, pdfiumerrors.ErrSecurity) {
+				return fmt.Errorf("%w: %w", ErrPDF, ErrLocked)
+			}
 			if err != nil {
 				return fmt.Errorf("%w: %v", ErrPDF, err)
 			}
@@ -186,7 +190,7 @@ func withPDF(path string, timeout time.Duration, fn func(pdfium.Pdfium, referenc
 				pdfStuck.Delete(key) // the drive was slow or away, not the page
 			}
 		}()
-		return fmt.Errorf("%w: took over %s", ErrPDF, timeout)
+		return fmt.Errorf("%w: %w (%s)", ErrPDF, ErrSlow, timeout)
 	}
 }
 
@@ -218,8 +222,11 @@ func OpenPDF(path string) (*PDFReader, error) {
 		if err != nil {
 			return fmt.Errorf("%w: %v", ErrPDF, err)
 		}
-		if n.PageCount < 1 || n.PageCount > maxPDFPages {
-			return fmt.Errorf("%w: %d pages", ErrPDF, n.PageCount)
+		if n.PageCount < 1 {
+			return fmt.Errorf("%w: %w", ErrPDF, ErrEmpty)
+		}
+		if n.PageCount > maxPDFPages {
+			return fmt.Errorf("%w: %w: %d pages", ErrPDF, ErrTooLarge, n.PageCount)
 		}
 		r.sizes = make([][2]int, n.PageCount)
 		for i := range r.sizes {

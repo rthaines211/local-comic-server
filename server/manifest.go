@@ -18,7 +18,7 @@ func (s *Server) HandleComicManifest(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	absPath, err := s.resolveComicPath(id)
 	if err != nil {
-		writeJSONError(w, http.StatusNotFound, err.Error())
+		s.writeNotFound(w, id, err)
 		return
 	}
 	st, err := os.Stat(absPath)
@@ -31,7 +31,7 @@ func (s *Server) HandleComicManifest(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		cached, err := getArchive(absPath)
 		if err != nil {
-			writeInternalError(w, err)
+			s.writeNotOpened(w, absPath, err)
 			return
 		}
 		defer cached.release()

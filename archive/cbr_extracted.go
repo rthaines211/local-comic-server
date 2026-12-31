@@ -19,6 +19,7 @@ type ExtractedCBRReader struct {
 	pages    []extractedPage
 	comicXML []byte
 	cacheDir string
+	close    func()
 }
 
 type extractedPage struct {
@@ -52,6 +53,36 @@ func lockExtraction(extractDir string) (unlock func()) {
 	mu, _ := cbrExtracting.LoadOrStore(extractDir, new(sync.Mutex))
 	mu.(*sync.Mutex).Lock()
 	return mu.(*sync.Mutex).Unlock
+}
+
+// cbrInUse counts the open readers of each extraction folder. The evictor leaves
+// those alone: the pages of a comic someone reads would be gone.
+var (
+	cbrInUseMu sync.Mutex
+	cbrInUse   = map[string]int{}
+)
+
+// useExtraction keeps an extraction folder until the function it returns is
+// called. The caller holds lockExtraction.
+func useExtraction(extractDir string) (done func()) {
+	cbrInUseMu.Lock()
+	defer cbrInUseMu.Unlock()
+	cbrInUse[extractDir]++
+	return sync.OnceFunc(func() {
+		now := time.Now() // read until now, not only opened back then
+		os.Chtimes(filepath.Join(extractDir, ".extracted"), now, now)
+		cbrInUseMu.Lock()
+		defer cbrInUseMu.Unlock()
+		if cbrInUse[extractDir]--; cbrInUse[extractDir] == 0 {
+			delete(cbrInUse, extractDir)
+		}
+	})
+}
+
+func extractionInUse(extractDir string) bool {
+	cbrInUseMu.Lock()
+	defer cbrInUseMu.Unlock()
+	return cbrInUse[extractDir] > 0
 }
 
 // evictSoon runs EvictCBRCache in the background; a var so a test can wait for it.
@@ -192,7 +223,7 @@ func loadExtractedCBR(extractDir string) (*ExtractedCBRReader, error) {
 		return nil, fmt.Errorf("reading extract dir: %w", err)
 	}
 
-	r := &ExtractedCBRReader{cacheDir: extractDir}
+	r := &ExtractedCBRReader{cacheDir: extractDir, close: useExtraction(extractDir)}
 
 	for _, e := range entries {
 		if e.IsDir() {
@@ -250,7 +281,7 @@ func (r *ExtractedCBRReader) PageAt(index int) (io.ReadCloser, string, error) {
 }
 
 func (r *ExtractedCBRReader) ComicInfoXML() []byte { return r.comicXML }
-func (r *ExtractedCBRReader) Close() error         { return nil }
+func (r *ExtractedCBRReader) Close() error         { r.close(); return nil }
 
 // cacheEntry tracks a cached extraction for LRU eviction.
 type cacheEntry struct {
@@ -275,7 +306,8 @@ func StartCBRCacheEvictor(interval time.Duration) {
 	}()
 }
 
-// EvictCBRCache removes least-recently-used cache entries until total size is under the limit.
+// EvictCBRCache removes least-recently-used cache entries until total size is
+// under the limit. A comic that is open stays, even when it is over it alone.
 func EvictCBRCache() {
 	if cbrCacheMaxBytes <= 0 || cbrCacheDir == "" {
 		return
@@ -322,13 +354,17 @@ func EvictCBRCache() {
 		if totalSize <= cbrCacheMaxBytes {
 			break
 		}
-		log.Printf("cbr cache evicting %s (last accessed %s, %d MB)",
-			filepath.Base(entry.path), entry.accessTime.Format("2006-01-02"), entry.size/(1024*1024))
 		unlock := lockExtraction(entry.path)
 		if fi, err := os.Stat(filepath.Join(entry.path, ".extracted")); err == nil && fi.ModTime().After(entry.accessTime) {
 			unlock()
 			continue // opened since we looked
 		}
+		if extractionInUse(entry.path) {
+			unlock()
+			continue
+		}
+		log.Printf("cbr cache evicting %s (last accessed %s, %d MB)",
+			filepath.Base(entry.path), entry.accessTime.Format("2006-01-02"), entry.size/(1024*1024))
 		err := os.RemoveAll(entry.path)
 		unlock()
 		if err != nil {

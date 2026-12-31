@@ -218,7 +218,7 @@ func TestScanGoesOnPastDamagedComics(t *testing.T) {
 	}
 	named := 0
 	for _, e := range snap.LogEntries {
-		if e.Level == "WARN" && strings.Contains(e.Message, "looks damaged") {
+		if e.Level == "WARN" && strings.Contains(e.Message, "can't open ") {
 			named++
 		}
 	}

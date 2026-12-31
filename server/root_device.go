@@ -180,3 +180,85 @@ func existsFold(dir, rel string, listings map[string][]os.DirEntry) bool {
 	}
 	return true
 }
+
+// A drive or share can also be mounted on a folder inside a library folder.
+// While it is, that folder is on another device than the one it is in, which a
+// scan notes. Later the folder is found on the same device, empty or with a few
+// stray files, or it isn't there: the mount is gone, and its comics aren't
+// deleted. The names of such folders are kept in the database, because the
+// share can go away while the server is off.
+
+var errMountGone = errors.New("the drive or share that was here looks disconnected")
+
+// inside reports whether path is dir or below it, ignoring case.
+func inside(path, dir string) bool {
+	path, dir = strings.ToLower(filepath.Clean(path)), strings.ToLower(filepath.Clean(dir))
+	return path == dir || strings.HasPrefix(path, strings.TrimSuffix(dir, string(filepath.Separator))+string(filepath.Separator))
+}
+
+// mounted reports whether another drive or share is on folder dir now.
+func mounted(dir string) bool {
+	dev, ok := deviceOf(dir)
+	above, okAbove := deviceOf(filepath.Dir(dir))
+	return ok && okAbove && dev != above
+}
+
+// lostMounts returns the known inner mounts that are gone. walked holds the
+// ones this scan found mounted. One is forgotten when most of its comics are in
+// the folder without it (someone copied them over), when it had none, or when
+// it is in no library folder any more.
+func lostMounts(st *store.Store, walked map[string]uint64, skipped []string) ([]string, error) {
+	mounts, err := st.InnerMounts()
+	if err != nil {
+		return nil, err
+	}
+	var lost []string
+	for _, m := range mounts {
+		root, ok := store.RootOf(m)
+		if _, on := walked[m]; ok && (on || slices.ContainsFunc(skipped, func(d string) bool { return inside(m, d) })) {
+			continue
+		}
+		if ok && root != m { // one that became a library folder has checkRootDevice
+			here, err := holdsComics(st, root, m)
+			if err != nil {
+				return nil, err
+			}
+			if !here {
+				lost = append(lost, m)
+				continue
+			}
+		}
+		if err := st.ForgetInnerMount(m); err != nil {
+			return nil, err
+		}
+	}
+	return lost, nil
+}
+
+// holdsComics reports whether most of the comics listed in dir, a folder
+// somewhere in root, are there.
+func holdsComics(st *store.Store, root, dir string) (bool, error) {
+	all, err := st.ListSeries()
+	if err != nil {
+		return false, err
+	}
+	issues, err := st.ListIssueFiles()
+	if err != nil {
+		return false, err
+	}
+	total, there := 0, 0
+	listings := map[string][]os.DirEntry{}
+	for _, s := range all {
+		for _, iss := range issues[s.ID] {
+			path := filepath.Join(store.IssueDir(s.FolderPath, iss.ID, iss.Filename, iss.Root), iss.Filename)
+			if !inside(path, dir) {
+				continue
+			}
+			total++
+			if rel, err := filepath.Rel(root, path); err == nil && existsFold(root, rel, listings) {
+				there++
+			}
+		}
+	}
+	return total == 0 || there*2 > total, nil
+}

@@ -483,6 +483,9 @@ func migrate(db *sql.DB) error {
 		"ALTER TABLE issue_file_dates ADD COLUMN mtime INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE issue_file_dates ADD COLUMN number TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE issue_file_dates ADD COLUMN genre TEXT NOT NULL DEFAULT ''",
+		// Why the comic can't be read, '' = it can, NULL = not looked at yet.
+		"ALTER TABLE issue_file_dates ADD COLUMN problem TEXT",
+		"CREATE INDEX IF NOT EXISTS idx_issue_file_problem ON issue_file_dates(problem) WHERE problem <> ''",
 		"ALTER TABLE enrichment_state ADD COLUMN refresh_tries INTEGER NOT NULL DEFAULT 0",
 	}
 	for _, stmt := range alters {

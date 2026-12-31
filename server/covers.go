@@ -55,7 +55,7 @@ func (s *Server) serveNewCover(w http.ResponseWriter, r *http.Request, name, abs
 	}
 	page, contentType, err := firstPage(absPath)
 	if err != nil {
-		writeInternalError(w, err)
+		s.writeNotOpened(w, absPath, err)
 		return
 	}
 	data, err := thumbnail(bytes.NewReader(page))
