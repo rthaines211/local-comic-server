@@ -1,8 +1,10 @@
 package enrichment
 
 import (
+	"regexp"
 	"strings"
 
+	"github.com/rthaines211/gutter-server/match/parse"
 	"github.com/rthaines211/gutter-server/metadata"
 	"github.com/rthaines211/gutter-server/store"
 )
@@ -20,6 +22,8 @@ type Wanted struct {
 	Collected bool
 	// Publisher is what the comics or a person say, "" when neither does.
 	Publisher string
+	// Singles says the files were looked into and are single issues, not books.
+	Singles bool
 	// Foreign says the names of the folder or the files give another language
 	// than English.
 	Foreign bool
@@ -61,6 +65,21 @@ func (w Wanted) onlyForeign(first, v Facts) bool {
 	return !w.YearNamed || first.Year == w.Year
 }
 
+// noRival is whether v can't be meant where first can: an edition in another
+// language, or the books that collect first when the files are single issues.
+func (w Wanted) noRival(first, v Facts) bool {
+	return w.onlyForeign(first, v) || w.Singles && v.Books && !first.Books
+}
+
+// booksRe is how ComicVine's descriptions of collected editions begin: "Series of
+// trade paperbacks collecting Saga". A series' own can name its books further on.
+var booksRe = regexp.MustCompile(`(?i)^(?:(?:an?|the|this|is|ongoing|series|line|set|volume)\s+|of\s+){0,5}` +
+	`(?:[\p{L}-]+\s+){0,3}?(?:trade\s+paperbacks?|tpbs?|hardcovers?|omnibus(?:es)?|editions?|collections?|graphic\s+novels?)\b[^.\n]{0,60}?\bcollect(?:s|ing)\b`)
+
+// Books is whether a volume's description says that it is collected editions of
+// another one.
+func Books(description string) bool { return booksRe.MatchString(strings.TrimSpace(description)) }
+
 func samePublisher(a, b string) bool {
 	return strings.EqualFold(metadata.CanonicalPublisher(a), metadata.CanonicalPublisher(b))
 }
@@ -71,6 +90,7 @@ type Facts struct {
 	Year      int
 	Issues    int
 	Publisher string
+	Books     bool // collected editions of another volume
 }
 
 // Fit points are hundredths of score's, so that two issue counts that both fall
@@ -84,6 +104,7 @@ const (
 	// Only enough to decide between two that are otherwise alike.
 	fitOtherwise = 100 // taken off for a The one has and the other hasn't
 	fitForeign   = 150 // taken off for an edition in another language
+	fitBooks     = 120 // taken off for books when the files are single issues
 )
 
 // Fit says how well a volume fits, to put the likeliest first for a person.
@@ -98,6 +119,9 @@ func (w Wanted) Fit(v Facts) int {
 	}
 	if !w.foreign() && metadata.ReprintPublisher(v.Publisher) {
 		p -= fitForeign
+	}
+	if w.Singles && v.Books {
+		p -= fitBooks
 	}
 	if w.Year > 0 && v.Year > 0 {
 		switch w.Year - v.Year {
@@ -134,11 +158,29 @@ func Clear(w Wanted, list []Facts) bool {
 		return false
 	}
 	for _, next := range list[1:] {
-		if !w.onlyForeign(v, next) {
+		if !w.noRival(v, next) {
 			return w.Fit(v)-w.Fit(next) >= fitClear
 		}
 	}
 	return true
+}
+
+// NearlySure is Clear for accepting many at once, where a person looks each over
+// only briefly: nothing known of the series may speak against the first either.
+func NearlySure(w Wanted, list []Facts) bool {
+	if !Clear(w, list) || NormalizeName(w.Name) == "" {
+		return false
+	}
+	v := list[0]
+	switch {
+	case w.Collected && !parse.ParseFile(v.Name).IsCollection, !w.Collected && v.Books:
+		return false
+	case w.foreign() != metadata.ReprintPublisher(v.Publisher):
+		return false
+	case w.Publisher != "" && v.Publisher != "" && !samePublisher(w.Publisher, v.Publisher):
+		return false
+	}
+	return w.Year > 0 && v.Year > 0 || spelled(w.Name) == spelled(v.Name)
 }
 
 func nameScore(name, volume string) int {

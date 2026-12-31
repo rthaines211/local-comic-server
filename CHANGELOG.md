@@ -67,6 +67,24 @@
   and less often. One you took a match off, or said has none, is left alone.
 - **Titles and dates added later show up.** A series that still comes out is looked
   up again every month. What you typed stays, and a finished series is left alone.
+- **The Inbox fills by itself with a ComicVine dump.** LCS matches the whole
+  library once with a new file, and after each scan what is new. It only makes
+  guesses for you to check: no file is renamed or moved, and nothing you chose
+  changes. Titles of new comics in series you confirmed are filled in, too.
+- **Accept every likely match at once.** `/review` marks the guesses LCS is
+  nearly sure of (`likely`). `POST /review/accept` takes up to 100 of them, only
+  as you saw them, and `POST /review/accept/undo` takes them back.
+- **Why the Inbox stands still.** `/review` gives `problem` ("key", "limit" or
+  "down") and `continues_at`, when LCS tries ComicVine again.
+- **"and", "&" and "+" are the same word** when LCS matches: Batman & Robin.
+- **More series match by themselves with a key:** one without a year when
+  ComicVine has exactly one series by that name with enough issues, and a few
+  issues of a series that ComicVine also lists as books. A series that waits in
+  the Inbox is looked up again when it gets more comics or a publisher.
+- **A dump that is a bit behind still matches.** A series with a few issues more
+  than the dump has gets a guess instead of no match.
+- **A dump that can't be read is named.** `/admin/match/data` says which file and
+  why, and LCS no longer asks for a ComicVine key instead.
 - **How far ComicVine lookups have come.** `/enrichment/status` also gives
   `total` and `waiting` series, `problem` ("key" when ComicVine refuses the API
   key, "limit" or "down") and `continues_at` while the lookups are paused.

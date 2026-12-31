@@ -24,7 +24,8 @@ type PipelineRun struct {
 }
 
 func (s *Store) AddPipelinePending(seriesID string) error {
-	_, err := s.db.Exec(`INSERT OR IGNORE INTO pipeline_pending(series_id, added_at) VALUES(?, ?)`,
+	_, err := s.db.Exec(`INSERT INTO pipeline_pending(series_id, added_at) VALUES(?, ?)
+		ON CONFLICT(series_id) DO UPDATE SET added_at = excluded.added_at`,
 		seriesID, time.Now().UnixMilli())
 	return err
 }

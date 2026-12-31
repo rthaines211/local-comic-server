@@ -27,6 +27,8 @@ var reprintPrefixes = []string{
 	"Bao Publishing",
 	"SaldaPress",
 	"Vestron",
+	"Moztros",
+	"Atlantic Förlag",
 }
 
 var reprintExact = map[string]bool{

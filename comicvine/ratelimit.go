@@ -73,6 +73,16 @@ func (l *limits) leftLocked(k Kind) int {
 	return max(hourly-len(kept), 0)
 }
 
+// free is when at least n requests of a kind can go, as far as LCS counts.
+func (l *limits) free(k Kind, n int) time.Time {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if short := n - l.leftLocked(k); short > 0 && short <= len(l.sent[k]) {
+		return time.UnixMilli(l.sent[k][short-1]).Add(hour)
+	}
+	return l.now()
+}
+
 // take counts a request and waits for its turn. It is false when the hour's
 // requests of that kind are used up.
 func (l *limits) take(k Kind) bool {
