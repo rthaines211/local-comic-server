@@ -76,6 +76,23 @@
   beside `Comics` made its series vanish and come back without their reading
   progress. Series, matches and progress now stay when either folder is added
   or removed.
+- **RAR 5 comics open.** CBR files made by today's WinRAR were listed without a
+  cover and couldn't be read. Password-protected ones and ones split over
+  several files still can't be; the log says why.
+- **Comics with two dots in a row in the name open**, such as
+  `What If... 001.cbz`.
+- **The junk files Macs hide in a zip are no longer pages.** A comic zipped in
+  Finder showed twice as many pages, half of them broken. Reading progress,
+  bookmarks and chapter marks in those comics move to the right page at the
+  next start.
+- **An update keeps a copy of your library first.** The first start of a new
+  version copies `gutter.db` to `db-backups` beside it, with the date in the
+  name, before it changes anything. The last three are kept. See
+  [Going back to an older version](docs/CONFIG.md#going-back-to-an-older-version).
+- **A web page can't change your library.** A page on another site, open in a
+  browser that had logged in to LCS, could mark comics read or delete
+  collections when LCS was reached over plain `http`, and any page could with
+  `GUTTER_AUTH=off`. Both are refused now. Apps aren't affected.
 - **A series isn't matched to another of the same name without asking.** With a
   ComicVine key, LCS could take the 1988 Wolverine for the 2003 one, or a
   foreign edition for the original, because the right one was an issue short.

@@ -136,3 +136,49 @@ func TestMigratePageOrderCutoverFixed(t *testing.T) {
 		t.Fatal("pass should finish once every comic is readable")
 	}
 }
+
+// A Mac's junk files counted as pages. Reading places move with the pages.
+func TestMigrateMacJunkPages(t *testing.T) {
+	for _, orderDone := range []bool{true, false} { // from the last version, and from before natural order
+		srv := newTestServer(t)
+		srv.CoverDir = t.TempDir()
+		root := srv.ComicDirs[0]
+		entries := []string{"b/1.jpg", "b/2.jpg", "b/3.jpg", "__MACOSX/b/._1.jpg", "__MACOSX/b/._2.jpg", "__MACOSX/b/._3.jpg"}
+		writeTestZip(t, filepath.Join(root, "S/part.cbz"), entries...)
+		writeTestZip(t, filepath.Join(root, "S/done.cbz"), entries...)
+		writeTestZip(t, filepath.Join(root, "S/clean.cbz"), "1.jpg", "2.jpg", "3.jpg")
+		part, done, clean := pathToID("S/part.cbz"), pathToID("S/done.cbz"), pathToID("S/clean.cbz")
+		srv.Store.UpsertProgress(store.Progress{ComicID: part, CurrentPage: 4, TotalPages: 6}) // b/2.jpg, after the junk
+		srv.Store.UpsertProgress(store.Progress{ComicID: done, CurrentPage: 6, TotalPages: 6})
+		srv.Store.UpsertProgress(store.Progress{ComicID: clean, CurrentPage: 1, TotalPages: 3})
+		srv.Store.DB().Exec(`UPDATE reading_progress SET updated_at = datetime('now', '-1 hour')`)
+		srv.Store.DB().Exec(`INSERT INTO bookmarks (comic_id, page_num, note, created_at) VALUES
+			(?, 0, 'junk', '2020-01-01 00:00:00'), (?, 3, 'one', '2020-01-01 00:00:00'), (?, 5, 'three', '2020-01-01 00:00:00')`, part, part, part)
+		os.MkdirAll(srv.pageThumbDir(part), 0o755)
+		if orderDone {
+			srv.Store.MarkMigrationDone(pageOrderMigration)
+		}
+
+		for range 2 { // the second start changes nothing
+			srv.MigratePageOrder()
+			for id, want := range map[string][2]int{part: {1, 3}, done: {3, 3}, clean: {1, 3}} {
+				p, _ := srv.Store.GetProgress(id)
+				if got := [2]int{p.CurrentPage, p.TotalPages}; got != want {
+					t.Errorf("order done %v: %s at %v, want %v", orderDone, id, got, want)
+				}
+			}
+			srv.Store.DB().Exec(`UPDATE reading_progress SET updated_at = datetime('now', '-1 hour')`)
+		}
+		var notes string
+		srv.Store.DB().QueryRow(`SELECT group_concat(page_num || note, ' ') FROM (SELECT * FROM bookmarks ORDER BY page_num)`).Scan(&notes)
+		if notes != "0one 2three" {
+			t.Errorf("order done %v: bookmarks %q", orderDone, notes)
+		}
+		if _, err := os.Stat(srv.pageThumbDir(part)); err == nil {
+			t.Error("old page thumbnails kept")
+		}
+		if ok, _ := srv.Store.MigrationDone(junkPageMigration); !ok {
+			t.Error("not marked done")
+		}
+	}
+}

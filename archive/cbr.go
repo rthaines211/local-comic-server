@@ -7,8 +7,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-
-	"github.com/gen2brain/go-unarr"
 )
 
 type CBRReader struct {
@@ -22,37 +20,25 @@ type cbrPage struct {
 }
 
 func openCBR(path string) (*CBRReader, error) {
-	a, err := unarr.NewArchive(path)
-	if err != nil {
-		return nil, fmt.Errorf("opening cbr: %w", err)
-	}
-	defer a.Close()
-
 	r := &CBRReader{}
-
-	for {
-		err := a.Entry()
-		if err != nil {
-			break
+	err := walkCBR(path, func(name string, write func(io.Writer) error) error {
+		info := strings.EqualFold(filepath.Base(name), "ComicInfo.xml")
+		if isMacJunk(name) || !info && !isImageName(name) {
+			return nil
 		}
-
-		name := a.Name()
-		lower := strings.ToLower(filepath.Base(name))
-		ext := filepath.Ext(lower)
-
-		data, err := a.ReadAll()
-		if err != nil {
-			continue
+		var data bytes.Buffer
+		if err := write(&data); err != nil {
+			return fmt.Errorf("reading %s: %w", name, err)
 		}
-
-		if lower == "comicinfo.xml" {
-			r.comicXML = data
-			continue
+		if info {
+			r.comicXML = data.Bytes()
+		} else {
+			r.pages = append(r.pages, cbrPage{name: name, data: data.Bytes()})
 		}
-
-		if _, ok := imageExts[ext]; ok {
-			r.pages = append(r.pages, cbrPage{name: name, data: data})
-		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 
 	sort.Slice(r.pages, func(i, j int) bool {

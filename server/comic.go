@@ -86,13 +86,20 @@ func getArchive(absPath string) (*cachedArchive, error) {
 	return entry, nil
 }
 
+// staysInside reports whether a path from a request, already cleaned, stays in
+// the folder it is joined to. Two dots in a name ("What If... 001.cbz") are
+// fine; only a ".." of its own climbs out.
+func staysInside(cleaned string) bool {
+	return filepath.IsAbs(cleaned) || filepath.IsLocal(cleaned)
+}
+
 func (s *Server) resolveComicPath(id string) (string, error) {
 	relPath, err := idToPath(id)
 	if err != nil {
 		return "", fmt.Errorf("invalid comic id: %w", err)
 	}
 	cleaned := filepath.Clean(relPath)
-	if strings.Contains(cleaned, "..") {
+	if !staysInside(cleaned) {
 		return "", fmt.Errorf("invalid path")
 	}
 	var found []string

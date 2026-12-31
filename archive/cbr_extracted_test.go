@@ -8,9 +8,8 @@ import (
 	"testing"
 )
 
-// The bundled libunarr reads RAR4 only and modern `rar` writes RAR5 only, so a
-// synthetic fixture can't be built here. Point COMIC_READER_TEST_CBR at any real
-// .cbr to run this; it is skipped otherwise.
+// Point COMIC_READER_TEST_CBR at any real .cbr to run this on it; it is skipped
+// otherwise. cbr_rar5_test.go has small made-up ones.
 func TestExtractCBRToDisk_MatchesInMemoryReader(t *testing.T) {
 	cbr := os.Getenv("COMIC_READER_TEST_CBR")
 	if cbr == "" {
