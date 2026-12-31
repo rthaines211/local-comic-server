@@ -70,6 +70,9 @@ func (s *Server) HandleBrowse(w http.ResponseWriter, r *http.Request) {
 				fi, err := os.Stat(filepath.Join(absPath, name))
 				isDir = err == nil && fi.IsDir()
 			}
+			if isDir && leftOutBy(filepath.Join(absPath, name), filepath.Join(absPath, name)) != "" {
+				continue
+			}
 			if isDir {
 				items = append(items, BrowseItem{
 					Name: name, Type: "dir",
