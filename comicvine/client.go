@@ -31,6 +31,8 @@ var (
 	ErrKey   = errors.New("comicvine: the API key wasn't accepted")
 	ErrLimit = errors.New("comicvine: too many requests this hour")
 	ErrDown  = errors.New("comicvine isn't answering")
+	// ErrNotFound is ComicVine's answer about a number that nothing has.
+	ErrNotFound = errors.New("comicvine: nothing has that number")
 )
 
 // ErrSpent is ErrLimit by our own count, without asking ComicVine. Other kinds of
@@ -163,7 +165,9 @@ func (c *Client) fetch(k Kind, path string, params url.Values, maxAge time.Durat
 		}
 		switch resp.StatusCode {
 		case http.StatusOK:
-		case http.StatusBadRequest, http.StatusNotFound: // about this request
+		case http.StatusNotFound:
+			return nil, fmt.Errorf("%w: HTTP 404 for %s", ErrNotFound, path)
+		case http.StatusBadRequest: // about this request
 			return nil, fmt.Errorf("comicvine: HTTP %d for %s", resp.StatusCode, path)
 		default:
 			return nil, fmt.Errorf("%w: HTTP %d for %s", ErrDown, resp.StatusCode, path)
@@ -184,6 +188,8 @@ func (c *Client) fetch(k Kind, path string, params url.Values, maxAge time.Durat
 		return nil, ErrKey
 	case 107:
 		return nil, ErrLimit
+	case 101:
+		return nil, fmt.Errorf("%w: %s", ErrNotFound, path)
 	default:
 		return nil, fmt.Errorf("comicvine: API error %d: %s", env.StatusCode, env.Error)
 	}

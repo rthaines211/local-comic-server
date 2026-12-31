@@ -24,6 +24,9 @@ type VineClient interface {
 	ListVolumeIssues(volumeID int) ([]comicvine.Issue, error)
 	RefreshVolumeIssues(volumeID int) ([]comicvine.Issue, error)
 	IssueVolume(issueID int) (int, error)
+	// These two only look at what was asked for before.
+	SavedVolume(id int) *comicvine.Volume
+	SavedIssues(volumeID int) []comicvine.Issue
 	Available(comicvine.Kind) int
 	FreeAt(k comicvine.Kind, n int) time.Time
 }

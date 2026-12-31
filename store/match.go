@@ -507,3 +507,39 @@ func (s *Store) SureIssueMatches() (map[string]string, error) {
 	}
 	return out, rows.Err()
 }
+
+// MatchedSeries is a series that LCS matched by itself.
+type MatchedSeries struct {
+	SeriesID, Name        string
+	Year, Issues          int
+	Source, VolumeID      string
+	VolumeName, Publisher string // as noted with the match, "" when they weren't
+	VolumeYear            int
+	At                    int64
+}
+
+// ListMatchedByItself returns the series that were matched without a person, the
+// newest first. data says that a matching data file decides, not a key alone.
+func (s *Store) ListMatchedByItself(data bool) ([]MatchedSeries, error) {
+	q := `SELECT s.id, s.name, COALESCE(s.year, 0), 'comicvine', CAST(e.comicvine_volume_id AS TEXT), e.volume_name, e.publisher, e.start_year, e.enriched_at AS at
+		FROM series_enrichment e JOIN series s ON s.id = e.series_id WHERE e.status = 'auto' AND e.comicvine_volume_id > 0`
+	if data {
+		q = `SELECT s.id, s.name, COALESCE(s.year, 0), m.source, m.volume_id, COALESCE(e.volume_name, ''), COALESCE(e.publisher, ''), COALESCE(e.start_year, 0), m.confirmed_at AS at
+		FROM series_match m JOIN series s ON s.id = m.series_id LEFT JOIN series_enrichment e ON e.series_id = m.series_id
+		WHERE m.state = 'confirmed' AND m.confirmed_by = 'pipeline' AND m.dont_match = 0 AND m.volume_id <> ''`
+	}
+	rows, err := s.db.Query(`SELECT q.*, (SELECT COUNT(*) FROM issues i WHERE i.series_id = q.id) FROM (` + q + `) q ORDER BY at DESC, name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []MatchedSeries
+	for rows.Next() {
+		var m MatchedSeries
+		if err := rows.Scan(&m.SeriesID, &m.Name, &m.Year, &m.Source, &m.VolumeID, &m.VolumeName, &m.Publisher, &m.VolumeYear, &m.At, &m.Issues); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
