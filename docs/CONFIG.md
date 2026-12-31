@@ -345,6 +345,12 @@ The next scan adds comics that came since, and every device gets the whole libra
 at its next sync. In the LCS Mac app these are Settings → Advanced → Back Up Now
 and Restore.
 
+The file also moves LCS to another computer: run `-restore` there before the
+first start and add your comics folders, which may be in another place. LCS
+finds the comics by their place inside those folders. Where there was no library
+yet, the scan settings come along too. Passwords, keys and addresses don't:
+the file has none, so set those again.
+
 Everything LCS keeps is in the `/data` directory (`./data` in the compose
 file). Stop the container before copying it (`docker compose stop`), and never
 open the live database from the host: SQLite in WAL mode can be corrupted that

@@ -8,8 +8,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rthaines211/gutter-server/config"
 	"github.com/rthaines211/gutter-server/store"
 )
+
+func at(dbPath string) *config.Config { return &config.Config{DBPath: dbPath} }
 
 func openedLibrary(t *testing.T, path string) *store.Store {
 	t.Helper()
@@ -60,7 +63,7 @@ func usedLibrary(t *testing.T) (db *store.Store, dbPath, backup string, then tim
 	place(t, db, "one", 4, then)
 	place(t, db, "two", 7, then)
 	// The server runs, as when the button is pressed.
-	if said, err := runBackup(dbPath, backup, "", false, time.Now()); err != nil || !strings.Contains(said, "saved") {
+	if said, err := runBackup(at(dbPath), backup, "", false, time.Now()); err != nil || !strings.Contains(said, "saved") {
 		t.Fatal(said, err)
 	}
 	place(t, db, "one", 21, time.Now())
@@ -77,7 +80,7 @@ func usedLibrary(t *testing.T) (db *store.Store, dbPath, backup string, then tim
 func TestRestoreBringsAllBackAndLosesNoPlace(t *testing.T) {
 	db, dbPath, backup, then := usedLibrary(t)
 
-	if said, err := runBackup(dbPath, "", backup, false, time.Now()); err == nil || !strings.Contains(err.Error(), "still using") {
+	if said, err := runBackup(at(dbPath), "", backup, false, time.Now()); err == nil || !strings.Contains(err.Error(), "still using") {
 		t.Fatalf("restored under a running server: %q %v", said, err)
 	}
 	if pageOf(t, db, "one") != 21 {
@@ -86,7 +89,7 @@ func TestRestoreBringsAllBackAndLosesNoPlace(t *testing.T) {
 	db.Close()
 
 	before, _ := os.ReadFile(backup)
-	said, err := runBackup(dbPath, "", backup, false, time.Now())
+	said, err := runBackup(at(dbPath), "", backup, false, time.Now())
 	if err != nil || !strings.Contains(said, "2 newer reading places were kept") || !strings.Contains(said, "gutter-before-restore-") {
 		t.Fatal(said, err)
 	}
@@ -118,7 +121,7 @@ func TestRestoreBringsAllBackAndLosesNoPlace(t *testing.T) {
 		t.Fatalf("kept %v", kept)
 	}
 	db.Close()
-	if said, err := runBackup(dbPath, "", kept[0], true, time.Now().Add(time.Second)); err != nil {
+	if said, err := runBackup(at(dbPath), "", kept[0], true, time.Now().Add(time.Second)); err != nil {
 		t.Fatal(said, err)
 	}
 	db = openedLibrary(t, dbPath)
@@ -133,7 +136,7 @@ func TestRestoreBringsAllBackAndLosesNoPlace(t *testing.T) {
 func TestRestoreWithTheBackupsPlaces(t *testing.T) {
 	db, dbPath, backup, _ := usedLibrary(t)
 	db.Close()
-	if said, err := runBackup(dbPath, "", backup, true, time.Now()); err != nil {
+	if said, err := runBackup(at(dbPath), "", backup, true, time.Now()); err != nil {
 		t.Fatal(said, err)
 	}
 	db = openedLibrary(t, dbPath)
@@ -150,7 +153,7 @@ func TestRestoreOnAnotherMacAndOverADamagedLibrary(t *testing.T) {
 		if damaged {
 			os.WriteFile(dbPath, bytes.Repeat([]byte("rubbish "), 4096), 0o600)
 		}
-		said, err := runBackup(dbPath, "", backup, false, time.Now())
+		said, err := runBackup(at(dbPath), "", backup, false, time.Now())
 		if err != nil || strings.Contains(said, "damaged") != damaged {
 			t.Fatal(said, err)
 		}
@@ -191,7 +194,7 @@ func TestBadBackupsChangeNothing(t *testing.T) {
 		{filepath.Join(dir, "gone.db"), "isn't there"},
 		{dbPath, "uses now"},
 	} {
-		said, err := runBackup(dbPath, "", c.file, false, time.Now())
+		said, err := runBackup(at(dbPath), "", c.file, false, time.Now())
 		if err == nil || !strings.Contains(err.Error(), c.says) || !strings.Contains(err.Error(), "as it was") {
 			t.Errorf("%s: %q %v", filepath.Base(c.file), said, err)
 		}
@@ -206,23 +209,85 @@ func TestBadBackupsChangeNothing(t *testing.T) {
 
 func TestBackupThatCantBeMadeKeepsTheOldFile(t *testing.T) {
 	dir := t.TempDir()
-	if _, err := runBackup(filepath.Join(dir, "gutter.db"), filepath.Join(dir, "b"), "", false, time.Now()); err == nil || !strings.Contains(err.Error(), "no library yet") {
+	if _, err := runBackup(at(filepath.Join(dir, "gutter.db")), filepath.Join(dir, "b"), "", false, time.Now()); err == nil || !strings.Contains(err.Error(), "no library yet") {
 		t.Errorf("without a library: %v", err)
 	}
 	db, dbPath, backup, _ := usedLibrary(t)
 	db.Close()
 	good, _ := os.ReadFile(backup)
-	if _, err := runBackup(dbPath, dbPath, "", false, time.Now()); err == nil {
+	if _, err := runBackup(at(dbPath), dbPath, "", false, time.Now()); err == nil {
 		t.Error("backed up over the library itself")
 	}
-	if _, err := runBackup(dbPath, filepath.Join(dir, "no folder", "b"), "", false, time.Now()); err == nil || !strings.Contains(err.Error(), "isn't there") {
+	if _, err := runBackup(at(dbPath), filepath.Join(dir, "no folder", "b"), "", false, time.Now()); err == nil || !strings.Contains(err.Error(), "isn't there") {
 		t.Errorf("no such folder: %v", err)
 	}
 	os.WriteFile(dbPath, bytes.Repeat([]byte("rubbish "), 4096), 0o600)
-	if _, err := runBackup(dbPath, backup, "", false, time.Now()); err == nil {
+	if _, err := runBackup(at(dbPath), backup, "", false, time.Now()); err == nil {
 		t.Error("backed up a damaged library")
 	}
 	if now, _ := os.ReadFile(backup); !bytes.Equal(good, now) {
 		t.Error("the backup from before is gone")
+	}
+}
+
+// A new Mac gets the library, the settings that fit there, and the names of the
+// folders to add. A password in the settings file never gets into the backup.
+func TestMoveToAnotherComputer(t *testing.T) {
+	_, dbPath, _, _ := usedLibrary(t)
+	old := at(dbPath)
+	old.ScanInterval, old.AutoPipeline, old.Port = "6h", true, 9999
+	old.Password, old.APIKey, old.ComicVineAPIKey, old.MetronPass = "hunter-one", "hunter-two", "hunter-three", "hunter-four"
+	old.GuestPassword, old.MylarURL = "hunter-five", "http://nas/?apikey=hunter-six"
+	file := filepath.Join(t.TempDir(), "move.db")
+	if _, err := runBackup(old, file, "", false, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(file)
+	if err != nil || bytes.Contains(raw, []byte("hunter")) {
+		t.Fatal("a secret is in the backup", err)
+	}
+
+	dir := t.TempDir()
+	load := func() *config.Config {
+		t.Helper()
+		cfg, err := config.Load(filepath.Join(dir, "config.yaml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cfg
+	}
+	if err := os.WriteFile(filepath.Join(dir, "config.yaml"),
+		[]byte("port: 8081\ndb_path: "+filepath.Join(dir, "gutter.db")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runBackup(load(), "", file, false, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if got := load(); got.ScanInterval != "6h" || !got.AutoPipeline || got.Port != 8081 {
+		t.Fatalf("settings: %q %v %d", got.ScanInterval, got.AutoPipeline, got.Port)
+	}
+	db := openedLibrary(t, filepath.Join(dir, "gutter.db"))
+	if _, err := db.GetSeries("saga"); err != nil {
+		t.Fatal("the series didn't come along", err)
+	}
+	if pageOf(t, db, "one") != 21 {
+		t.Fatal("the place didn't come along")
+	}
+	var left int
+	if err := db.DB().QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE name = 'backup_extras'`).Scan(&left); err != nil || left != 0 {
+		t.Fatal("the settings stayed in the library", err)
+	}
+	db.Close()
+
+	// Here LCS is in use already: restoring leaves its settings alone.
+	cfg := load()
+	if err := cfg.SetScanInterval("1h"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runBackup(cfg, "", file, false, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if got := load().ScanInterval; got != "1h" {
+		t.Fatal(got)
 	}
 }

@@ -80,7 +80,7 @@ func main() {
 		log.Fatalf("failed to load config: %v", err)
 	}
 	if *backup != "" || *restore != "" {
-		said, err := runBackup(cfg.DBPath, *backup, *restore, *backupPlaces, time.Now())
+		said, err := runBackup(cfg, *backup, *restore, *backupPlaces, time.Now())
 		if err != nil {
 			fmt.Println(err)
 			os.Exit(1)
