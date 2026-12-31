@@ -103,7 +103,7 @@ func readScanIDs(st *store.Store, coverDir string, protected func(*store.Series)
 			log.Printf("scanner: touching %s: %v", u.NewID, err)
 		}
 		if coverDir != "" {
-			os.Remove(filepath.Join(coverDir, "series_"+u.OldID+".jpg"))
+			os.Remove(filepath.Join(coverDir, store.CoverFile("series", u.OldID)))
 		}
 	}
 	return scanIDs(old), nil
@@ -486,6 +486,9 @@ func scanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 	for i := range entries {
 		entries[i].comics = withoutFormCopies(st, entries[i], seen, leave)
 	}
+	if err := hideCopies(st, seen, entries, coverDir, protected, leave); err != nil {
+		return abort("aborting: cannot fold copies of comics", fmt.Errorf("scanner: copies: %w", err))
+	}
 	if err := followKinds(st, seen, entries, coverDir, protected, note); err != nil {
 		return abort("aborting: cannot follow comics of another kind", fmt.Errorf("scanner: comics of another kind: %w", err))
 	}
@@ -624,7 +627,7 @@ func scanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		return best
 	}
 
-	coverFile := func(seriesID string) string { return filepath.Join(coverDir, "series_"+seriesID+".jpg") }
+	coverFile := func(seriesID string) string { return filepath.Join(coverDir, store.CoverFile("series", seriesID)) }
 	isLost := func(e seriesEntry) bool { return lost[e.root] || lost[placeOf(e.comicsDir())] }
 	// unread reports whether the first comic of a series without details has to
 	// be read (again). When it was read and is the same file, it has none.
@@ -1084,6 +1087,8 @@ func leftOutNote(l store.LeftOut) string {
 	switch l.Why {
 	case whyOtherRun:
 		return fmt.Sprintf("skipping %s: same folder name as %s, but another run of the series", l.Path, l.Instead)
+	case whyExactCopy:
+		return fmt.Sprintf("skipping %s: it is a copy of %s", l.Path, l.Instead)
 	case whySameFile:
 		return fmt.Sprintf("skipping %s: the same name and size as %s", l.Path, l.Instead)
 	}
@@ -1137,7 +1142,7 @@ func adoptLetterForms(st *store.Store, entries []seriesEntry, coverDir string, p
 	}
 	for _, id := range old {
 		if coverDir != "" { // made again when asked for
-			os.Remove(filepath.Join(coverDir, "comic_"+id+".jpg"))
+			os.Remove(filepath.Join(coverDir, store.CoverFile("comic", id)))
 			os.RemoveAll(pageThumbDir(coverDir, id))
 		}
 	}
@@ -1316,6 +1321,12 @@ var fileReadTimeout = 10 * time.Second
 // format is told and a zip has its index). A file we may not read counts as
 // read: the drive is there to say so.
 func fileReads(path string) bool {
+	reads, _ := driveGives(path)
+	return reads
+}
+
+// driveGives is fileReads, and also tells when the drive took too long to say.
+func driveGives(path string) (reads, late bool) {
 	ch := make(chan bool, 1)
 	go func() {
 		f, err := os.Open(path)
@@ -1340,9 +1351,9 @@ func fileReads(path string) bool {
 	}()
 	select {
 	case ok := <-ch:
-		return ok
+		return ok, false
 	case <-time.After(fileReadTimeout):
-		return false
+		return false, true
 	}
 }
 
@@ -1806,7 +1817,7 @@ func adoptFolderCase(st *store.Store, s *store.Series, dir, name string, comics 
 	}
 	for _, p := range pairs {
 		if p.Old != p.New && coverDir != "" {
-			os.Remove(filepath.Join(coverDir, "comic_"+p.Old+".jpg"))
+			os.Remove(filepath.Join(coverDir, store.CoverFile("comic", p.Old)))
 		}
 	}
 	return nil

@@ -20,11 +20,16 @@ import (
 // words by them, or shows ours. See docs/CONFIG.md, "When a comic won't open".
 const (
 	driveAway   = "drive_away"
+	driveStuck  = "drive_stuck"
 	missing     = "missing"
 	noAccess    = "no_access"
 	diskFull    = "disk_full"
 	damagedPage = "damaged_page"
 	largePage   = "too_large_page"
+
+	// Only in the list of comics, from reading every page (page_check.go).
+	damagedPages = "damaged_pages"
+	driveError   = "drive_error"
 )
 
 var problemTexts = map[string]string{
@@ -36,11 +41,14 @@ var problemTexts = map[string]string{
 	archive.Unsupported: "This comic is packed in a way that can't be read here, or it needs a password. A CBZ of it would open.",
 	archive.Slow:        "This comic took too long to open. Try again in a while.",
 	driveAway:           "The drive this comic is on isn't connected to the computer that sends it.",
+	driveStuck:          "The drive this comic is on isn't responding. Check that it's awake and connected, or try again in a moment.",
 	missing:             "This comic's file isn't there any more. It was moved, renamed or deleted.",
 	noAccess:            "The server isn't allowed to read this comic's file.",
 	diskFull:            "The computer that sends this comic has no disk space left to open it.",
 	damagedPage:         "This page is damaged.",
 	largePage:           "This page is too large to show.",
+	damagedPages:        "Some pages are damaged. Replace this comic with a good copy.",
+	driveError:          "The drive couldn't read all of this comic's file. Replace the comic with a good copy, and check the drive if this happens with more of them.",
 }
 
 func problemText(code, path string) string {
@@ -66,7 +74,11 @@ func whyNot(path string, err error) string {
 	case errors.Is(err, syscall.EMFILE), errors.Is(err, syscall.ENFILE):
 		return ""
 	}
-	if !fileReads(path) {
+	reads, late := driveGives(path)
+	if late || errors.Is(err, errDriveStuck) {
+		return driveStuck // slow, or about to go: nothing says that it's gone
+	}
+	if !reads {
 		if _, serr := os.Stat(path); errors.Is(serr, fs.ErrNotExist) {
 			return missing // the caller knows about drives
 		}
@@ -105,6 +117,10 @@ func (s *Server) away(dir string) bool {
 
 // writeNotFound answers for a comic that resolveComicPath didn't find.
 func (s *Server) writeNotFound(w http.ResponseWriter, id string, err error) {
+	if errors.Is(err, errDriveStuck) {
+		writeStuck(w)
+		return
+	}
 	if s.Store != nil {
 		if dir, _, derr := s.Store.ComicDir(id); derr == nil {
 			code := missing
@@ -130,6 +146,10 @@ func (s *Server) writeNotOpened(w http.ResponseWriter, path string, err error) {
 		return
 	}
 	log.Printf("can't open %s: %s: %v", path, code, err)
+	if code == driveStuck {
+		writeStuck(w)
+		return
+	}
 	writeProblem(w, http.StatusInternalServerError, code, path)
 }
 
@@ -160,6 +180,10 @@ func (s *Server) writeNoPage(w http.ResponseWriter, c *cachedArchive, num int, e
 		return
 	}
 	log.Printf("page %d of %s: %s: %v", num, c.path, code, err)
+	if code == driveStuck {
+		writeStuck(w)
+		return
+	}
 	writeProblem(w, http.StatusNotFound, code, c.path)
 }
 
@@ -180,7 +204,9 @@ func (s *Server) unreadableComics(lockedEPUBs []string) (list []admin.Unreadable
 	list = []admin.UnreadableComic{}
 	add := func(c admin.UnreadableComic) {
 		if count++; count <= admin.MaxUnreadable {
-			c.Text = problemText(c.Code, c.Path)
+			if c.Text == "" {
+				c.Text = problemText(c.Code, c.Path)
+			}
 			list = append(list, c)
 		}
 	}
@@ -189,9 +215,24 @@ func (s *Server) unreadableComics(lockedEPUBs []string) (list []admin.Unreadable
 		if err != nil {
 			log.Printf("listing unreadable comics: %v", err)
 		}
+		checked, err := s.Store.ListBadComics()
+		if err != nil {
+			log.Printf("listing comics with damaged pages: %v", err)
+		}
+		// One that is in both lists is told once, with its pages.
+		pages := map[string]store.CheckedComic{}
+		for _, c := range checked {
+			pages[c.ID] = c
+		}
 		for _, c := range comics {
 			if !store.FolderOffline(c.Path) {
-				add(admin.UnreadableComic{ID: c.ID, SeriesID: c.SeriesID, Path: c.Path, Code: c.Problem})
+				add(withPages(c, pages[c.ID]))
+			}
+			delete(pages, c.ID)
+		}
+		for _, c := range checked {
+			if _, left := pages[c.ID]; left && !store.FolderOffline(c.Path) {
+				add(withPages(c.UnreadableComic, c))
 			}
 		}
 	}

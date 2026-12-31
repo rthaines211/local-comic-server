@@ -81,7 +81,11 @@ A series is named after its folder, without what a download adds:
 `Saga_(2012)_(Digital)_(Zone-Empire)` shows as "Saga (2012)". The year in the
 name is the series' year when the comics don't give one. The number is read
 from the file name: 1 in `Wolverine 1 of 4`, 24 in
-`Batman 024 Every Epilogue Part 2`, and 2 in `Saga v02`. What you typed stays.
+`Batman 024 Every Epilogue Part 2`, and 2 in `Saga v02`. Numbers such as -1, ½,
+1,000,000, 1A and 18.HU are kept whole, and `第01巻` is volume 1. When the comic's
+own ComicInfo.xml has another number, that one counts, unless several comics
+have the same one there, or it is taken by a comic without such details. What
+you typed stays.
 
 These styles of file names are read too:
 
@@ -126,6 +130,10 @@ renames the folder is still its own. So LCS counts fewer series than you have
 folders; the status page and `/library/refresh/status` (`tucked_annuals`) say
 how many folders of annuals are shown inside other series. SpinRack older than 1.3 lists them last,
 under their file names.
+
+Specials named after a series do the same: `Giant-Size X-Men (1975)` and
+`Amazing Spider-Man King-Size Special`, `Batman 80-Page Giant (1998)`, and
+`Superman Special (1983)`.
 
 ## What LCS does
 

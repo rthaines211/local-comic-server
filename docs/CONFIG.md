@@ -322,14 +322,15 @@ sentence for the reader and a code for the app:
 | `unsupported` | Packed in a way LCS can't read. A CB7 with a password can end up here too. |
 | `slow` | It took too long. Looked at again after the next scan. |
 | `drive_away` | The drive or share it is on isn't connected. |
+| `drive_stuck` | The drive is connected as far as anyone can tell, but doesn't answer. Try again in a moment (`Retry-After`). |
 | `missing` | The drive is there and the file isn't. |
 | `no_access` | LCS may not read the file. |
 | `disk_full` | No space left to unpack it. |
 | `damaged_page` | This page only; the others open. |
 | `too_large_page` | This page only: it unpacks to more than 256 MB. |
 
-Statuses are 404 for a comic or page that isn't there and 500 for one that
-doesn't open. A comic with no pages still gives its `info` with status 200,
+Statuses are 404 for a comic or page that isn't there, 500 for one that
+doesn't open and 503 for `drive_stuck`. A comic with no pages still gives its `info` with status 200,
 with the code beside `page_count: 0`. An error without a code isn't about the
 comic. Treat a code you don't know as one without.
 
@@ -342,11 +343,43 @@ an incomplete one, the reading place, bookmarks and chapters stay with their
 pages, and a comic that was read to the end goes on at the first new page.
 A cut off ePUB or CB7 doesn't open.
 
+A request about a comic answers within 20 seconds when its drive is stuck. After
+8 seconds LCS asks the drive for a few bytes: one that is only slow gives them,
+and the request goes on for as long as it needs. Saved covers and page previews
+don't need the drive. A download has no time limit while the device keeps taking
+it in; one that takes nothing for 5 minutes is ended.
+
+Pages, previews and covers carry an `ETag` and `max-age=300`. A comic that is
+swapped for another file of the same name has new ones at once, whatever the
+date of that file. LCS notices when someone opens the comic or looks at its
+cover, and else at the next scan. The reading place stays at the same page
+number, or goes to the last page of a shorter copy.
+
 `GET /library/refresh/status` lists the comics with something wrong in
 `unreadable_comics` (`id`, `series_id`, `path`, `code`, `text`), 200 at most,
 and says how many there are in `unreadable_comic_count`. LCS looks at the start
 of each comic, once, and again when the file changes. It doesn't notice a page
-that is damaged further on.
+that is damaged further on: that takes a check of every page.
+
+### Checking every page
+
+`POST /library/check` reads every page of every comic, once. It changes nothing
+and needs no disk space, but reads your whole library, so it can take hours. It
+reads one comic at a time, and waits while a scan runs and until nobody has
+turned a page for 30 seconds. `DELETE /library/check` stops it, and answers when
+the drive isn't read any more. The next `POST` goes on from there, also after a
+restart. Once a check is done, a `POST` starts a new one.
+
+`GET /library/check` says how it goes: `state` (`never`, `running`, `waiting`,
+`stopped` or `done`), `waiting_for` (`scan` or `reading`), `checked`, `total`, and
+`skipped`: comics that couldn't be read now, because their drive isn't connected
+for example. After it is done, that also counts comics that are new or changed.
+
+What it finds is in `unreadable_comics`, until the file changes, with two more
+codes. `damaged_pages`: the comic opens, and the pages in `damaged_pages`, counted
+from 1, are damaged. `drive_error`: the drive is there and can't read the file.
+A comic is on the list only when it was wrong twice in a row. A picture that was
+already spoiled when the comic was made can pass, and so can a flaw in a PDF.
 
 A comic that is still being copied into the library is left for the next scan:
 one that was changed in the last two minutes, and that grows while the scan

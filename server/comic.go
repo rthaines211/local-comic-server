@@ -35,7 +35,7 @@ func (s *Server) resolveComicPath(id string) (string, error) {
 	if !staysInside(cleaned) {
 		return "", fmt.Errorf("invalid path")
 	}
-	var found []string
+	var places []string
 	for _, root := range s.ComicDirs {
 		if store.RootOffline(root) {
 			continue // a stat on a dead mount can hang
@@ -45,19 +45,31 @@ func (s *Server) resolveComicPath(id string) (string, error) {
 		if err != nil || !strings.HasPrefix(absResolved, root) {
 			continue
 		}
+		places = append(places, abs)
+	}
+	// Where it is listed first: another folder can hold one of the same name,
+	// and its drive may not answer.
+	listed := s.listedPath(id, filepath.Base(cleaned))
+	if i := slices.Index(places, listed); i > 0 {
+		places = slices.Insert(slices.Delete(places, i, i+1), 0, listed)
+	}
+	stuck := false
+	for _, abs := range places {
+		if s.driveStuck(abs) {
+			if abs == listed {
+				return "", errDriveStuck
+			}
+			stuck = true
+			continue
+		}
 		if _, err := os.Stat(abs); err == nil {
-			found = append(found, abs)
+			return abs, nil
 		}
 	}
-	if len(found) == 0 {
-		return "", fmt.Errorf("comic not found")
+	if stuck {
+		return "", errDriveStuck
 	}
-	if len(found) > 1 {
-		if listed := s.listedPath(id, filepath.Base(cleaned)); slices.Contains(found, listed) {
-			return listed, nil
-		}
-	}
-	return found[0], nil
+	return "", fmt.Errorf("comic not found")
 }
 
 // listedPath is where the file of a listed comic is: in the library folder the
@@ -132,6 +144,12 @@ func (s *Server) readComicInfo(id string) (*metadata.ComicInfo, error) {
 	info.Incomplete, info.DamagedPages = incomplete, damaged
 	if s.Store != nil {
 		notePages(s.Store, id, absPath, stamp, incomplete) // the scan may not have seen this file yet
+		if !incomplete && pageCount > 0 {
+			if err := s.Store.FitPlace(id, pageCount); err != nil {
+				log.Printf("comic info: reading place in %s: %v", filepath.Base(absPath), err)
+			}
+		}
+		s.noticeSwap(id, absPath, stamp)
 	}
 	if info.RightToLeft || epub != nil && epub.RightToLeft {
 		info.ReadingDirection = "rtl"
@@ -187,8 +205,13 @@ func (s *Server) HandleComicPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer cached.release()
+	if keepFor(w, r, pagesHow, id, numStr, cached.stamp) {
+		return
+	}
 	rc, contentType, err := cached.pageAt(pageNum)
 	if err != nil {
+		w.Header().Del("ETag") // only the page is to be kept
+		w.Header().Del("Cache-Control")
 		s.writeNoPage(w, cached, pageNum, err)
 		return
 	}
@@ -198,12 +221,13 @@ func (s *Server) HandleComicPage(w http.ResponseWriter, r *http.Request) {
 	}
 	data, err := io.ReadAll(rc)
 	if err != nil {
+		w.Header().Del("ETag")
+		w.Header().Del("Cache-Control")
 		writeJSONError(w, http.StatusInternalServerError, "failed to read page")
 		return
 	}
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
-	w.Header().Set("Cache-Control", "public, max-age=86400")
 	if _, err := w.Write(data); err != nil {
 		log.Printf("write error serving page %d of %s: %v", pageNum, id, err)
 	}
@@ -250,20 +274,28 @@ func (s *Server) HandleDownloadComic(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) HandleComicCover(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	name := store.CoverFile("comic", id)
 	stamp := ""
-	if s.Store != nil {
+	absPath, now, ok := s.fileNow(id)
+	if ok {
+		s.noticeSwap(id, absPath, now)
+		stamp = noteStamp(now.Size, now.MTime)
+	} else if s.Store != nil {
 		f := s.Store.IssueStamp(id)
 		stamp = noteStamp(f.Size, f.MTime)
 	}
-	if s.serveSavedCover(w, r, "comic_"+id, stamp, func() { s.Covers.ask(id) }) {
+	// One of another file is made again before it is shown, when that can be.
+	if !(ok && s.coverOfAnother(name, stamp)) && s.serveSavedCover(w, r, name, stamp, func() { s.Covers.ask(id) }) {
 		return
 	}
-	absPath, err := s.resolveComicPath(id)
-	if err != nil {
-		s.writeNotFound(w, id, err)
-		return
+	if !ok {
+		var err error
+		if absPath, err = s.resolveComicPath(id); err != nil {
+			s.writeNotFound(w, id, err)
+			return
+		}
 	}
-	s.serveNewCover(w, r, "comic_"+id, absPath, func() (coverPicture, error) { return comicCover(absPath) })
+	s.serveNewCover(w, r, name, absPath, stamp, func() (coverPicture, error) { return comicCover(absPath) })
 }
 
 func (s *Server) HandleRenameComic(w http.ResponseWriter, r *http.Request) {

@@ -171,6 +171,26 @@ func TestANumberReadLaterAnswersTheInbox(t *testing.T) {
 	}
 }
 
+// duringSearch has the comic read while ComicVine is asked for the folder's name.
+type duringSearch struct {
+	*fakeVine
+	do func()
+}
+
+func (d *duringSearch) SearchVolumes(n string) ([]comicvine.Volume, error) {
+	d.do()
+	return d.fakeVine.SearchVolumes(n)
+}
+
+func TestANumberReadDuringTheSearchCounts(t *testing.T) {
+	st, fake, _ := oddFolder(t, 1)
+	w := NewWorker(st, &duringSearch{fake, func() { say(t, st, "odd", map[string]store.VineTag{"odd-1": {Issue: 1001}}) }})
+	drain(t, w)
+	if s := state(t, st, "odd"); s.Status != "enriched" {
+		t.Fatalf("%+v", s)
+	}
+}
+
 func TestTheWorkerWaitsForFilesBeingRead(t *testing.T) {
 	st, _, w := oddFolder(t, 1)
 	reading := true
@@ -178,6 +198,17 @@ func TestTheWorkerWaitsForFilesBeingRead(t *testing.T) {
 	drain(t, w)
 	if s := state(t, st, "odd"); s.Status != "queued" || s.Attempts != 0 {
 		t.Fatalf("asked before its comic was read: %+v", s)
+	}
+	// A scan saves a series before its comics.
+	if err := st.UpsertSeries(store.Series{ID: "new", Name: "New", FolderPath: "/new"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.EnqueueMissingEnrichment(); err != nil {
+		t.Fatal(err)
+	}
+	drain(t, w)
+	if s := state(t, st, "new"); s.Status != "queued" || s.Attempts != 0 {
+		t.Fatalf("asked before its comics were saved: %+v", s)
 	}
 	reading = false // the file couldn't be read
 	drain(t, w)

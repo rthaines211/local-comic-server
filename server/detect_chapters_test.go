@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"net/http/httptest"
+	"path/filepath"
 	"testing"
 
 	"github.com/rthaines211/gutter-server/metadata"
@@ -44,7 +45,7 @@ func TestDetectChaptersOCRMergesDividers(t *testing.T) {
 		1: "story words and art and panels and things",
 		2: "more story words here on this page",
 	}
-	srv.Cache.Set("ocrtext:"+id, ocrText)
+	srv.Cache.Set(ocrTextKey(id, filepath.Join(srv.ComicDirs[0], comicFile)), ocrText)
 
 	got := srv.detectCandidates(id, nil)
 

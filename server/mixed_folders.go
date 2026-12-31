@@ -89,7 +89,7 @@ func titleKey(title string) string {
 // related reports whether one of two titles starts with the other, word by
 // word: the folder "Civil War" and "Civil War - Front Line".
 func related(a, b string) bool {
-	x, y := parse.Words(a), parse.Words(b)
+	x, y := parse.Words(parse.ArticleFirst(a)), parse.Words(parse.ArticleFirst(b))
 	for _, w := range []*[]string{&x, &y} {
 		if len(*w) > 1 && slices.Contains([]string{"the", "a", "an"}, (*w)[0]) {
 			*w = (*w)[1:]
@@ -245,7 +245,17 @@ func splitFolder(st *store.Store, ids scanIDs, e seriesEntry, rows []*store.Seri
 	}
 	in := map[string]*seriesEntry{} // comicKey -> its series
 	for _, s := range rows {
-		g := group(filepath.Base(s.FolderPath))
+		name := filepath.Base(s.FolderPath)
+		g := byKey[titleKey(name)]
+		if g == nil {
+			g = group(name)
+		} else if g.dir != s.FolderPath {
+			// "Sandman, The" and "The Sandman" were two series before their names
+			// were read as one. They stay two, with what each has.
+			g = &seriesEntry{name: name, dir: s.FolderPath, root: e.root, loose: true}
+			groups = append(groups, g)
+			byKey["id:"+ids.of(*g)] = g
+		}
 		issues, err := st.ListIssues(s.ID)
 		if err != nil {
 			return nil, err
@@ -362,7 +372,7 @@ func settleRow(st *store.Store, ids scanIDs, e seriesEntry, row *store.Series, t
 			log.Printf("scanner: touch %s: %v", id, err)
 		}
 		if coverDir != "" {
-			os.Rename(filepath.Join(coverDir, "series_"+row.ID+".jpg"), filepath.Join(coverDir, "series_"+id+".jpg"))
+			os.Rename(filepath.Join(coverDir, store.CoverFile("series", row.ID)), filepath.Join(coverDir, store.CoverFile("series", id)))
 		}
 		note(fmt.Sprintf("%s holds other series now, the one it had is %s", e.dir, title))
 		row.ID = id

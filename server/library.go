@@ -13,6 +13,7 @@ import (
 
 	"github.com/rthaines211/gutter-server/archive"
 	"github.com/rthaines211/gutter-server/comicvine"
+	"github.com/rthaines211/gutter-server/match/parse"
 	"github.com/rthaines211/gutter-server/metadata"
 	"github.com/rthaines211/gutter-server/server/admin"
 	"github.com/rthaines211/gutter-server/store"
@@ -111,7 +112,7 @@ func (s *Server) HandleListLibrary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	q := strings.ToLower(r.URL.Query().Get("q"))
+	q := parse.Fold(r.URL.Query().Get("q"))
 	statusFilter := r.URL.Query().Get("status")
 	sortBy := r.URL.Query().Get("sort")
 	if sortBy == "" {
@@ -122,7 +123,7 @@ func (s *Server) HandleListLibrary(w http.ResponseWriter, r *http.Request) {
 		order = "asc"
 	}
 
-	publisherFilter := r.URL.Query().Get("publisher")
+	publisherFilter := metadata.CanonicalPublisher(r.URL.Query().Get("publisher"))
 	genreFilter := r.URL.Query().Get("genre")
 	writerFilter := r.URL.Query().Get("writer")
 	pencillerFilter := r.URL.Query().Get("penciller")
@@ -144,7 +145,7 @@ func (s *Server) HandleListLibrary(w http.ResponseWriter, r *http.Request) {
 			series = mergeSeries(series, e)
 		}
 
-		if q != "" && !strings.Contains(strings.ToLower(series.Name), q) {
+		if q != "" && !strings.Contains(parse.Fold(series.Name), q) {
 			continue
 		}
 
@@ -371,7 +372,8 @@ func (s *Server) HandleGetSeries(w http.ResponseWriter, r *http.Request) {
 func (s *Server) HandleSeriesCover(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 
-	if s.serveSavedCover(w, r, "series_"+id, "", func() {}) { // CoverKeeper sees to old ones
+	name := store.CoverFile("series", id)
+	if s.serveSavedCover(w, r, name, "", func() {}) { // CoverKeeper sees to old ones
 		return
 	}
 	series, err := s.Store.GetSeries(id)
@@ -391,6 +393,10 @@ func (s *Server) HandleSeriesCover(w http.ResponseWriter, r *http.Request) {
 
 	coverComicID := pathToID(series.CoverPath)
 	absPath, err := s.resolveComicPath(coverComicID)
+	if errors.Is(err, errDriveStuck) {
+		writeStuck(w)
+		return
+	}
 	if err != nil {
 		writeJSONError(w, http.StatusNotFound, "cover comic not found")
 		return
@@ -406,7 +412,7 @@ func (s *Server) HandleSeriesCover(w http.ResponseWriter, r *http.Request) {
 		}
 		paths = append(paths, comicPaths(series, files)...)
 	}
-	s.serveNewCover(w, r, "series_"+id, absPath, func() (coverPicture, error) { return coverOf(series, paths) })
+	s.serveNewCover(w, r, name, absPath, "", func() (coverPicture, error) { return coverOf(series, paths) })
 }
 
 func (s *Server) HandleRefreshLibrary(w http.ResponseWriter, r *http.Request) {
@@ -531,7 +537,7 @@ func (s *Server) issueRows(series *store.Series) []IssueResponse {
 				Format:      iss.Format,
 				Writer:      iss.Writer,
 				Penciller:   iss.Penciller,
-				isAnnual:    isAnnualIssue(iss),
+				isAnnual:    isAnnualIssue(iss, store.SeriesFolderName(series)),
 			}
 			if ie, ok := issueExtras[iss.ID]; ok {
 				ir.Title = ie.Title
@@ -646,7 +652,7 @@ func askIssueNumber(comicPath string) (number string, ok bool) {
 		if err != nil {
 			info = &metadata.ComicInfo{}
 		}
-		ch <- result{info.Number, true}
+		ch <- result{parse.TagNumber(info.Number), true}
 	}()
 	select {
 	case r := <-ch:

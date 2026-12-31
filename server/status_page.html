@@ -29,7 +29,7 @@
   {{else if not .Count}}
   <p id="scan">No series found in {{.Dirs}}. LCS expects one folder per series with CBZ, CBR, PDF or comic ePUB files inside.</p>
   {{else}}
-  <p id="scan">Ready · {{.Count}} series{{if .Tucked}} ({{.Tucked}} of annuals, shown inside others){{end}}</p>
+  <p id="scan">Ready · {{.Count}} series{{if .Tucked}} ({{.Tucked}} of annuals and specials, shown inside others){{end}}</p>
   {{end}}
   {{range .Unreadable}}<p><strong>LCS couldn't read {{.}}</strong> in the last scan. Its comics stay listed.</p>
   {{end}}

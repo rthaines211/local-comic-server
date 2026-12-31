@@ -7,6 +7,20 @@
 - **Manga opens from right to left.** A comic whose ComicInfo.xml says
   `YesAndRightToLeft` opens that way in LCS and SpinRack, whatever kind of file
   it is. Only ePUBs did. A direction you picked for a series stays.
+- **A better copy shows at once.** Swap a comic for another file of the same name
+  and its new pages, previews, cover, page count and title show the next time
+  you open it, without a scan and also when the new file has an older date. A
+  finished comic stays finished; a reading place past the end of a shorter copy
+  becomes its last page.
+- **A drive that stops answering says so.** Pages and covers on a network drive
+  that hangs used to load forever. Now the answer within 20 seconds is that the
+  drive isn't responding, comics on other drives aren't held up, and saved covers
+  still show. A drive that is only slow gets all the time it needs.
+- **Large downloads finish.** One that took more than five minutes was cut off.
+- **Covers of comics with long or Japanese names are saved.** They were made again
+  each time they were shown.
+- **Half unpacked CBRs are removed** a day after a crash. They filled the disk and
+  counted for no limit.
 - **More kinds of pages.** Comics scanned as JPEG XL, BMP, TIFF or HEIC open and
   have covers. LCS sends those pages as JPEG, so every device shows them. HEIC,
   and a few rare kinds of TIFF, are turned into JPEG only on a Mac.
@@ -66,6 +80,10 @@
 - **Rescan one series.** `POST /library/{id}/refresh` looks only through that
   series' own folders. When something in it was moved or deleted, LCS looks
   through the whole library, so that no reading place or match is lost.
+- **Check every page.** On request LCS reads all your comics to the end and names
+  the ones with damaged pages, and which pages. It changes nothing, makes way for
+  anyone who reads, and can be stopped and go on later. See
+  [Checking every page](docs/CONFIG.md#checking-every-page).
 - **What a scan found.** `/library/refresh/status` counts the series and comics
   that came and left in the last scan, and gives a reason for each folder that
   had to be skipped.
@@ -287,9 +305,40 @@
 - **More volume folders join their series.** Band 2, Tomo 1, Libro 2, T01,
   Book 3 and Chapter 5 do what Volume 1 did. One you matched to another book, or
   named yourself, stays apart.
+- **Unusual issue numbers.** -1, ½ and 1,000,000 are kept and sorted right, and
+  so are the letters of 1A, 4AU and 18.HU. Variants without an issue of their own
+  on ComicVine take the details of the plain number.
+- **Japanese, Chinese and Korean volumes.** `第01巻`, `第12卷` and `5권` are volumes 1,
+  12 and 5, and `第003話` is chapter 3.
+- **The number in a comic's details goes first.** When ComicInfo.xml says 5 and
+  the file is called 001, the comic is number 5. A number you typed still wins,
+  and details that were copied from one comic to the next don't count. After
+  this update LCS reads the details of every comic once more, in the background.
+- **Search without accents.** "asterix" finds "Astérix", and "lodz" finds "Łódź",
+  in LCS's own search, OPDS and Claude. The same goes for matching, where
+  "Œdipus" is "Oedipus" now, and "Sandman, The" is "The Sandman".
+- **One spelling for a publisher.** Viz Media and VIZ Media are "Viz", Titan is
+  "Titan Comics", Oni is "Oni Press", and so on for some thirty publishers, so
+  that each has one section and one filter. A smart list saved with another
+  spelling keeps working.
+- **Who is reading what.** `GET /now` tells LCS's menu bar which comic and page
+  each device is on, how many series each folder has, the newest ones, and the
+  pages read on each of the last seven days. It goes by the pages a device
+  saves, so a comic read in SpinRack's private reading isn't in it.
+- **Exact copies are listed once.** "Saga 001 copy", "Saga 001 2" and
+  "Saga 001 (1)" don't show beside "Saga 001" when they are the same file to the
+  byte. A reading place, bookmarks and details that a copy had move to the comic.
+  No file is deleted, and `/library/why` says of a copy what it is one of.
+- **Specials show in their series.** "Giant-Size X-Men", "Batman 80-Page Giant"
+  and "Superman Special" are listed in X-Men, Batman and Superman, as annuals
+  are, when it's clear which run they belong to. You can take them out, and a
+  scan leaves that as it is.
 
 ### Fixed
 
+- **A scan no longer drops a series' comics while LCS is busy.** When a scan, the
+  reading of details and the ComicVine lookups saved something at the same moment,
+  one of them could fail with "database is locked". Now they wait for each other.
 - **Typing a writer changes only the writer.** Someone who wrote and drew a series
   stays as its artist, and colorists, letterers and the rest stay too. The same
   goes for the artist.

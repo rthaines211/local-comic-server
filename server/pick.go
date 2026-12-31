@@ -304,6 +304,12 @@ func followKinds(st *store.Store, seen fileSizes, entries []seriesEntry, coverDi
 			note(fmt.Sprintf("%s is listed for %s now, keeping its match and reading progress", f.name, iss.Filename))
 		}
 	}
+	return takeOver(st, list, coverDir)
+}
+
+// takeOver is store.TakeOverComics, and has the pictures of those comics made
+// again.
+func takeOver(st *store.Store, list []store.ComicTakeover, coverDir string) error {
 	if len(list) == 0 {
 		return nil
 	}
@@ -313,7 +319,7 @@ func followKinds(st *store.Store, seen fileSizes, entries []seriesEntry, coverDi
 	if coverDir != "" { // made again when asked for
 		for _, t := range list {
 			for _, id := range []string{t.Old, t.New} {
-				os.Remove(filepath.Join(coverDir, "comic_"+id+".jpg"))
+				os.Remove(filepath.Join(coverDir, store.CoverFile("comic", id)))
 				os.RemoveAll(pageThumbDir(coverDir, id))
 			}
 		}
