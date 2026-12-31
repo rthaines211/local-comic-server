@@ -202,7 +202,8 @@ func (a *Admin) startMatchRun() bool {
 	run := a.runMatch
 	if run == nil {
 		run = func(ctx context.Context) error {
-			_, err := a.Match.Run(ctx)
+			res, err := a.Match.Run(ctx)
+			a.queueWriteback(res.Filled)
 			return err
 		}
 	}
@@ -227,6 +228,17 @@ func (a *Admin) startMatchRun() bool {
 		a.Events.Publish("match.finished", map[string]string{"error": msg})
 	}()
 	return true
+}
+
+// queueWriteback has the details of comics written into their files, where that
+// is turned on.
+func (a *Admin) queueWriteback(ids []string) {
+	if len(ids) == 0 {
+		return
+	}
+	if err := a.Store.EnqueueWriteback(ids...); err != nil {
+		log.Printf("match: writeback enqueue: %v", err)
+	}
 }
 
 func (a *Admin) handleMatchConfirm(w http.ResponseWriter, r *http.Request) {

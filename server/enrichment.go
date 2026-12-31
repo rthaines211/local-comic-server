@@ -49,14 +49,7 @@ func (s *Server) HandleEnrichmentStatus(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		resp.Total, resp.Waiting, resp.ContinuesAt = p.Total, p.Waiting, p.ContinuesAt
-		switch problem := s.Enrichment.Problem(); {
-		case errors.Is(problem, comicvine.ErrKey):
-			resp.Problem = "key"
-		case errors.Is(problem, comicvine.ErrLimit):
-			resp.Problem = "limit"
-		case errors.Is(problem, comicvine.ErrDown):
-			resp.Problem = "down"
-		}
+		resp.Problem = enrichment.ProblemCode(s.Enrichment.Problem())
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(resp)

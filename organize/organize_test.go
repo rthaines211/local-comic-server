@@ -32,6 +32,7 @@ func newCVFixture(t *testing.T) *localcv.DB {
 		cover_date TEXT, store_date TEXT, description TEXT, image_url TEXT, site_detail_url TEXT,
 		character_credits TEXT, person_credits TEXT, team_credits TEXT, location_credits TEXT,
 		story_arc_credits TEXT, associated_images TEXT);
+	CREATE TABLE comic_files (id INTEGER PRIMARY KEY, first_page_md5 TEXT, cvid INTEGER);
 	INSERT INTO cv_publisher(id, name) VALUES (10, 'Image');
 	INSERT INTO cv_volume(id, name, start_year, publisher_id) VALUES (49019, 'Saga', '2012', 10);
 	INSERT INTO cv_volume(id, name, start_year, publisher_id) VALUES (51234, 'Other Book', '2012', 10);
