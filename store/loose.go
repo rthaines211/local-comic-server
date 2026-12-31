@@ -44,13 +44,13 @@ var (
 	looseTagRe = regexp.MustCompile(`\([^)]*\)|\[[^\]]*\]`)
 	// "001", "01 - The Beginning", "#3 Home": the number comes first, so the
 	// name says nothing of the series.
-	looseNumberFirstRe = regexp.MustCompile(`^(?:#?\d+(?:\.\d+)?|#\d.*|\d{1,3}\s*[-–.:]\s.*)$`)
+	looseNumberFirstRe = regexp.MustCompile(`^(?:#?-?\d+(?:\.\d+)?½?|½|#\d.*|\d{1,3}\s*[-–.:]\s.*)$`)
 	// "1 of 4" is number 1.
 	looseOfRe = regexp.MustCompile(`(?i)\s+of\s+\d+\b`)
 	// Where the number starts when more follows it: "Batman 024 Every Epilogue
 	// Part 2", "Saga #7 Home". Without the zero or # it could be the title's
 	// ("100 Bullets 001").
-	looseSureRe = regexp.MustCompile(`^(.*?\S)\s+(?:#\s*\d|0\d{1,3}(?:\.\d+)?\b)`)
+	looseSureRe = regexp.MustCompile(`^(.*?\S)\s+(?:#\s*\d|0\d{1,3}(?:\.\d+)?(?:[A-Z]{1,3}|[a-f])?\b)`)
 	// "Batman 125 - Failsafe".
 	looseDashRe    = regexp.MustCompile(`^(.*?\S)\s+\d{1,4}\s+[-–]\s`)
 	looseChapterRe = regexp.MustCompile(`(?i)\s+(?:c|(?:ch\.?|chapter)\s*)\d+(?:\.\d+)?\b.*$`)

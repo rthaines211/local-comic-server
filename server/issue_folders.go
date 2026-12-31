@@ -67,13 +67,21 @@ func joinIssueFolders(st *store.Store, ids scanIDs, entries []seriesEntry, isRoo
 	groups := map[string][]issueFolderEntry{}
 	var keys []string
 	count := map[string]int{} // series id -> comics that aren't in such a folder
+	of := map[string]string{} // key -> the series that the folders are listed in
 	for i, e := range entries {
 		if !e.loose && len(e.parts) == 0 {
 			if f, ok := parse.ParseIssueFolder(e.name); ok {
-				if s := looseRow(st, e, filepath.Dir(e.dir)); s != nil {
+				s := looseRow(st, e, filepath.Dir(e.dir))
+				if s != nil {
 					f.Series = filepath.Base(s.FolderPath) // it is listed there
 				}
 				key := comicKey(filepath.Dir(e.dir)) + "\x00" + titleKey(f.Series)
+				if s != nil {
+					if other := of[key]; other != "" && other != s.ID {
+						key += "\x00" + s.ID // two series whose names are read as one now
+					}
+					of[key] = s.ID
+				}
 				if groups[key] == nil {
 					keys = append(keys, key)
 				}

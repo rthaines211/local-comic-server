@@ -65,7 +65,7 @@ func TestRetaggedFileIsReadAgain(t *testing.T) {
 	info(t, root, "Saga/Ways 007.cbz", right)
 	mustExec(t, srv.Store, `UPDATE series SET updated_at = '2001-01-01 00:00:00'`)
 	mustScan(t, srv, root)
-	wantSays(t, srv, "saga", "Right Writer | B | Image Comics | 2012 | Space+War | 5,7") // a number in the name wins, as at first
+	wantSays(t, srv, "saga", "Right Writer | B | Image Comics | 2012 | Space+War | 5,7") // two comics with one number: the one in a name wins
 	if got := shown(t, srv, 1000000000000); len(got) != 2 {
 		t.Errorf("devices got %v", got)
 	}

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"maps"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -174,7 +175,14 @@ func (w *Worker) processOne() (bool, error) {
 		return true, err
 	}
 
+	tags, err := w.Store.ListVineTags(state.SeriesID)
+	if err != nil {
+		return true, err
+	}
 	err = w.lookUp(state)
+	if err == nil {
+		err = w.readMeanwhile(state.SeriesID, tags)
+	}
 	if comicvine.Outage(err) {
 		// It would be the same for every series, so wait instead of asking for
 		// each, and don't let it count towards giving this one up.
@@ -189,6 +197,17 @@ func (w *Worker) processOne() (bool, error) {
 		return false, err
 	}
 	return true, err
+}
+
+// readMeanwhile looks a series up once more when its comics' numbers were read
+// while it was being looked up without them. Otherwise it waits in the Inbox:
+// store.SaveFileDetails only takes it out if it was there already.
+func (w *Worker) readMeanwhile(seriesID string, had map[string]store.VineTag) error {
+	have, err := w.Store.ListVineTags(seriesID)
+	if err != nil || maps.Equal(had, have) {
+		return err
+	}
+	return w.Store.RequeueUnsure(seriesID)
 }
 
 // lookUp finds a queued series' volume and applies it, or stores the ones a

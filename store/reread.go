@@ -30,6 +30,24 @@ func misread(number, filename string) bool {
 // parse.Plain) their number, once: where there is none, or one that is part of
 // a date. Any other stays, and so does what someone typed.
 func rereadNumbers(db *sql.DB) error {
+	return reread(db, func(number, filename, title string) bool {
+		return (number == "" || misread(number, filename)) && parse.Reworded(filename)
+	})
+}
+
+// rereadUnusualNumbers does the same for numbers that were read in part, 1 for
+// "1A" and "-1" (parse.ReadInPart). It has the comics' own details read again,
+// which now go before a name, and sorts what was typed as such a number.
+func rereadUnusualNumbers(db *sql.DB) error {
+	if err := reread(db, parse.ReadInPart); err != nil {
+		return err
+	}
+	_, err := db.Exec(`UPDATE issue_file_dates SET size = -1 WHERE number = ''`)
+	return err
+}
+
+// reread gives the comics whose number wrong picks the one in their name now.
+func reread(db *sql.DB, wrong func(number, filename, title string) bool) error {
 	tx, err := db.Begin()
 	if err != nil {
 		return err
@@ -42,6 +60,7 @@ func rereadNumbers(db *sql.DB) error {
 	}
 	bare := map[string]int{}
 	folders := map[string]string{}
+	changed := map[string]bool{}
 	var todo []Issue
 	for rows.Next() {
 		var i Issue
@@ -54,16 +73,17 @@ func rereadNumbers(db *sql.DB) error {
 		if parse.BareNumber(i.Filename) {
 			bare[i.SeriesID]++
 		}
-		if !typed && (i.Number == "" || misread(i.Number, i.Filename)) && parse.Reworded(i.Filename) {
-			folders[i.SeriesID] = folder
+		folders[i.SeriesID] = folder
+		if !typed {
 			todo = append(todo, i)
+		} else if strings.HasPrefix(i.Number, "-") || strings.Contains(i.Number, "½") {
+			changed[i.SeriesID] = true
 		}
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	changed := map[string]bool{}
 	for _, i := range todo {
 		if noNumberFolderRe.MatchString(issueRelDir(i)) {
 			continue
@@ -71,6 +91,9 @@ func rereadNumbers(db *sql.DB) error {
 		title := filepath.Base(folders[i.SeriesID])
 		if bare[i.SeriesID] > 1 {
 			title = ""
+		}
+		if !wrong(i.Number, i.Filename, title) {
+			continue
 		}
 		n, _ := parse.IssueNumber(i.Filename, title)
 		if n == i.Number {

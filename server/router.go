@@ -51,6 +51,7 @@ type Server struct {
 	lastPageServed atomic.Int64
 	previews       previewGrowth
 	swaps          sync.Map // the comics that noticeSwap is busy with
+	pageCheck      pageCheck
 
 	// servedComics maps comic ID -> unix-nano time last served (page or
 	// download), for the enrichment app's active-file check.
@@ -137,6 +138,9 @@ func (s *Server) routes() []route {
 		{"GET /library", s.HandleListLibrary},
 		{"POST /library/refresh", s.HandleRefreshLibrary},
 		{"POST /library/{id}/refresh", s.HandleRescanSeries},
+		{"GET /library/check", s.HandlePageCheck},
+		{"POST /library/check", s.HandleStartPageCheck},
+		{"DELETE /library/check", s.HandleStopPageCheck},
 		{"GET /collections", s.HandleListCollections},
 		{"POST /collections", s.HandleCreateCollection},
 		{"PUT /collections/{id}", s.HandleUpdateCollection},

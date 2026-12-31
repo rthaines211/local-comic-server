@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/rthaines211/gutter-server/match/parse"
 	"github.com/rthaines211/gutter-server/store"
 )
 
@@ -69,10 +70,10 @@ func (a *Admin) handleLibrary(w http.ResponseWriter, r *http.Request) {
 
 	for _, s := range allSeries {
 		if query != "" {
-			q := strings.ToLower(query)
-			if !strings.Contains(strings.ToLower(s.Name), q) &&
-				!strings.Contains(strings.ToLower(s.Writer), q) &&
-				!strings.Contains(strings.ToLower(s.Publisher), q) {
+			q := parse.Fold(query)
+			if !strings.Contains(parse.Fold(s.Name), q) &&
+				!strings.Contains(parse.Fold(s.Writer), q) &&
+				!strings.Contains(parse.Fold(s.Publisher), q) {
 				continue
 			}
 		}

@@ -152,7 +152,7 @@ func parseFile(name, series string, middle bool) File {
 	}
 
 	// The number ends the name, as it mostly does.
-	last := numRe.FindStringSubmatchIndex(stem)
+	last := lastNumber(stem)
 	if last != nil {
 		if raw := stem[last[2]:last[3]]; f.IsCollection && isFourDigitYear(raw) {
 			// "Devil's Reign TPB 2022" — an unparenthesised trailing year on a
@@ -228,61 +228,21 @@ func collapseSpaces(s string) string {
 	return strings.Join(strings.Fields(s), " ")
 }
 
-// CanonicalKey reduces a title to a comparison key: lowercase, diacritics
-// folded, everything but letters, digits, + and ! removed, and a leading
-// article dropped.
+// CanonicalKey reduces a title to a comparison key: plain lowercase letters
+// (Fold), everything but letters, digits, + and ! removed, and an article
+// dropped, whether it is first or last ("Sandman, The").
 //
 // "&" is deleted rather than expanded to "and" — every surveyed comic tagger
 // does this, because expanding it breaks more titles than it fixes.
 func CanonicalKey(s string) string {
-	s = strings.ToLower(strings.TrimSpace(s))
+	s = Fold(ArticleFirst(strings.TrimSpace(s)))
 	for _, article := range []string{"the ", "a ", "an "} {
 		if strings.HasPrefix(s, article) {
 			s = s[len(article):]
 			break
 		}
 	}
-	s = stripDiacritics(s)
 	return nonKeyRe.ReplaceAllString(s, "")
-}
-
-// stripDiacritics maps the Latin-1 accented letters that appear in this
-// library to their ASCII base. A full Unicode fold would need
-// golang.org/x/text, which is not a dependency and is not worth adding for a
-// library that is 98% US Big Three and has zero non-English titles.
-func stripDiacritics(s string) string {
-	var b strings.Builder
-	for _, r := range s {
-		if repl, ok := diacritics[r]; ok {
-			b.WriteRune(repl)
-			continue
-		}
-		b.WriteRune(r)
-	}
-	return b.String()
-}
-
-var diacritics = map[rune]rune{
-	'á': 'a', 'à': 'a', 'â': 'a', 'ä': 'a', 'ã': 'a', 'å': 'a',
-	'é': 'e', 'è': 'e', 'ê': 'e', 'ë': 'e',
-	'í': 'i', 'ì': 'i', 'î': 'i', 'ï': 'i',
-	'ó': 'o', 'ò': 'o', 'ô': 'o', 'ö': 'o', 'õ': 'o',
-	'ú': 'u', 'ù': 'u', 'û': 'u', 'ü': 'u',
-	'ñ': 'n', 'ç': 'c',
-}
-
-// NormalizeNumber strips leading zeros so "001" and "1" compare equal.
-// Zero-padding is inconsistent within single folders in this library.
-func NormalizeNumber(s string) string {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return ""
-	}
-	trimmed := strings.TrimLeft(s, "0")
-	if trimmed == "" || strings.HasPrefix(trimmed, ".") {
-		return "0" + trimmed
-	}
-	return trimmed
 }
 
 // NormalizeGCDNumber maps the Grand Comics Database's issue-number shapes to

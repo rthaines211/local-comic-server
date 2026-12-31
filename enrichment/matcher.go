@@ -16,12 +16,10 @@ import (
 
 var (
 	parenRe = regexp.MustCompile(`\([^)]*\)`)
-	// "Flash, The" is The Flash.
-	theLastRe = regexp.MustCompile(`(?i)^(.*\S)\s*,\s*the\s*$`)
-	volRe     = regexp.MustCompile(`\b(?:v|vol\.?|volume)\s*\d+\b`)
-	punctRe   = regexp.MustCompile(`[^\p{L}\p{N}]+`)
-	spaceRe   = regexp.MustCompile(`\s+`)
-	yearRe    = regexp.MustCompile(`\(((?:19|20)\d\d)\)`)
+	volRe   = regexp.MustCompile(`\b(?:v|vol\.?|volume)\s*\d+\b`)
+	punctRe = regexp.MustCompile(`[^\p{L}\p{N}]+`)
+	spaceRe = regexp.MustCompile(`\s+`)
+	yearRe  = regexp.MustCompile(`\(((?:19|20)\d\d)\)`)
 )
 
 // lookup is what to ask ComicVine about a series: its name without the year
@@ -36,7 +34,7 @@ func lookup(s *store.Series) (name string, year int, named bool) {
 		named = true
 	}
 	name = strings.TrimSpace(spaceRe.ReplaceAllString(parenRe.ReplaceAllString(s.Name, " "), " "))
-	name = theLastRe.ReplaceAllString(name, "The $1")
+	name = parse.ArticleFirst(name) // "Flash, The" is The Flash
 	if name == "" {
 		name = s.Name
 	}
@@ -44,8 +42,8 @@ func lookup(s *store.Series) (name string, year int, named bool) {
 }
 
 // NormalizeName lowercases, drops parenthesized groups ("(2016)") and
-// volume suffixes ("Vol. 2", "v3"), and collapses punctuation/whitespace. It
-// leaves out a leading The, as people do in the names of folders.
+// volume suffixes ("Vol. 2", "v3"), makes letters plain (parse.Fold), and
+// collapses punctuation/whitespace. It leaves out a leading The, as people do in the names of folders.
 func NormalizeName(s string) string {
 	s = spelled(s)
 	if rest := strings.TrimPrefix(s, "the "); rest != "" {
@@ -56,40 +54,17 @@ func NormalizeName(s string) string {
 
 // spelled is NormalizeName with the The.
 func spelled(s string) string {
-	s = strings.ToLower(s)
+	s = parse.Fold(s)
 	s = parenRe.ReplaceAllString(s, " ")
 	s = volRe.ReplaceAllString(s, " ")
-	s = theLastRe.ReplaceAllString(s, "the $1")
+	s = parse.ArticleFirst(strings.TrimSpace(s))
 	s = punctRe.ReplaceAllString(s, " ")
 	return spaceRe.ReplaceAllString(strings.TrimSpace(s), " ")
 }
 
-// NormalizeIssueNumber strips whitespace and leading zeros so "004"
-// matches ComicVine's "4". Decimal and unicode numbers pass through.
-// If stripping leading zeros leaves a remainder that starts with neither
-// a digit nor a dot (e.g. "0a" → "a"), the input is alphanumeric in an
-// unexpected way; return the original whitespace-trimmed string unchanged.
-func NormalizeIssueNumber(s string) string {
-	s = strings.TrimSpace(s)
-	trimmed := strings.TrimLeft(s, "0")
-	if trimmed == "" {
-		if s == "" {
-			return ""
-		}
-		return "0"
-	}
-	if strings.HasPrefix(trimmed, ".") {
-		return "0" + trimmed
-	}
-	// Guard: if the first rune after zero-stripping is not a digit or dot,
-	// the value is an alphanumeric label (e.g. "0a"). Return the trimmed
-	// original so "0a" stays "0a" rather than becoming "a".
-	r := []rune(trimmed)[0]
-	if (r < '0' || r > '9') && r != '.' {
-		return s
-	}
-	return trimmed
-}
+// NormalizeIssueNumber gives a comic's number and ComicVine's one form: "004" is
+// "4", and "½" is "0.5".
+func NormalizeIssueNumber(s string) string { return parse.NormalizeNumber(s) }
 
 type MatchDecision struct {
 	Auto       bool
