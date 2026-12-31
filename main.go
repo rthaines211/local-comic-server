@@ -156,6 +156,7 @@ func main() {
 	if len(bookmarks)+len(offline) == 0 {
 		foldersAfterDamage(cfg, db)
 	}
+	movedBefore(db, os.Getenv("LCS_MOVED"), cfg.ComicDirs, offline)
 	go server.RecordRootDevices(db, cfg.ComicDirs) // a stat on a slow NAS must not hold the start
 	if err := db.UseLibraryRoots(cfg.ComicDirs); err != nil {
 		stop(reasonLibrary, "failed to read the library", err)

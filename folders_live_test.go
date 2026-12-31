@@ -32,7 +32,11 @@ type liveServer struct {
 
 func startLive(t *testing.T, key string, folders ...string) *liveServer {
 	t.Helper()
-	dir := t.TempDir()
+	return startLiveIn(t, t.TempDir(), key, nil, folders...)
+}
+
+func startLiveIn(t *testing.T, dir, key string, env []string, folders ...string) *liveServer {
+	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -50,6 +54,7 @@ func startLive(t *testing.T, key string, folders ...string) *liveServer {
 	cmd := exec.Command(os.Args[0], args...)
 	cmd.Env = append(slices.DeleteFunc(os.Environ(), func(e string) bool { return strings.HasPrefix(e, "GUTTER_") }),
 		"GUTTER_TEST_RUN_SERVER=1", "GUTTER_AUTH=off", "LCS_APP_KEY="+key)
+	cmd.Env = append(cmd.Env, env...)
 	cmd.Stdout, cmd.Stderr = s.out, s.out
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -218,6 +223,29 @@ func TestARenamedFolderKeepsItsComicsOpen(t *testing.T) {
 		if _, body = s.get("/sync"); !strings.Contains(body, id) {
 			t.Errorf("the reading place is gone: %s", body)
 		}
+	}
+}
+
+// Renamed while LCS was closed.
+func TestAFolderRenamedMeanwhileKeepsItsSeries(t *testing.T) {
+	top, dir := t.TempDir(), t.TempDir()
+	was, now := filepath.Join(top, "Comics"), filepath.Join(top, "My Comics")
+	comic(t, filepath.Join(was, "Saga", "Saga 001.cbz"), 0)
+	s := startLiveIn(t, dir, "k", nil, was)
+	s.until("the first scan", func() bool { return s.lists("Saga") })
+	proc, _ := os.FindProcess(s.pid)
+	proc.Kill()
+	s.until("it to stop", func() bool { code, _ := s.get("/library"); return code == 0 })
+	if err := os.Rename(was, now); err != nil {
+		t.Fatal(err)
+	}
+	moved, _ := json.Marshal(map[string]string{was: now, "/not/known": "/nor/this"})
+	s = startLiveIn(t, dir, "k", []string{"LCS_MOVED=" + string(moved)}, now)
+	if _, body := s.get("/library"); !strings.Contains(body, now+"/Saga") {
+		t.Errorf("the library didn't follow: %s", body)
+	}
+	if code, body := s.get(page("Saga/Saga 001.cbz")); code != 200 {
+		t.Errorf("a page: %d %s", code, body)
 	}
 }
 

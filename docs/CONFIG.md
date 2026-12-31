@@ -526,7 +526,8 @@ system can too.
 `PUT /library/folders` is for the Mac app alone: it gives the server another list of
 comics folders while it runs. It needs the key that the app started the server with
 (`LCS_APP_KEY`, sent back as `X-LCS-App-Key`), so the password isn't enough to have
-other folders shared.
+other folders shared. For a folder that was renamed while no server ran, the app
+sets `LCS_MOVED` to `{"where it was": "where it is"}`.
 
 `POST /library/{id}/refresh` scans one series: new comics in its folders and
 files that changed. It answers 202, and `series_scan` in the status says how it
