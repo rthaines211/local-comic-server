@@ -317,12 +317,8 @@ func main() {
 	details := server.StartDetailsReader(db, scanState.IsScanning)
 	covers := server.StartCoverKeeper(srv, scanState.IsScanning)
 	var again *server.FollowUp
-	scanFn := func() {
-		if !scanMu.TryLock() {
-			log.Printf("scan: already running, skipped")
-			return
-		}
-		defer scanMu.Unlock()
+	// afterLock scans the library, or only the series id. The caller has scanMu.
+	afterLock := func(id string) {
 		log.Println("scheduled scan starting...")
 		defer details.Wake()
 		defer covers.Wake()
@@ -331,12 +327,20 @@ func main() {
 			scanState.SetPipelineRunning(true)
 			defer scanState.SetPipelineRunning(false)
 		}
-		if err := server.ScanLibrary(cfg.ComicDirs, db, cfg.CoverDir, scanState); err != nil {
+		var err error
+		if id != "" {
+			err = server.RescanSeries(cfg.ComicDirs, db, cfg.CoverDir, scanState, id)
+		} else {
+			err = server.ScanLibrary(cfg.ComicDirs, db, cfg.CoverDir, scanState)
+		}
+		if err != nil {
 			log.Printf("scheduled scan failed: %v", err)
 			notifier.ScanFailed(err)
 			return // a failed scan (drive gone) must not drive the pipeline
 		}
-		again.After(scanState.Copying())
+		if left := scanState.Copying(); left > 0 || id == "" {
+			again.After(left) // one series says nothing of copies elsewhere
+		}
 		log.Println("scheduled scan complete")
 		if srv.Enrichment != nil {
 			srv.Enrichment.Kick() // look up what's new now, not at the next poll
@@ -351,8 +355,27 @@ func main() {
 			}
 		}
 	}
+	scanFn := func() {
+		if !scanMu.TryLock() {
+			log.Printf("scan: already running, skipped")
+			return
+		}
+		defer scanMu.Unlock()
+		afterLock("")
+	}
 	again = server.NewFollowUp(scanFn)
 	srv.Rescan = scanFn
+	srv.RescanSeries = func(id string) bool {
+		if scanState.IsOrganizeRunning() || !scanMu.TryLock() {
+			return false
+		}
+		scanState.SetSeriesScan(admin.SeriesScan{SeriesID: id, Running: true})
+		go func() {
+			defer scanMu.Unlock()
+			afterLock(id)
+		}()
+		return true
+	}
 	scheduler := admin.NewScheduler(scanFn)
 	scheduler.Start(cfg.ScanInterval)
 	adm.Scheduler = scheduler
