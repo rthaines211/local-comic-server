@@ -15,6 +15,9 @@
   have the issue yet, LCS asks again after 1, 2, 4 and 8 days. The match, the
   other issues and what you typed stay as they are. Issues added before this
   version are looked up once.
+- **A device keeps the name it gave.** `/devices/seen` showed SpinRack's user
+  agent instead of its name after any request that didn't carry
+  `X-Device-Name`. LCS uses the list to show which iPads have connected.
 - **LCS has an id of its own.** `/healthz` and `/sync` give it as `server_id`.
   It stays the same at a new address, so SpinRack can tell that it's the same
   LCS and keep its downloads.
