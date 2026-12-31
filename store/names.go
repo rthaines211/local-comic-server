@@ -60,17 +60,17 @@ func SeriesName(folder string) string {
 }
 
 // NameTyped reports whether someone typed the series' name: it isn't what the
-// folder gives, now or in versions before SeriesName.
+// folder gives, now or in versions before SeriesName, or its series.json.
 func NameTyped(s *Series) bool {
 	base := filepath.Base(s.FolderPath)
-	return s.Name != base && s.Name != SeriesName(base)
+	return s.Name != base && s.Name != SeriesName(base) && (s.Name != s.FolderName || s.FolderName == "")
 }
 
 // NameAfterRename is what a series is called once its folder has the name
-// folder: from that, or the name someone typed in, which has nothing to do
-// with it.
+// folder: from that, or the name someone typed in or its series.json gives,
+// which have nothing to do with it.
 func NameAfterRename(s *Series, folder string) string {
-	if NameTyped(s) {
+	if NameTyped(s) || s.FolderName != "" && s.Name == s.FolderName {
 		return s.Name
 	}
 	return SeriesName(folder)

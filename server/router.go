@@ -46,6 +46,7 @@ type Server struct {
 	// lastPageServed is the unix-nano time the reader last served a comic page;
 	// the tagger worker yields while this is recent.
 	lastPageServed atomic.Int64
+	previews       previewGrowth
 
 	// servedComics maps comic ID -> unix-nano time last served (page or
 	// download), for the enrichment app's active-file check.
