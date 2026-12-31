@@ -152,3 +152,33 @@ func TestEmptiedYearStaysEmpty(t *testing.T) {
 		t.Errorf("year %d", now)
 	}
 }
+
+// Emptying a comic's number or format is an edit too, which scans leave alone.
+func TestEmptiedNumberAndFormatStayEmpty(t *testing.T) {
+	root := t.TempDir()
+	tagged(t, root, "Saga/Saga v01 (2012) (TPB).cbz", "")
+	tagged(t, root, "Saga/Saga v02 (2013) (TPB).cbz", "")
+	srv := newTestServer(t)
+	mustScan(t, srv, root)
+	issues := func() []IssueResponse {
+		t.Helper()
+		var sync SyncResponse
+		call(t, srv, "GET", "/sync?since=0", "", &sync)
+		return sync.Series[0].Issues
+	}
+	was := issues()
+	for _, i := range was {
+		if i.Number == "" || i.Format != "tpb" {
+			t.Fatalf("%s: number %q, format %q", i.Name, i.Number, i.Format)
+		}
+	}
+	if code := call(t, srv, "PATCH", "/comics/"+was[0].ID+"/metadata", `{"number":"","format":""}`, nil); code != 204 {
+		t.Fatal(code)
+	}
+	mustScan(t, srv, root)
+	for _, i := range issues() {
+		if edited := i.ID == was[0].ID; edited != (i.Number == "") || edited != (i.Format == "") {
+			t.Errorf("%s: number %q, format %q", i.Name, i.Number, i.Format)
+		}
+	}
+}

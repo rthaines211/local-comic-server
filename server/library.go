@@ -73,7 +73,8 @@ type IssueResponse struct {
 	// How many pages the file has, opened or not; absent when that isn't known.
 	// PageCount is what ComicVine says of the printed comic.
 	FilePages int `json:"file_pages,omitempty"`
-	// The library folder the file is in, when its series' folder is in another.
+	// A folder the file is in, when that isn't the series' own: another library
+	// folder, or the annuals' folder.
 	LibraryFolder string `json:"library_folder,omitempty"`
 
 	// When LCS first saw the comic; empty when it was there before LCS kept

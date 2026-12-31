@@ -528,6 +528,9 @@ func (s *Server) buildIssueList(series *store.Series) []IssueResponse {
 			i.AnnualNumber, i.Number = i.Number, ""
 			if !g.own {
 				i.AnnualSeriesID = g.series.ID
+				if i.LibraryFolder == "" {
+					i.LibraryFolder = store.DiskFolder(g.series.FolderPath)
+				}
 			}
 			if a := after[i.ID]; a == store.ReadAtEnd || regular[a] {
 				i.ReadAfter = a
