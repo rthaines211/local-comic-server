@@ -62,6 +62,14 @@
 
 ### Fixed
 
+- **An update keeps a copy of your library first.** The first start of a new
+  version copies `gutter.db` to `db-backups` beside it, with the date in the
+  name, before it changes anything. The last three are kept. See
+  [Going back to an older version](docs/CONFIG.md#going-back-to-an-older-version).
+- **A web page can't change your library.** A page on another site, open in a
+  browser that had logged in to LCS, could mark comics read or delete
+  collections when LCS was reached over plain `http`, and any page could with
+  `GUTTER_AUTH=off`. Both are refused now. Apps aren't affected.
 - **A series isn't matched to another of the same name without asking.** With a
   ComicVine key, LCS could take the 1988 Wolverine for the 2003 one, or a
   foreign edition for the original, because the right one was an issue short.

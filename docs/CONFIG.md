@@ -151,6 +151,23 @@ Read [CHANGELOG.md](../CHANGELOG.md) for what each release changes on first
 start. To stay on one release, set the image tag to its version (for
 example `ghcr.io/rthaines211/gutter-server:0.2.0`) instead of `latest`.
 
+### Going back to an older version
+
+The first time a new version starts, it copies the library file before changing
+anything, to `db-backups/gutter-before-update-<date>.db` beside `gutter.db`. The
+last three are kept. To go back:
+
+1. Stop LCS.
+2. Move `gutter.db`, `gutter.db-wal` and `gutter.db-shm` out of the folder (the
+   last two may not be there). Leaving the old `-wal` in place can damage the
+   copy.
+3. Copy the dated file to `gutter.db`.
+4. Start the older version.
+
+Anything you read or changed after the update isn't in the copy. If the copy
+can't be made, for example on a full disk, LCS says so in its log and starts
+anyway.
+
 ## Backups
 
 Everything LCS keeps is in the `/data` directory (`./data` in the compose

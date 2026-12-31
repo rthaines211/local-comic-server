@@ -3,6 +3,8 @@ package store
 import (
 	"database/sql"
 	"fmt"
+	"log"
+	"time"
 
 	_ "github.com/mattn/go-sqlite3"
 )
@@ -17,12 +19,33 @@ func NewStore(dbPath string) (*Store, error) {
 		return nil, fmt.Errorf("opening database: %w", err)
 	}
 
+	if err := keepCopyOnUpdate(db, dbPath); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("preparing for an update: %w", err)
+	}
+
 	if err := migrate(db); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("running migrations: %w", err)
 	}
 
 	return &Store{db: db}, nil
+}
+
+// keepCopyOnUpdate runs backupBeforeUpdate for this build and logs what it did.
+func keepCopyOnUpdate(db *sql.DB, dbPath string) error {
+	build, err := currentBuild()
+	if err != nil {
+		log.Printf("store: can't tell if LCS was updated, no copy of the library made: %v", err)
+		return nil
+	}
+	path, copyErr, err := backupBeforeUpdate(db, dbPath, build, time.Now())
+	if copyErr != nil {
+		log.Printf("store: WARNING: LCS was updated, but the library file could not be copied first: %v", copyErr)
+	} else if path != "" {
+		log.Printf("store: LCS was updated, the library file from before is in %s", path)
+	}
+	return err
 }
 
 func (s *Store) Close() error {
