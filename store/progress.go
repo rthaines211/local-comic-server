@@ -312,3 +312,31 @@ func (s *Store) FitPlace(comicID string, pages int) error {
 		WHERE comic_id = ?2 AND current_page >= ?1 AND current_page < total_pages`, pages, comicID)
 	return err
 }
+
+// SeriesPlace is a reading place with the series its comic is in, and when it
+// was read, in unix ms.
+type SeriesPlace struct {
+	ComicID, SeriesID       string
+	CurrentPage, TotalPages int
+	At                      int64
+}
+
+// PlacesBySeries returns the reading places of the comics in the library, the
+// one read last first.
+func (s *Store) PlacesBySeries() ([]SeriesPlace, error) {
+	rows, err := s.db.Query(`SELECT comic_id, i.series_id, current_page, total_pages, ` + placeTime + ` AS at
+		FROM reading_progress JOIN issues i ON i.id = comic_id ORDER BY at DESC, comic_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []SeriesPlace
+	for rows.Next() {
+		var p SeriesPlace
+		if err := rows.Scan(&p.ComicID, &p.SeriesID, &p.CurrentPage, &p.TotalPages, &p.At); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
