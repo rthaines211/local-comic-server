@@ -4,6 +4,9 @@
 
 ### New
 
+- **LCS has an id of its own.** `/healthz` and `/sync` give it as `server_id`.
+  It stays the same at a new address, so SpinRack can tell that it's the same
+  LCS and keep its downloads.
 - **Pick the right series yourself, with just a ComicVine key.** The series
   LCS isn't sure of were kept where nothing could show them unless you had a
   ComicVine dump. Now `/review` lists them with the volumes they could be, a

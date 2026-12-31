@@ -35,6 +35,7 @@ type SyncSeriesResponse struct {
 }
 
 type SyncResponse struct {
+	ServerID    string                    `json:"server_id"` // see Store.ServerID
 	ServerTime  int64                     `json:"server_time"`
 	Series      []SyncSeriesResponse      `json:"series"`
 	Progress    []ReadingProgressResponse `json:"progress"`
@@ -236,9 +237,16 @@ func (s *Server) HandleSync(w http.ResponseWriter, r *http.Request) {
 		arcIDs = []string{}
 	}
 
+	serverID, err := s.Store.ServerID()
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	json.NewEncoder(w).Encode(SyncResponse{
+		ServerID:    serverID,
 		ServerTime:  serverTime,
 		Series:      seriesOut,
 		Progress:    progressOut,
