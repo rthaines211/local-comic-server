@@ -4,6 +4,16 @@
 
 ### New
 
+- **Details from Mylar's series.json.** A folder with one shows its name, year,
+  publisher and description without a ComicVine key. What you typed and what a
+  match says still come first, and so does the publisher in the comics' own
+  tags. The name gets the year behind it, as in "Saga (2012)".
+- **Your own cover for a series.** Put a picture called cover, folder or poster
+  (.jpg, .jpeg, .png or .webp) in the series' folder and the next scan makes it
+  the series' cover. Take it out and the first comic's cover is back.
+- **The publisher from the folder above.** Untagged series in a folder called
+  Marvel, DC Comics or another publisher LCS knows show that publisher. This is
+  only shown, never written into the comics.
 - **Bins stay out of the library.** Comics deleted on a Synology, QNAP or Windows
   drive came back as series from its recycle bin. LCS no longer looks into those
   bins, nor into the drives' system folders. A comic put back within 30 days has

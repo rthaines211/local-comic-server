@@ -249,7 +249,8 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 	}
 
 	seen := fileSizes{}
-	times := map[string]int64{} // when each comic was last changed, by comicKey
+	times := map[string]int64{}    // when each comic was last changed, by comicKey
+	kept := map[string]keptFiles{} // folder -> what is kept with its comics
 	isRoot := map[string]bool{}
 	for _, r := range comicDirs {
 		isRoot[filepath.Clean(r)] = true
@@ -265,7 +266,7 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		}
 		above := devices[filepath.Dir(dir)]
 		devices[dir] = above
-		comics, err := listComics(dir)
+		comics, files, err := listFolder(dir)
 		if err != nil {
 			skip(dir, err) // a failed read is not an empty folder
 			return true
@@ -282,6 +283,9 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 			if err := st.AddInnerMount(dir, err == nil && isLink(fi.Mode())); err != nil {
 				log.Printf("scanner: noting the drive at %s: %v", dir, err)
 			}
+		}
+		if files != (keptFiles{}) {
+			kept[dir] = files
 		}
 		if len(comics) == 0 {
 			return true
@@ -809,6 +813,28 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		log.Printf("scanner: noting files: %v", err)
 	}
 
+	recheckRoots()
+	was, err := st.ListFolderFacts()
+	if err == nil {
+		facts := map[string]store.FolderFacts{}
+		for _, e := range entries {
+			id := ids.of(e)
+			if isLost(e) {
+				continue
+			}
+			if partial {
+				if s, err := st.GetSeries(id); err != nil || protected(s) {
+					continue
+				}
+			}
+			facts[id] = folderFacts(e, kept, was[id])
+		}
+		err = st.SaveFolderFacts(facts)
+	}
+	if err != nil {
+		log.Printf("scanner: what is kept with the comics: %v", err)
+	}
+
 	// Prune what's gone, but keep series under a folder we couldn't read:
 	// their files may still be there. An unreadable folder with no series in
 	// it (lost+found) doesn't stop pruning.
@@ -1001,9 +1027,15 @@ func oldestMtime(e seriesEntry) time.Time {
 var readComicDir = os.ReadDir
 
 func listComics(dir string) ([]string, error) {
+	comics, _, err := listFolder(dir)
+	return comics, err
+}
+
+// listFolder is listComics, with what else is of use in the folder.
+func listFolder(dir string) ([]string, keptFiles, error) {
 	entries, err := readComicDir(dir)
 	if err != nil {
-		return nil, err
+		return nil, keptFiles{}, err
 	}
 	var comics []string
 	rank := map[string]int{} // base name -> the best kind of file it has
@@ -1027,7 +1059,7 @@ func listComics(dir string) ([]string, error) {
 	// too, so it wins over a PDF.
 	return slices.DeleteFunc(comics, func(c string) bool {
 		return comicRank(c) < rank[store.FoldName(strings.TrimSuffix(c, filepath.Ext(c)))]
-	}), nil
+	}), findKept(entries), nil
 }
 
 func comicRank(name string) int {
@@ -1329,7 +1361,7 @@ func hasMetadata(s *store.Series) bool {
 	if s == nil {
 		return false
 	}
-	return strings.TrimSpace(s.Publisher) != "" || strings.TrimSpace(s.Writer) != ""
+	return strings.TrimSpace(s.TaggedPublisher) != "" || strings.TrimSpace(s.Writer) != ""
 }
 
 func mostCommon(values []string) string {

@@ -300,6 +300,9 @@ func (k *CoverKeeper) makeSeries() {
 		if at := slices.IndexFunc(files, func(f store.IssueFile) bool { return f.ID == pathToID(filepath.ToSlash(sr.CoverPath)) }); at >= 0 {
 			stamp = noteStamp(files[at].Size, files[at].MTime)
 		}
+		if sr.Cover != "" {
+			stamp = sr.CoverStamp
+		}
 		name := "series_" + sr.ID
 		note, had := noteOf(k.file(name))
 		if len(files) == 0 || upToDate(note, stamp) || stamp != "" && k.gaveUp[sr.ID] == stamp {
@@ -313,7 +316,7 @@ func (k *CoverKeeper) makeSeries() {
 			continue
 		}
 		delete(k.gaveUp, sr.ID)
-		changed, err := k.make(name, func() (coverPicture, error) { return seriesCover(paths) })
+		changed, err := k.make(name, func() (coverPicture, error) { return coverOf(sr, paths) })
 		if err != nil && stamp != "" && fileIsBad(paths[0], err) {
 			k.gaveUp[sr.ID] = stamp
 		}

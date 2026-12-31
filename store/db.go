@@ -487,6 +487,17 @@ func migrate(db *sql.DB) error {
 		// Why the comic can't be read, '' = it can, NULL = not looked at yet.
 		"ALTER TABLE issue_file_dates ADD COLUMN problem TEXT",
 		"CREATE INDEX IF NOT EXISTS idx_issue_file_problem ON issue_file_dates(problem) WHERE problem <> ''",
+		// What is kept in and above a series' folder (store/folder_facts.go).
+		"ALTER TABLE series ADD COLUMN folder_name TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE series ADD COLUMN folder_publisher TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE series ADD COLUMN folder_year INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE series ADD COLUMN folder_description TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE series ADD COLUMN folder_stamp TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE series ADD COLUMN above_publisher TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE series ADD COLUMN cover_file TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE series ADD COLUMN cover_stamp TEXT NOT NULL DEFAULT ''",
+		// 1 = someone typed the name, which may be the one the folder gives.
+		"ALTER TABLE series ADD COLUMN name_typed INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE enrichment_state ADD COLUMN refresh_tries INTEGER NOT NULL DEFAULT 0",
 	}
 	for _, stmt := range alters {
