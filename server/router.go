@@ -213,6 +213,9 @@ func (s *Server) NewRouter() http.Handler {
 	var handler http.Handler = s.recordDevice(mux)
 	if !s.AuthOff {
 		handler = RequireAuth(handler, s.Password, s.APIKey)
+	} else {
+		// With no password it's the only thing between a web page and the library.
+		handler = refuseCrossSite(handler)
 	}
 	handler = corsMiddleware(handler)
 	if s.Admin != nil && s.Admin.RequestLog != nil {

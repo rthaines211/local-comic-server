@@ -24,3 +24,9 @@ comics.example.com {
 Point a DNS record for `comics.example.com` at your server, open ports 80 and
 443, and add `https://comics.example.com` in SpinRack. Keep `GUTTER_PASSWORD`
 long and unique.
+
+Another proxy must pass on the address you typed (`proxy_set_header Host
+$http_host;` in nginx; Caddy does it by itself). LCS refuses changes from web
+pages on other sites, and over plain `http` it tells its own pages by that
+address, so without it the buttons in `/_admin/` can answer "cross-site request
+refused". SpinRack isn't affected.
