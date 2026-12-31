@@ -5,6 +5,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/rthaines211/gutter-server/store"
 )
 
 type ScanLogEntry struct {
@@ -44,6 +46,14 @@ type ScanSnapshot struct {
 	UnreadableComicCount int               `json:"unreadable_comic_count"`
 	// Folders the last scan couldn't read. Their series are kept as they were.
 	UnreadableFolders []string `json:"unreadable_folders"`
+	// Why the newest scan stopped before the end, in words for the user, and
+	// when; empty after one that went well. LastScanAt is always a scan that
+	// did, also from before a restart.
+	LastScanError    string     `json:"last_scan_error"`
+	LastScanFailedAt *time.Time `json:"last_scan_failed_at,omitempty"`
+	// Files LCS found damaged at a start and what it did about them; set by the
+	// handler.
+	Notices []store.Notice `json:"notices"`
 }
 
 // MaxUnreadable keeps the status small: it is asked for every few seconds.
@@ -73,6 +83,11 @@ type ScanState struct {
 	warningCount     int
 	logEntries       []ScanLogEntry
 	unreadable       []string
+	failure          string
+	failedAt         time.Time
+
+	// OnScanned hears of each scan that went from start to end; set by main.
+	OnScanned func(at time.Time)
 
 	// organizeRunning mirrors Admin.organizeRunning so the scanner (which has
 	// no reference to Admin) can refuse to start while an organize apply is
@@ -160,6 +175,7 @@ func (ss *ScanState) StartScan() {
 	ss.total = 0
 	ss.logEntries = nil
 	ss.unreadable = nil
+	ss.failure = ""
 	ss.lastProgress = time.Time{}
 	ss.mu.Unlock()
 	ss.Events.Publish("scan.started", map[string]any{})
@@ -229,12 +245,43 @@ func (ss *ScanState) FinishScan(result ScanResult) {
 	ss.newCount = result.NewCount
 	ss.removedCount = result.RemovedCount
 	ss.warningCount = result.WarningCount
-	dur := ss.lastScanDuration
+	dur, at := ss.lastScanDuration, ss.lastScanAt
 	ss.mu.Unlock()
+	if ss.OnScanned != nil {
+		ss.OnScanned(at)
+	}
 	ss.Events.Publish("scan.finished", map[string]int64{
 		"new": int64(result.NewCount), "removed": int64(result.RemovedCount),
 		"warnings": int64(result.WarningCount), "duration_ms": dur.Milliseconds(),
 	})
+}
+
+// FailScan ends a scan that stopped before the end. why is for the user.
+func (ss *ScanState) FailScan(why string) {
+	ss.mu.Lock()
+	ss.isScanning = false
+	ss.failure = why
+	ss.failedAt = time.Now()
+	ss.newCount, ss.removedCount, ss.warningCount = 0, 0, 0
+	dur := time.Since(ss.scanStartedAt)
+	ss.mu.Unlock()
+	ss.Events.Publish("scan.finished", map[string]any{
+		"new": 0, "removed": 0, "warnings": 0, "duration_ms": dur.Milliseconds(), "error": why,
+	})
+}
+
+// SetLastScan tells of a scan from before this start.
+func (ss *ScanState) SetLastScan(at time.Time) {
+	ss.mu.Lock()
+	ss.lastScanAt = at
+	ss.mu.Unlock()
+}
+
+// LastScan is when the last scan that went well ended; zero when none did.
+func (ss *ScanState) LastScan() time.Time {
+	ss.mu.RLock()
+	defer ss.mu.RUnlock()
+	return ss.lastScanAt
 }
 
 func (ss *ScanState) Snapshot() ScanSnapshot {
@@ -242,7 +289,16 @@ func (ss *ScanState) Snapshot() ScanSnapshot {
 	defer ss.mu.RUnlock()
 	entries := make([]ScanLogEntry, len(ss.logEntries))
 	copy(entries, ss.logEntries)
+	var failedAt *time.Time
+	if ss.failure != "" {
+		at := ss.failedAt
+		failedAt = &at
+	}
 	return ScanSnapshot{
+		LastScanError:    ss.failure,
+		LastScanFailedAt: failedAt,
+		Notices:          []store.Notice{},
+
 		IsScanning:      ss.isScanning,
 		PipelineRunning: ss.pipelineRunning.Load(),
 		Scanned:         ss.scanned,

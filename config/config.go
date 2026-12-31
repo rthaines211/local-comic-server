@@ -63,6 +63,9 @@ type Config struct {
 	// fileVals undoes env overrides, keyed by env var: Save applies them to
 	// the copy it writes so env values (secrets included) never reach the file.
 	fileVals map[string]func(*Config)
+
+	// Damage is set when the file at path couldn't be read as settings.
+	Damage *Damage `yaml:"-"`
 }
 
 // PushConfig is the APNs token-auth key plus the shared secret the app sends
@@ -119,7 +122,9 @@ func Load(path string) (*Config, error) {
 		return nil, fmt.Errorf("reading config: %w", err)
 	}
 	if err == nil {
-		if err := yaml.Unmarshal(data, cfg); err != nil {
+		if err := yaml.Unmarshal(data, &Config{}); err != nil {
+			cfg.salvage(data, err)
+		} else if err := yaml.Unmarshal(data, cfg); err != nil {
 			return nil, fmt.Errorf("parsing config: %w", err)
 		}
 	}
@@ -194,6 +199,9 @@ func (c *Config) Save() error {
 	if err := os.MkdirAll(filepath.Dir(c.path), 0o755); err != nil {
 		return fmt.Errorf("creating config dir: %w", err)
 	}
+	if c.Damage != nil && c.Damage.Kept == "" {
+		return fmt.Errorf("the damaged settings file could not be copied, so it isn't overwritten: %w", c.Damage.KeepErr)
+	}
 	if err := os.WriteFile(c.path, data, 0o600); err != nil {
 		return err
 	}
@@ -259,7 +267,12 @@ func (c *Config) RemoveDir(dir string) error {
 	return c.Save()
 }
 
+// SetScanInterval saves how often to scan; "" is by hand only, which the file
+// has to spell out: a missing value means the default there.
 func (c *Config) SetScanInterval(interval string) error {
+	if interval == "" {
+		interval = "off"
+	}
 	c.mu.Lock()
 	c.ScanInterval = interval
 	// Persist the console's choice; GUTTER_SCAN_INTERVAL still wins at next start.

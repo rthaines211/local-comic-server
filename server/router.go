@@ -28,6 +28,7 @@ type Server struct {
 	Enrichment *enrichment.Worker
 	Creators   *creators.Index // nil when localcv isn't configured
 	ocrRunner  ocr.PageOCR
+	guesses    *guessGuard // wrong passwords, by device
 	detectOnce sync.Once
 	detectReg  *detectRegistry
 	remoteOnce sync.Once
@@ -76,6 +77,7 @@ func NewServer(comicDirs []string, store *store.Store, lru *cache.LRU) *Server {
 		ComicDirs: comicDirs,
 		Store:     store,
 		Cache:     lru,
+		guesses:   newGuessGuard(),
 		ocrRunner: func(_ int, img io.Reader) (string, error) {
 			return ocr.RunTesseract(img)
 		},
@@ -213,7 +215,7 @@ func (s *Server) NewRouter() http.Handler {
 	}
 	var handler http.Handler = s.recordDevice(mux)
 	if !s.AuthOff {
-		handler = RequireAuth(handler, s.Password, s.APIKey)
+		handler = requireAuth(handler, s.Password, s.APIKey, s.guesses)
 	} else {
 		// With no password it's the only thing between a web page and the library.
 		handler = refuseCrossSite(handler)
