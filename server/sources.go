@@ -16,17 +16,17 @@ type sourceInfo struct {
 	SeriesCount int    `json:"series_count"`
 }
 
-// HandleSources reports each configured library folder, in registered-root order (ComicDirs if none registered),
+// HandleSources reports each configured library folder, in registered-root order (comicDirs if none registered),
 // with its online/writable state and series count.
 func (s *Server) HandleSources(w http.ResponseWriter, r *http.Request) {
-	// The roots the scanner uses (admin add/remove-dir applies on restart).
+	// The roots the scanner uses.
 	dirs := store.LibraryRoots()
 	if len(dirs) == 0 {
-		dirs = s.ComicDirs
+		dirs = s.comicDirs()
 	}
 	// A folder inside another isn't a root (UseLibraryRoots), but the user
 	// chose it, so it is listed, with the series in it.
-	for _, d := range s.ComicDirs {
+	for _, d := range s.comicDirs() {
 		if root, ok := store.RootOf(d); ok && root != filepath.Clean(d) {
 			dirs = append(dirs, filepath.Clean(d))
 		}

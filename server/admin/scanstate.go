@@ -313,18 +313,26 @@ func (ss *ScanState) AddSkipped(f SkippedFolder) {
 func (ss *ScanState) AddLog(level, message string) {
 	ss.mu.Lock()
 	defer ss.mu.Unlock()
-	limit := 100
-	if level == "WARN" || level == "ERROR" {
-		limit = 200 // a big library's OK lines must not push out what went wrong
+	ss.logEntries = append(ss.logEntries, ScanLogEntry{Timestamp: time.Now(), Level: level, Message: message})
+	// The newest of each kind stay: a large library has a line for every series,
+	// and those must not push out what went wrong.
+	kind := func(e ScanLogEntry) bool { return e.Level == "WARN" || e.Level == "ERROR" }
+	n, oldest := 0, -1
+	for i, e := range ss.logEntries {
+		if kind(e) == kind(ss.logEntries[len(ss.logEntries)-1]) {
+			if n++; oldest < 0 {
+				oldest = i
+			}
+		}
 	}
-	if len(ss.logEntries) < limit {
-		ss.logEntries = append(ss.logEntries, ScanLogEntry{
-			Timestamp: time.Now(),
-			Level:     level,
-			Message:   message,
-		})
+	if n > maxLogEntries {
+		ss.logEntries = slices.Delete(ss.logEntries, oldest, oldest+1)
 	}
 }
+
+// maxLogEntries is how many lines a scan's log keeps of what went wrong, and as
+// many of the rest. A status with the log is asked for every few seconds.
+const maxLogEntries = 100
 
 func (ss *ScanState) FinishScan(result ScanResult) {
 	ss.mu.Lock()

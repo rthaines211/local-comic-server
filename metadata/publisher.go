@@ -38,7 +38,8 @@ var publisherAliases = map[string]string{
 }
 
 // publisherSpellings are more publishers with the other ways their names are
-// written. Each is spelled as ComicVine does, which is what most tagged comics
+// written, for OnePublisher. Don't move them to publisherAliases, which change
+// what is stored: SpinRack locks series by their publisher's exact name. Each is spelled as ComicVine does, which is what most tagged comics
 // have. A house of another country with a name like it ("Kodansha" and "Kodansha
 // Comics USA") and an imprint ("Vertigo") aren't the same publisher.
 var publisherSpellings = map[string][]string{
@@ -101,10 +102,22 @@ func publisherKey(name string) string {
 }
 
 // CanonicalPublisher normalizes a raw publisher string to a single canonical
-// spelling. Unknown publishers are returned trimmed, preserving their original
-// casing — this collapses known variants without mangling imprints we have no
-// opinion about.
+// spelling, for storing. Unknown publishers are returned trimmed, preserving
+// their original casing — this collapses known variants without mangling
+// imprints we have no opinion about.
 func CanonicalPublisher(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if canon, ok := publisherAliases[strings.ToLower(trimmed)]; ok {
+		return canon
+	}
+	return trimmed
+}
+
+// OnePublisher is the one spelling of a publisher that has several ("Viz" for
+// "VIZ Media"), for comparing two names and for showing one. It isn't stored,
+// and a SpinRack that doesn't ask for it isn't sent it: a publisher locked there
+// as "VIZ Media" would open. See SyncResponse.PublisherNames.
+func OnePublisher(raw string) string {
 	trimmed := strings.TrimSpace(raw)
 	if canon, ok := publisherBySpelling[publisherKey(trimmed)]; ok {
 		return canon

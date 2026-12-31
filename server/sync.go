@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/rthaines211/gutter-server/comicvine"
+	"github.com/rthaines211/gutter-server/metadata"
 	"github.com/rthaines211/gutter-server/store"
 )
 
@@ -49,6 +50,11 @@ type SyncResponse struct {
 	QueueIDs    []string                  `json:"queue_ids,omitzero"`
 	Arcs        []ArcResponse             `json:"arcs"`
 	ArcIDs      []string                  `json:"arc_ids,omitzero"`
+	// PublisherNames are the publishers of the series here that have a more
+	// usual spelling: {"VIZ Media": "Viz"}. The series keep the name they had,
+	// because SpinRack before 1.3 locks by it; a newer one shows the other. All
+	// of them every time, so it doesn't matter which was updated first.
+	PublisherNames map[string]string `json:"publisher_names"`
 
 	// In place of the four lists of ids, for who asks with ids=digest.
 	Digests *SyncDigests `json:"id_digests,omitempty"`
@@ -273,9 +279,24 @@ func (s *Server) HandleSync(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	names, err := s.Store.ShownPublishers()
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	publisherNames := map[string]string{}
+	for _, name := range names {
+		name = metadata.CanonicalPublisher(name)
+		if one := metadata.OnePublisher(name); one != name {
+			publisherNames[name] = one
+		}
+	}
+
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	resp := SyncResponse{
+		PublisherNames: publisherNames,
+
 		ServerID:    serverID,
 		ServerTime:  serverTime,
 		Series:      seriesOut,

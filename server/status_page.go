@@ -28,7 +28,7 @@ func (s *Server) HandleStatusPage(w http.ResponseWriter, r *http.Request) {
 	match := false
 	var dirs []string
 	if s.Admin != nil {
-		dirs = s.Admin.ComicDirs
+		dirs = s.comicDirs()
 		if s.Admin.ScanState != nil {
 			snap = s.Admin.ScanState.Snapshot()
 		}

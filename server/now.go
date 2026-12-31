@@ -131,7 +131,7 @@ func (s *Server) now(now time.Time) (*NowResponse, error) {
 	}
 
 	// The same rule as the LCS window's Folders card.
-	for _, dir := range s.ComicDirs {
+	for _, dir := range s.comicDirs() {
 		f := NowFolder{Path: dir}
 		for _, sr := range series {
 			if p := store.DiskFolder(sr.FolderPath); p == dir || strings.HasPrefix(p, strings.TrimSuffix(dir, "/")+"/") {

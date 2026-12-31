@@ -54,8 +54,8 @@ func (a *Admin) SetWritebackEnabled(on, persist bool) error {
 	return nil
 }
 
-// libraryDirs reads the library folders under the config lock, since the
-// folder handlers rewrite a.ComicDirs while this runs.
+// libraryDirs is the library folders as they are now. The folder handlers change
+// the config's; a.ComicDirs is what the server started with.
 func (a *Admin) libraryDirs() []string {
 	if a.Config != nil {
 		return a.Config.Snapshot().ComicDirs

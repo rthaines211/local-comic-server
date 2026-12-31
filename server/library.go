@@ -123,7 +123,7 @@ func (s *Server) HandleListLibrary(w http.ResponseWriter, r *http.Request) {
 		order = "asc"
 	}
 
-	publisherFilter := metadata.CanonicalPublisher(r.URL.Query().Get("publisher"))
+	publisherFilter := metadata.OnePublisher(r.URL.Query().Get("publisher"))
 	genreFilter := r.URL.Query().Get("genre")
 	writerFilter := r.URL.Query().Get("writer")
 	pencillerFilter := r.URL.Query().Get("penciller")
@@ -166,7 +166,7 @@ func (s *Server) HandleListLibrary(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
-		if publisherFilter != "" && series.Publisher != publisherFilter {
+		if publisherFilter != "" && metadata.OnePublisher(series.Publisher) != publisherFilter {
 			continue
 		}
 		if writerFilter != "" && !creatorMatches(series.Writer, writerFilter) {
@@ -437,7 +437,7 @@ func (s *Server) HandleRefreshLibrary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	go func() {
-		if err := ScanLibrary(s.ComicDirs, s.Store, s.CoverDir, ss); err != nil {
+		if err := ScanLibrary(s.comicDirs(), s.Store, s.CoverDir, ss); err != nil {
 			log.Printf("background scan failed: %v", err)
 		}
 	}()
@@ -683,7 +683,7 @@ func (s *Server) HandleScanStatus(w http.ResponseWriter, r *http.Request) {
 			snap.Notices = ns
 		}
 	}
-	locked := lockedEPUBs(s.ComicDirs)
+	locked := lockedEPUBs(s.comicDirs())
 	snap.LockedEPUBs = []string{}
 	for _, path := range locked {
 		snap.LockedEPUBs = append(snap.LockedEPUBs, filepath.Base(path))
