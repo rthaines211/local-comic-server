@@ -345,6 +345,12 @@ The next scan adds comics that came since, and every device gets the whole libra
 at its next sync. In the LCS Mac app these are Settings → Advanced → Back Up Now
 and Restore.
 
+The file also moves LCS to another computer: run `-restore` there before the
+first start and add your comics folders, which may be in another place. LCS
+finds the comics by their place inside those folders. Where there was no library
+yet, the scan settings come along too. Passwords, keys and addresses don't:
+the file has none, so set those again.
+
 Everything LCS keeps is in the `/data` directory (`./data` in the compose
 file). Stop the container before copying it (`docker compose stop`), and never
 open the live database from the host: SQLite in WAL mode can be corrupted that
@@ -506,6 +512,12 @@ changes nothing.
 when no scan went well since LCS started. A comic that only got another name or
 place counts as neither. `skipped_folders` names the folders the scan couldn't
 read (`path`, `code`, `text`).
+
+`POST /library/changed` tells LCS that something in a comics folder changed. It
+scans once nothing has changed for 5 seconds, at the latest after 30, and waits
+longer when scans take long. Nothing happens while `scan_interval` is `off`. The
+Mac app sends this when macOS says that a folder changed; a script on another
+system can too.
 
 `POST /library/{id}/refresh` scans one series: new comics in its folders and
 files that changed. It answers 202, and `series_scan` in the status says how it

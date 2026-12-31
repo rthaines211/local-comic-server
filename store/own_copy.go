@@ -29,7 +29,9 @@ var (
 
 // BackUpLibrary writes a checked copy of the library to a file, also while a
 // server uses it. Whatever goes wrong, a file already there stays as it was.
-func BackUpLibrary(dbPath, to string) error {
+// extras are what isn't in the library but should come along to another
+// computer, by name; never a password or key, because anyone can read the file.
+func BackUpLibrary(dbPath, to string, extras map[string]string) error {
 	if fi, err := os.Stat(dbPath); os.IsNotExist(err) || err == nil && fi.Size() == 0 {
 		return ErrNoLibrary
 	} else if err != nil {
@@ -52,6 +54,9 @@ func BackUpLibrary(dbPath, to string) error {
 	if _, err := db.Exec(`VACUUM INTO ?`, near); err != nil {
 		return err
 	}
+	if err := addExtras(near, extras); err != nil {
+		return err
+	}
 	if err := checkCopy(near); err != nil {
 		return err
 	}
@@ -70,6 +75,10 @@ func BackUpLibrary(dbPath, to string) error {
 type Restored struct {
 	Kept   string // where the library it replaced is now; "" when there was none
 	Places int    // reading places taken from that one, because they were newer
+	Extras map[string]string
+	// Folders the backup's comics were in, for someone who has to add them
+	// again. Only where there was no library before.
+	Folders []string
 }
 
 // RestoreLibrary puts a backup in the place of the library, which it keeps
@@ -109,6 +118,14 @@ func RestoreLibrary(dbPath, backup string, keepPlaces bool, now time.Time) (*Res
 	}
 	err = func() error {
 		defer s.Close()
+		if r.Extras, err = s.takeExtras(); err != nil {
+			return err
+		}
+		if !there {
+			if r.Folders, err = s.LibraryFolders(); err != nil {
+				return err
+			}
+		}
 		if there && keepPlaces {
 			if r.Places, err = s.TakePlaces(dbPath); err != nil {
 				return err
@@ -138,6 +155,58 @@ func RestoreLibrary(dbPath, backup string, keepPlaces bool, now time.Time) (*Res
 		}
 	}
 	return r, os.Rename(fresh, dbPath)
+}
+
+// addExtras writes extras into a backup, in a table of their own. The file stays
+// a library: one that is opened as it is ignores the table.
+func addExtras(path string, extras map[string]string) error {
+	if len(extras) == 0 {
+		return nil
+	}
+	db, err := sql.Open("sqlite3", fileURI(path))
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	// A library that was a backup once can still have the table.
+	if _, err := db.Exec(`DROP TABLE IF EXISTS backup_extras;
+		CREATE TABLE backup_extras (name TEXT PRIMARY KEY, content TEXT NOT NULL)`); err != nil {
+		return err
+	}
+	for name, content := range extras {
+		if _, err := db.Exec(`INSERT INTO backup_extras (name, content) VALUES (?, ?)`, name, content); err != nil {
+			return err
+		}
+	}
+	return db.Close()
+}
+
+// takeExtras gives what addExtras wrote and removes it; none from a file without.
+func (s *Store) takeExtras() (map[string]string, error) {
+	var has int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'backup_extras'`).Scan(&has); err != nil || has == 0 {
+		return nil, err
+	}
+	rows, err := s.db.Query(`SELECT name, content FROM backup_extras`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var name, content string
+		if err := rows.Scan(&name, &content); err != nil {
+			return nil, err
+		}
+		out[name] = content
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	_, err = s.db.Exec(`DROP TABLE backup_extras`)
+	return out, err
 }
 
 // settleLibrary makes sure that no server uses the library that is about to be
