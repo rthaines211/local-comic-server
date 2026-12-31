@@ -4,6 +4,8 @@
 
 ### New
 
+- **What LCS tells you through Claude is plainer.** It says when LCS isn't running on
+  this Mac, and where in LCS's Settings to put something right.
 - **Comics that iCloud keeps off your Mac are named, and never downloaded by a
   scan.** LCS lists them, says which folder they are in and what to do in Finder, and
   downloads one when someone opens it. Before, one scan could fetch a whole library.

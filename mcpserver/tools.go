@@ -45,7 +45,7 @@ func ConfigFromEnv() Config {
 	}
 }
 
-// check returns why the reading server can't be asked, or nil.
+// check returns why the comic server can't be asked, or nil.
 func (c Config) check() error {
 	if c.Dir != "" {
 		// A stamp that is gone or can't be read counts as an empty one.
