@@ -291,6 +291,9 @@
 
 ### Fixed
 
+- **A scan no longer drops a series' comics while LCS is busy.** When a scan, the
+  reading of details and the ComicVine lookups saved something at the same moment,
+  one of them could fail with "database is locked". Now they wait for each other.
 - **Typing a writer changes only the writer.** Someone who wrote and drew a series
   stays as its artist, and colorists, letterers and the rest stay too. The same
   goes for the artist.
