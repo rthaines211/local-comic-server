@@ -78,6 +78,9 @@
 - **Bills and manuals stay out.** A PDF that is clearly a document isn't listed
   any more, unless you read, matched or named it. When it isn't clear, it stays.
   `list_all_pdfs: true` lists them all again.
+- **Bookmarks in a PDF and the contents of an ePUB are its chapters** in
+  SpinRack's Chapters. Bookmarks in the comic's own details (ComicInfo.xml) still
+  come first. A list with a line for nearly every page is left out.
 - **Folders inside a comic are its chapters.** A volume with its pages in folders
   such as `Chapter 1` and `Chapter 2` lists them by name in SpinRack's Chapters.
   Bookmarks in the comic's own details go first when it has some.

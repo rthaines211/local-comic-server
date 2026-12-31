@@ -114,6 +114,10 @@ func (s *Server) readComicInfo(id string) (*metadata.ComicInfo, error) {
 	pageCount, pageNames := cached.reader.PageCount(), cached.reader.PageNames()
 	epub, _ := cached.reader.(*archive.EPUBReader)
 	incomplete, damaged := archive.Flaws(cached.reader)
+	var outline []metadata.OutlineItem
+	if info == nil || len(info.Chapters) == 0 {
+		outline = archive.Outline(cached.reader)
+	}
 	cached.mu.RUnlock()
 	if err != nil {
 		// Its details can't be read, but the comic can: a reader needs only the
@@ -122,6 +126,9 @@ func (s *Server) readComicInfo(id string) (*metadata.ComicInfo, error) {
 		info = &metadata.ComicInfo{}
 	}
 	ownBookmarks(absPath, info)
+	if len(info.Chapters) == 0 {
+		info.Chapters = metadata.OutlineChapters(outline, pageCount)
+	}
 	if len(info.Chapters) == 0 && epub == nil { // folders in an ePUB are how it's packed
 		info.Chapters = metadata.FolderChapters(pageNames)
 	}

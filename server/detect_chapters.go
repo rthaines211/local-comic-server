@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/rthaines211/gutter-server/archive"
 	"github.com/rthaines211/gutter-server/metadata"
 	"github.com/rthaines211/gutter-server/ocr"
 )
@@ -40,6 +41,27 @@ func mergeByPage(primary, secondary []metadata.Candidate) []metadata.Candidate {
 	return out
 }
 
+// structuralCandidates are the chapters the comic itself names: in its details,
+// else in its table of contents, else by its folders and file names.
+func structuralCandidates(info *metadata.ComicInfo, outline []metadata.OutlineItem, pageNames []string) []metadata.Candidate {
+	var chapters []metadata.Chapter
+	source := "comicinfo"
+	if info != nil {
+		chapters = info.Chapters
+	}
+	if len(chapters) == 0 {
+		chapters, source = metadata.OutlineChapters(outline, len(pageNames)), "contents"
+	}
+	if len(chapters) == 0 {
+		return metadata.HarvestStructural(pageNames)
+	}
+	var out []metadata.Candidate
+	for _, ch := range chapters {
+		out = append(out, metadata.Candidate{Page: ch.Page, Title: ch.Title, Source: source, Confidence: "high"})
+	}
+	return out
+}
+
 // detectCandidates builds the merged candidate list for a comic.
 // It reads ComicInfo / structural signals, and if OCR text is already cached
 // under "ocrtext:<id>", appends OCR-derived divider candidates (secondary).
@@ -59,22 +81,11 @@ func (s *Server) detectCandidates(id string, exemplarPage *int) []metadata.Candi
 	cached.mu.RLock()
 	info, _ := metadata.ParseComicInfo(cached.reader.ComicInfoXML())
 	names := cached.reader.PageNames()
+	outline := archive.Outline(cached.reader)
 	cached.mu.RUnlock()
 	ownBookmarks(absPath, info)
 
-	var primary []metadata.Candidate
-	if info != nil && len(info.Chapters) > 0 {
-		for _, ch := range info.Chapters {
-			primary = append(primary, metadata.Candidate{
-				Page:       ch.Page,
-				Title:      ch.Title,
-				Source:     "comicinfo",
-				Confidence: "high",
-			})
-		}
-	} else {
-		primary = append(primary, metadata.HarvestStructural(names)...)
-	}
+	primary := structuralCandidates(info, outline, names)
 
 	// Merge OCR candidates if text is cached.
 	if v, ok := s.Cache.Get("ocrtext:" + id); ok {
@@ -127,23 +138,12 @@ func (s *Server) HandleDetectChapters(w http.ResponseWriter, r *http.Request) {
 	cached.mu.RLock()
 	info, _ := metadata.ParseComicInfo(cached.reader.ComicInfoXML())
 	pageNames := cached.reader.PageNames()
+	outline := archive.Outline(cached.reader)
 	pageCount := cached.reader.PageCount()
 	cached.mu.RUnlock()
 	ownBookmarks(absPath, info)
 
-	var structuralCands []metadata.Candidate
-	if info != nil && len(info.Chapters) > 0 {
-		for _, ch := range info.Chapters {
-			structuralCands = append(structuralCands, metadata.Candidate{
-				Page:       ch.Page,
-				Title:      ch.Title,
-				Source:     "comicinfo",
-				Confidence: "high",
-			})
-		}
-	} else {
-		structuralCands = append(structuralCands, metadata.HarvestStructural(pageNames)...)
-	}
+	structuralCands := structuralCandidates(info, outline, pageNames)
 
 	// If OCR text is already cached, return merged candidates immediately.
 	if v, ok := s.Cache.Get("ocrtext:" + id); ok {
