@@ -259,7 +259,7 @@ func (w *Worker) invalidateThumbnail(comicID string) {
 	if w.coverDir == "" {
 		return
 	}
-	os.Remove(filepath.Join(w.coverDir, "comic_"+comicID+".jpg"))
+	os.Remove(filepath.Join(w.coverDir, store.CoverFile("comic", comicID)))
 }
 
 // firstNonEmpty returns a if non-empty, otherwise b.

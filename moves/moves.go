@@ -266,7 +266,7 @@ func forgetPictures(coverDir string, ids ...string) {
 		return
 	}
 	for _, id := range ids {
-		os.Remove(filepath.Join(coverDir, "comic_"+id+".jpg"))
+		os.Remove(filepath.Join(coverDir, store.CoverFile("comic", id)))
 		os.RemoveAll(filepath.Join(coverDir, "page_thumbs", PageThumbName(id)))
 	}
 }
@@ -279,7 +279,7 @@ func movePictures(coverDir string, plan store.FolderRename) {
 	}
 	for _, s := range plan.Series {
 		if s.WasID != s.NowID {
-			from, to := filepath.Join(coverDir, "series_"+s.WasID+".jpg"), filepath.Join(coverDir, "series_"+s.NowID+".jpg")
+			from, to := filepath.Join(coverDir, store.CoverFile("series", s.WasID)), filepath.Join(coverDir, store.CoverFile("series", s.NowID))
 			os.Remove(to)
 			os.Rename(from, to)
 		}

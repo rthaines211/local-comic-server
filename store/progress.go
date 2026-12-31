@@ -228,3 +228,12 @@ func (s *Store) RecentFinishedReadings(seriesID string, limit int) ([]Progress, 
 	}
 	return out, rows.Err()
 }
+
+// FitPlace moves the reading place of a comic that isn't finished to the last of
+// its pages when it is past that: a shorter copy took the comic's place, and a
+// reader that opens past the end takes it for finished.
+func (s *Store) FitPlace(comicID string, pages int) error {
+	_, err := s.db.Exec(`UPDATE reading_progress SET current_page = ?1 - 1, total_pages = ?1, updated_at = CURRENT_TIMESTAMP
+		WHERE comic_id = ?2 AND current_page >= ?1 AND current_page < total_pages`, pages, comicID)
+	return err
+}

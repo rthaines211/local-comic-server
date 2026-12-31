@@ -72,7 +72,7 @@ func (s *Server) HandleFileMove(w http.ResponseWriter, r *http.Request) {
 	}
 	log.Printf("file-move: %s -> %s (fingerprint %s)", oldRel, newRel, req.Fingerprint)
 	if s.CoverDir != "" {
-		os.Remove(filepath.Join(s.CoverDir, "comic_"+oldID+".jpg"))
+		os.Remove(filepath.Join(s.CoverDir, store.CoverFile("comic", oldID)))
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]string{"id": newID})
