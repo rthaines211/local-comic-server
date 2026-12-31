@@ -37,11 +37,8 @@
     </div>
     {{end}}
     {{range .Lines}}
-    <div class="log-line log-line-sm">
-      <span style="color:var(--text-disabled);white-space:nowrap">{{.Time}}</span>
-      <span style="color:{{.Color}};font-weight:700">{{.Level}}</span>
-      <span style="color:{{.Color}};overflow-wrap:anywhere">{{.Message}}</span>
-    </div>
+    {{- /* on one line: .log-line keeps the spaces in a message, and these too */ -}}
+    <div class="log-line log-line-sm"><span style="color:var(--text-disabled)">{{.Time}}</span> <span style="color:{{.Color}};font-weight:700">{{.Level}}</span> <span style="color:{{.Color}}">{{.Message}}</span></div>
     {{end}}
   </div>
 </div>
