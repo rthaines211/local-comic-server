@@ -18,6 +18,26 @@ type ScanResult struct {
 	NewCount     int
 	RemovedCount int
 	WarningCount int
+	// Comics, in series old and new. One that only got another name or place
+	// isn't new.
+	NewIssueCount     int
+	RemovedIssueCount int
+	Failed            bool // it stopped, so the counts say nothing
+}
+
+// ScanFound is what the last scan changed in the library.
+type ScanFound struct {
+	NewSeries     int `json:"new_series"`
+	NewIssues     int `json:"new_issues"`
+	RemovedSeries int `json:"removed_series"`
+	RemovedIssues int `json:"removed_issues"`
+}
+
+// SkippedFolder is a folder that a scan couldn't read, with why and what to do.
+type SkippedFolder struct {
+	Path string `json:"path"`
+	Code string `json:"code"`
+	Text string `json:"text"`
 }
 
 type ScanSnapshot struct {
@@ -43,7 +63,10 @@ type ScanSnapshot struct {
 	UnreadableComics     []UnreadableComic `json:"unreadable_comics"`
 	UnreadableComicCount int               `json:"unreadable_comic_count"`
 	// Folders the last scan couldn't read. Their series are kept as they were.
-	UnreadableFolders []string `json:"unreadable_folders"`
+	UnreadableFolders []string        `json:"unreadable_folders"`
+	SkippedFolders    []SkippedFolder `json:"skipped_folders"`
+	// What the last scan found, null when none went well since the start.
+	Found *ScanFound `json:"found"`
 }
 
 // MaxUnreadable keeps the status small: it is asked for every few seconds.
@@ -72,7 +95,8 @@ type ScanState struct {
 	removedCount     int
 	warningCount     int
 	logEntries       []ScanLogEntry
-	unreadable       []string
+	skipped          []SkippedFolder
+	found            *ScanFound
 
 	// organizeRunning mirrors Admin.organizeRunning so the scanner (which has
 	// no reference to Admin) can refuse to start while an organize apply is
@@ -159,7 +183,7 @@ func (ss *ScanState) StartScan() {
 	ss.scanned = 0
 	ss.total = 0
 	ss.logEntries = nil
-	ss.unreadable = nil
+	ss.skipped = nil
 	ss.lastProgress = time.Time{}
 	ss.mu.Unlock()
 	ss.Events.Publish("scan.started", map[string]any{})
@@ -196,12 +220,12 @@ func (ss *ScanState) progressLocked() (scanned, total int, ok bool) {
 	return ss.scanned, ss.total, true
 }
 
-// AddUnreadable names a folder this scan couldn't read.
-func (ss *ScanState) AddUnreadable(dir string) {
+// AddSkipped names a folder this scan couldn't read.
+func (ss *ScanState) AddSkipped(f SkippedFolder) {
 	ss.mu.Lock()
 	defer ss.mu.Unlock()
-	if !slices.Contains(ss.unreadable, dir) {
-		ss.unreadable = append(ss.unreadable, dir)
+	if !slices.ContainsFunc(ss.skipped, func(o SkippedFolder) bool { return o.Path == f.Path }) {
+		ss.skipped = append(ss.skipped, f)
 	}
 }
 
@@ -229,6 +253,10 @@ func (ss *ScanState) FinishScan(result ScanResult) {
 	ss.newCount = result.NewCount
 	ss.removedCount = result.RemovedCount
 	ss.warningCount = result.WarningCount
+	ss.found = nil
+	if !result.Failed {
+		ss.found = &ScanFound{result.NewCount, result.NewIssueCount, result.RemovedCount, result.RemovedIssueCount}
+	}
 	dur := ss.lastScanDuration
 	ss.mu.Unlock()
 	ss.Events.Publish("scan.finished", map[string]int64{
@@ -242,6 +270,10 @@ func (ss *ScanState) Snapshot() ScanSnapshot {
 	defer ss.mu.RUnlock()
 	entries := make([]ScanLogEntry, len(ss.logEntries))
 	copy(entries, ss.logEntries)
+	folders := []string{}
+	for _, f := range ss.skipped {
+		folders = append(folders, f.Path)
+	}
 	return ScanSnapshot{
 		IsScanning:      ss.isScanning,
 		PipelineRunning: ss.pipelineRunning.Load(),
@@ -255,6 +287,8 @@ func (ss *ScanState) Snapshot() ScanSnapshot {
 		WarningCount:    ss.warningCount,
 		LogEntries:      entries,
 
-		UnreadableFolders: append([]string{}, ss.unreadable...),
+		UnreadableFolders: folders,
+		SkippedFolders:    append([]SkippedFolder{}, ss.skipped...),
+		Found:             ss.found,
 	}
 }

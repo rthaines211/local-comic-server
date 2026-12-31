@@ -4,6 +4,13 @@
 
 ### New
 
+- **Why a comic isn't in the library.** Ask with a file's path and LCS says why
+  it isn't listed, and what to do: wrong kind of file, in a hidden folder, the
+  same issue as another file, and so on. It works for a whole folder too. See
+  [Why a comic isn't in the library](docs/CONFIG.md#why-a-comic-isnt-in-the-library).
+- **What a scan found.** `/library/refresh/status` counts the series and comics
+  that came and left in the last scan, and gives a reason for each folder that
+  had to be skipped.
 - **Details from Mylar's series.json.** A folder with one shows its name, year,
   publisher and description without a ComicVine key. What you typed and what a
   match says still come first, and so does the publisher in the comics' own

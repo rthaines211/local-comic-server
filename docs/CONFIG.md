@@ -276,3 +276,34 @@ A drive or share can be mounted on a folder inside a comics folder. When it goes
 away its series stay, as they do for a comics folder that goes away. If you stop
 using it for good, take the comics folder out of LCS and add it again, or put
 the comics in the folder itself.
+
+## Why a comic isn't in the library
+
+`GET /library/why?path=/full/path/to/file` says in a sentence why a file isn't
+listed and what to do about it. A folder can be asked about too. It reads, and
+changes nothing.
+
+```json
+{"path": "/comics/Saga/Saga 005.zip", "listed": false, "code": "packed",
+ "text": "LCS goes by the end of the name. If there are comic pages in this file, rename it to end in .cbz and scan again."}
+```
+
+| Code | Why |
+|---|---|
+| `listed` | It is in the library, in the series named in `series`. With another code and `listed: true` it is there and can't be opened. |
+| `outside` | It isn't in a comics folder. |
+| `hidden`, `bin` | It, or a folder it is in, starts with a dot, or is the drive's own or its trash. |
+| `packed`, `picture`, `ebook`, `unfinished`, `wrong_kind` | It isn't a comic by its name. |
+| `novel`, `locked`, `unsupported` | An ePUB that can't be shown as a comic. |
+| `better_copy` | The same comic lies beside it in a better kind of file, named in `instead`. |
+| `same_issue`, `same_file` | Another file, in `instead`, is listed for this issue. |
+| `other_run` | Its folder has the name of one on another disk, with another run of the series. |
+| `in_cloud`, `drive_away`, `no_access`, `missing` | The file can't be read now. |
+| `empty_folder` | The folder has nothing in it. |
+| `scanning`, `not_scanned` | A scan hasn't come to it yet. |
+
+`GET /library/refresh/status` has the outcome of the last scan in `found`
+(`new_series`, `new_issues`, `removed_series`, `removed_issues`), which is null
+when no scan went well since LCS started. A comic that only got another name or
+place counts as neither. `skipped_folders` names the folders the scan couldn't
+read (`path`, `code`, `text`).

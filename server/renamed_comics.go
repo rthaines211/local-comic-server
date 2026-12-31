@@ -89,7 +89,7 @@ func followRenames(st *store.Store, ids scanIDs, sizes fileSizes, entries []seri
 		if s := rows[id]; s != nil && protected(s) {
 			continue
 		}
-		for _, f := range e.files(func(string) {}) {
+		for _, f := range e.files(quietly) {
 			iss, ok := inPlace[comicKey(filepath.Join(f.dir, f.name))]
 			switch {
 			case !ok:

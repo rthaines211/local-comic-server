@@ -323,7 +323,7 @@ func (e seriesEntry) hasParts() bool {
 // then comics outside any volume, then specials. Numbers may start again in
 // every volume, so two comics are the same issue only when a twin has both
 // the same number and the same volume or folder.
-func (e seriesEntry) joinedFiles(skip func(string)) []comicFile {
+func (e seriesEntry) joinedFiles(skip func(store.LeftOut)) []comicFile {
 	type placed struct {
 		comicFile
 		rank   int
@@ -380,7 +380,7 @@ func (e seriesEntry) joinedFiles(skip func(string)) []comicFile {
 					}
 				}
 				if dup != "" && !e.bothListed(path, dup) {
-					skip(fmt.Sprintf("skipping %s: same issue as %s", path, dup))
+					skip(store.LeftOut{Path: path, Why: whySameIssue, Instead: dup})
 					continue
 				}
 				for _, k := range keys {
