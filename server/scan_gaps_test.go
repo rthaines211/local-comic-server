@@ -69,6 +69,9 @@ func wantLibrary(t *testing.T, st *store.Store, want ...string) {
 // wantReadable checks that every issue in the library opens under its id.
 func wantReadable(t *testing.T, srv *Server) {
 	t.Helper()
+	background := thumbGo
+	thumbGo = func(f func()) { f() }
+	defer func() { thumbGo = background }()
 	h := srv.NewRouter()
 	all, _ := srv.Store.ListSeries()
 	for _, s := range all {

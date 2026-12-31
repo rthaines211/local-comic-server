@@ -292,6 +292,10 @@ func (s *Server) HandleDownloadComic(w http.ResponseWriter, r *http.Request) {
 	http.ServeFile(w, r, absPath)
 }
 
+// thumbGo saves a cover's thumbnail in the background; tests run it in line,
+// so that nothing writes to their folder once they are done.
+var thumbGo = func(f func()) { go f() }
+
 func (s *Server) HandleComicCover(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 
@@ -327,7 +331,7 @@ func (s *Server) HandleComicCover(w http.ResponseWriter, r *http.Request) {
 	// Lazily generate and cache thumbnail in background
 	if s.CoverDir != "" {
 		thumbPath := filepath.Join(s.CoverDir, "comic_"+id+".jpg")
-		go func() {
+		thumbGo(func() {
 			ar, err := getArchive(absPath)
 			if err != nil {
 				return
@@ -340,7 +344,7 @@ func (s *Server) HandleComicCover(w http.ResponseWriter, r *http.Request) {
 			}
 			defer pageRC.Close()
 			GenerateThumbnail(pageRC, thumbPath)
-		}()
+		})
 	}
 
 	data, err := io.ReadAll(rc)
