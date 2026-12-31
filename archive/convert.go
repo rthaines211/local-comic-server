@@ -87,6 +87,9 @@ func copyToZip(w io.Writer, srcPath string) (pages []string, err error) {
 			return nil
 		}
 		if strings.EqualFold(filepath.Base(name), "ComicInfo.xml") {
+			if info != nil {
+				return errors.New("more than one ComicInfo.xml, and only one would be kept")
+			}
 			var b bytes.Buffer // goes at the top of the zip, where readers look
 			if err := write(&b); err != nil {
 				return fmt.Errorf("reading %s: %w", name, err)
