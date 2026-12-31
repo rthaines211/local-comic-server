@@ -17,7 +17,7 @@ import (
 )
 
 type Server struct {
-	ComicDirs  []string // at the start; ask comicDirs
+	ComicDirs  []string // at the start; ask comicDirs or chosenDirs
 	Store      *store.Store
 	Cache      *cache.LRU
 	CoverDir   string
@@ -89,9 +89,18 @@ func NewServer(comicDirs []string, store *store.Store, lru *cache.LRU) *Server {
 	}
 }
 
-// comicDirs is the comics folders as they are now: one can be added or removed
-// while the server runs.
+// comicDirs is every folder that comics can be in: the chosen ones and those that
+// Finder aliases lead to.
 func (s *Server) comicDirs() []string {
+	if s.Store == nil {
+		return s.chosenDirs()
+	}
+	return s.Store.WithAliases(s.chosenDirs())
+}
+
+// chosenDirs is the comics folders as they are now: one can be added or removed
+// while the server runs.
+func (s *Server) chosenDirs() []string {
 	if s.Admin != nil && s.Admin.Config != nil {
 		return s.Admin.Config.Snapshot().ComicDirs
 	}

@@ -111,8 +111,13 @@ A folder that is a link (`ln -s`) is followed, and its comics are listed as if
 they were there. A folder is listed only once, so a link to one that is in the
 library already adds nothing, and a link to a folder that holds the library is
 ignored. When the drive a link leads to is away, its series stay. In Docker, a
-link works only when the folder it leads to is in the container too. An alias
-made in the Finder isn't a link and isn't followed.
+link works only when the folder it leads to is in the container too.
+
+An alias made in the Finder is followed when LCS runs on a Mac: the folder it
+leads to counts as one of your comics folders for as long as the alias is there.
+The same limits as for links apply, and its series stay while its drive is away.
+An alias to a single comic isn't followed. LCS in Docker or on Linux can't read
+aliases.
 
 To keep a folder out of the library, put a file named `.lcsignore` in it. What is
 in the file doesn't matter; it can be empty. The next scan leaves out that folder
@@ -425,6 +430,7 @@ changes nothing.
 | `hidden`, `bin` | It, or a folder it is in, starts with a dot, or is the drive's own or its trash. |
 | `ignored` | It is in a folder with a file named `.lcsignore` in it. |
 | `packed`, `picture`, `ebook`, `unfinished`, `wrong_kind` | It isn't a comic by its name. |
+| `alias` | A Finder alias. The text says where it leads and why its comics aren't listed. |
 | `no_comic`, `document`, `piece` | A ZIP or RAR without the pages of a comic in it, a PDF of text, or one piece of a RAR that was cut up. `damaged`: a ZIP or RAR that can't be read. |
 | `novel`, `locked`, `unsupported` | An ePUB that can't be shown as a comic. |
 | `better_copy` | The same comic lies beside it in a better kind of file, named in `instead`. |

@@ -356,6 +356,8 @@
   no page opened until a restart.
 - **A scan's log keeps its newest lines.** With more than 100 series, the last line
   and late warnings were thrown away.
+- **Finder aliases to comics folders are followed** on a Mac, as links are. Its
+  series stay when the drive that the alias leads to is away.
 - **Other websites can't show LCS inside a page of theirs**, where a hidden button
   could change your library.
 - **A scan no longer drops a series' comics while LCS is busy.** When a scan, the
