@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"slices"
 	"time"
 )
 
@@ -199,12 +200,15 @@ func remapProgress(m []int, cur, total int) (int, int) {
 	if pages == len(m) { // only the order changed
 		if cur < len(m)-1 {
 			cur = m[cur]
+			if total == len(m) { // pages came in between
+				total = slices.Max(m) + 1
+			}
 		}
 		return cur, total
 	}
 	newTotal := total
 	if total == len(m) { // else the count came from the comic's own details
-		newTotal = pages
+		newTotal = max(pages, slices.Max(m)+1) // more when others came in between
 	}
 	switch {
 	case total > 0 && cur >= total-1: // finished

@@ -44,21 +44,3 @@ func TestIssueDirTopLevelUnchanged(t *testing.T) {
 	}
 	t.Cleanup(func() { SetLibraryRoots(nil) })
 }
-
-func TestNestedSeries(t *testing.T) {
-	SetLibraryRoots([]string{"/lib", "/lib2"})
-	t.Cleanup(func() { SetLibraryRoots(nil) })
-	for path, want := range map[string]bool{
-		"/lib/Saga":      false,
-		"/lib/DC/Batman": true,
-		"/lib2x/A/B":     false,
-	} {
-		if got := NestedSeries(path); got != want {
-			t.Errorf("NestedSeries(%q) = %v, want %v", path, got, want)
-		}
-	}
-	SetLibraryRoots(nil)
-	if NestedSeries("/lib/DC/Batman") {
-		t.Error("no roots: want false")
-	}
-}

@@ -17,6 +17,7 @@ import (
 	"github.com/rthaines211/gutter-server/match/gcd"
 	"github.com/rthaines211/gutter-server/match/localcv"
 	"github.com/rthaines211/gutter-server/match/parse"
+	"github.com/rthaines211/gutter-server/moves"
 	"github.com/rthaines211/gutter-server/rename"
 	"github.com/rthaines211/gutter-server/store"
 )
@@ -42,6 +43,8 @@ type Op struct {
 	IssueID  string // empty for rename_folder
 	Old, New string
 	Reason   string // flags only
+	Target   string // move_file only: the series it moves to
+	in       string // rename_folder only: the folder that holds it
 }
 
 type SeriesPlan struct {
@@ -61,6 +64,9 @@ type Organizer struct {
 	M        *match.Runner
 	Roots    []string
 	CoverDir string
+	What     string // names what Apply does, for an undo; "" says which series
+
+	batch *moves.Batch // every Apply of this Organizer
 }
 
 func New(st *store.Store, m *match.Runner, roots []string, coverDir string) *Organizer {
@@ -108,9 +114,8 @@ func (o *Organizer) Plan() (*Plan, error) {
 		if err != nil {
 			return nil, err
 		}
-		// ponytail: rename/organize assume depth-1 folders; skip nested until supported
-		if store.NestedSeries(series.FolderPath) {
-			continue
+		if store.IsLoose(series.FolderPath) {
+			continue // no folder of its own
 		}
 		if joined, err := o.St.JoinedSeries(cm.SeriesID); err != nil {
 			return nil, err
@@ -144,7 +149,7 @@ func (o *Organizer) Plan() (*Plan, error) {
 		if cerr != nil || canonical == "" {
 			ops = append(ops, Op{Kind: OpFlag, SeriesID: cm.SeriesID, Old: folderName, Reason: "cannot compute canonical folder name"})
 		} else if !strings.EqualFold(canonical, folderName) {
-			op, err := o.renameFolderOp(cm.SeriesID, folderName, canonical)
+			op, err := o.renameFolderOp(series, folderName, canonical)
 			if err != nil {
 				return nil, err
 			}
@@ -195,16 +200,16 @@ func (o *Organizer) Plan() (*Plan, error) {
 			if ok && target.SeriesID != cm.SeriesID {
 				strays[im.IssueID] = true
 
-				// A move into a nested target would resolve to <root>/<basename>: flag it.
+				// Nothing is ever at a loose series' folder path.
 				tgt, terr := o.St.GetSeries(target.SeriesID)
 				if terr != nil {
 					return nil, terr
 				}
-				if store.NestedSeries(tgt.FolderPath) {
+				if store.IsLoose(tgt.FolderPath) {
 					ops = append(ops, Op{
 						Kind: OpFlag, SeriesID: cm.SeriesID, IssueID: im.IssueID,
 						Old:    folderName + "/" + iss.Filename,
-						Reason: store.NestedRefusal,
+						Reason: store.LooseRefusal,
 					})
 					continue
 				}
@@ -227,7 +232,7 @@ func (o *Organizer) Plan() (*Plan, error) {
 				ops = append(ops, Op{
 					Kind: OpMoveFile, SeriesID: cm.SeriesID, IssueID: im.IssueID,
 					Old: folderName + "/" + iss.Filename,
-					New: targetFolder + "/" + iss.Filename,
+					New: targetFolder + "/" + iss.Filename, Target: target.SeriesID,
 				})
 
 				if tvol != nil {
@@ -310,9 +315,8 @@ func (o *Organizer) planCollectionFolder(cm store.SeriesMatch, templates map[str
 	if err != nil {
 		return nil, err
 	}
-	// ponytail: rename/organize assume depth-1 folders; skip nested until supported
-	if store.NestedSeries(series.FolderPath) {
-		return nil, nil
+	if store.IsLoose(series.FolderPath) {
+		return nil, nil // no folder of its own
 	}
 	if joined, err := o.St.JoinedSeries(cm.SeriesID); err != nil || joined {
 		return nil, err
@@ -345,7 +349,7 @@ func (o *Organizer) planCollectionFolder(cm store.SeriesMatch, templates map[str
 		folderSeries = parent.Name
 		folderName := issues[0].FolderName
 		if canonical, cerr := canonicalFolder(parent); cerr == nil && canonical != "" && !strings.EqualFold(canonical, folderName) {
-			op, err := o.renameFolderOp(cm.SeriesID, folderName, canonical)
+			op, err := o.renameFolderOp(series, folderName, canonical)
 			if err != nil {
 				return nil, err
 			}
@@ -393,16 +397,16 @@ func (o *Organizer) planCollectionFolder(cm store.SeriesMatch, templates map[str
 // the series also lists a downloader's twin folder: the rename could change
 // the series id under the twin's issues, and the twin itself is not ours to
 // move. Merging the folders by hand clears the flag.
-func (o *Organizer) renameFolderOp(seriesID, old, canonical string) (Op, error) {
-	twin, err := o.St.HasTwinFolder(seriesID)
+func (o *Organizer) renameFolderOp(series *store.Series, old, canonical string) (Op, error) {
+	twin, err := o.St.HasTwinFolder(series.ID)
 	if err != nil {
 		return Op{}, err
 	}
 	if twin {
-		return Op{Kind: OpFlag, SeriesID: seriesID, Old: old,
+		return Op{Kind: OpFlag, SeriesID: series.ID, Old: old,
 			Reason: "folder rename to " + canonical + " skipped: series also reads from a downloader's twin folder"}, nil
 	}
-	return Op{Kind: OpRenameFolder, SeriesID: seriesID, Old: old, New: canonical}, nil
+	return Op{Kind: OpRenameFolder, SeriesID: series.ID, Old: old, New: canonical, in: filepath.Dir(series.FolderPath)}, nil
 }
 
 // Leading volume designator on an enrichment title: "Volume 1:", "Volume One -",
@@ -479,7 +483,7 @@ func canonicalFolder(vol *localcv.Volume) (string, error) {
 	if vol.StartYear != "" {
 		canonical += " (" + vol.StartYear + ")"
 	}
-	return rename.SanitizeFilename(canonical)
+	return rename.SanitizeFolder(canonical)
 }
 
 // srcVol keys a volume by the dump it lives in; the two id spaces overlap.
@@ -528,13 +532,13 @@ func resolveNewName(templates map[string]string, format, ext string, fields map[
 
 // flagDuplicateTargets converts any op whose planned target collides with
 // another op's target into a flag instead. rename_file targets are scoped
-// per series (two different series may legitimately want the same filename);
-// move_file and rename_folder targets are compared across the whole plan,
-// since those collisions land in the same folder.
+// per series (two different series may legitimately want the same filename),
+// move_file targets per series they go to, and rename_folder targets per folder
+// that holds them.
 func flagDuplicateTargets(ops []Op) []Op {
 	type key struct{ series, target string }
 	renameFileCount := map[key]int{}
-	moveCount := map[string]int{}
+	moveCount := map[key]int{} // two publishers can each have an "Annuals"
 	folderCount := map[string]int{}
 
 	for _, op := range ops {
@@ -542,9 +546,9 @@ func flagDuplicateTargets(ops []Op) []Op {
 		case OpRenameFile:
 			renameFileCount[key{op.SeriesID, op.New}]++
 		case OpMoveFile:
-			moveCount[op.New]++
+			moveCount[key{op.Target, op.New}]++
 		case OpRenameFolder:
-			folderCount[op.New]++
+			folderCount[filepath.Join(op.in, op.New)]++
 		}
 	}
 
@@ -555,9 +559,9 @@ func flagDuplicateTargets(ops []Op) []Op {
 		case OpRenameFile:
 			dup = renameFileCount[key{op.SeriesID, op.New}] > 1
 		case OpMoveFile:
-			dup = moveCount[op.New] > 1
+			dup = moveCount[key{op.Target, op.New}] > 1
 		case OpRenameFolder:
-			dup = folderCount[op.New] > 1
+			dup = folderCount[filepath.Join(op.in, op.New)] > 1
 		}
 		if dup {
 			out = append(out, Op{Kind: OpFlag, SeriesID: op.SeriesID, IssueID: op.IssueID, Old: op.Old,

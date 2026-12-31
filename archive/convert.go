@@ -18,7 +18,7 @@ import (
 // same basename, validates the result, deletes the source, and returns the new
 // path. A .cbz that is something else inside keeps its name. One-way,
 // so everything in the archive comes along byte for byte, also what LCS doesn't
-// know (JPEG XL pages, a text file); only a Mac's junk files are left out. The
+// know (JPEG 2000 pages, a text file); only a Mac's junk files are left out. The
 // source stays when any of it can't be read. It is read from the file itself,
 // never from pages unpacked earlier: those can be of another file that had the
 // name before.
@@ -75,6 +75,7 @@ func ConvertToCbz(srcPath string) (string, error) {
 	if destPath == srcPath {
 		return destPath, nil // took its place
 	}
+	syncDir(filepath.Dir(destPath)) // its name too, before the original goes
 	if err := os.Remove(srcPath); err != nil {
 		os.Remove(destPath) // or the comic would be there twice
 		return "", fmt.Errorf("converted but failed to remove source: %w", err)

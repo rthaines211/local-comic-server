@@ -439,6 +439,9 @@ func migrate(db *sql.DB) error {
 	if err := migrateAnnounced(db); err != nil {
 		return err
 	}
+	if _, err := db.Exec(renamesSchema); err != nil {
+		return err
+	}
 
 	// Add columns if they don't exist (idempotent).
 	alters := []string{
@@ -530,6 +533,13 @@ func migrate(db *sql.DB) error {
 	if _, err := db.Exec("ALTER TABLE issue_file_dates ADD COLUMN partial_pages TEXT NOT NULL DEFAULT ''"); err == nil {
 		if _, err := db.Exec(`UPDATE issue_file_dates SET problem = NULL
 			WHERE problem = 'damaged' OR issue_id IN (SELECT id FROM issues WHERE filename LIKE '%.cbr')`); err != nil {
+			return err
+		}
+	}
+	// Which comics are new (tracking.go). Those of a library from before stay 0,
+	// or an update would call all of them new.
+	if _, err := db.Exec("ALTER TABLE issues ADD COLUMN added_at INTEGER NOT NULL DEFAULT 0"); err == nil {
+		if _, err := db.Exec(startTracking + ` WHERE EXISTS (SELECT 1 FROM series)`); err != nil {
 			return err
 		}
 	}
