@@ -17,14 +17,13 @@ const maxComicInfo = 16 << 20
 // an error when it has one that can't be read. It doesn't keep the pages, as
 // Open does for a CBR, so it can be asked of every comic in a library.
 func ReadComicInfo(path string) ([]byte, error) {
-	switch formatOf(path) {
-	case isZip:
-		if strings.EqualFold(filepath.Ext(path), ".cbr") {
-			return cbrComicInfo(path) // as Open does
-		}
-		return zipComicInfo(path)
-	case isRAR4, isRAR5, is7z, isTar:
+	f := formatOf(path)
+	if f.unpacks(path) {
 		return cbrComicInfo(path)
+	}
+	switch f {
+	case isZip:
+		return zipComicInfo(path)
 	case isPDF:
 		return nil, nil
 	}

@@ -255,9 +255,9 @@ func (s *Server) kosyncPageCount(comicID string) int {
 		return 0
 	}
 	defer cached.release()
-	cached.mu.Lock()
+	cached.mu.RLock()
 	n := cached.reader.PageCount()
-	cached.mu.Unlock()
+	cached.mu.RUnlock()
 	if s.Cache != nil && n > 0 {
 		s.Cache.Set(opdsPageCountKey(comicID), n)
 	}
