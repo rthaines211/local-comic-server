@@ -402,9 +402,7 @@ func (s *Server) HandleSeriesCover(w http.ResponseWriter, r *http.Request) {
 		writeInternalError(w, err)
 		return
 	}
-	cached.mu.Lock()
-	rc, contentType, err := cached.reader.PageAt(0)
-	cached.mu.Unlock()
+	rc, contentType, err := cached.pageAt(0)
 	if err != nil {
 		writeInternalError(w, err)
 		return

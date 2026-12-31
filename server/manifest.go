@@ -37,23 +37,28 @@ func (s *Server) HandleComicManifest(w http.ResponseWriter, r *http.Request) {
 		cached.mu.Lock()
 		out := make([]manifestPage, cached.reader.PageCount())
 		sizer, _ := cached.reader.(interface{ PageSize(int) (w, h int) })
+		cached.mu.Unlock()
+		read := 0
 		for i := range out {
 			if sizer != nil { // a PDF: every page would have to be drawn
 				out[i].Width, out[i].Height = sizer.PageSize(i)
+				read++
 				continue
 			}
-			rc, _, err := cached.reader.PageAt(i)
+			rc, _, err := cached.pageAt(i)
 			if err != nil {
 				continue
 			}
+			read++
 			if cfg, _, err := image.DecodeConfig(rc); err == nil {
 				out[i] = manifestPage{cfg.Width, cfg.Height}
 			}
 			rc.Close()
 		}
-		cached.mu.Unlock()
 		pages = out
-		s.Cache.Set(key, pages)
+		if read > 0 { // none: its drive is away, so ask again next time
+			s.Cache.Set(key, pages)
+		}
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-cache")

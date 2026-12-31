@@ -186,9 +186,7 @@ func (s *Server) HandleDetectChapters(w http.ResponseWriter, r *http.Request) {
 			// Counting pageAt wrapper drives determinate progress: OCRComic
 			// calls this once per page.
 			pageAtFunc := func(i int) (io.ReadCloser, error) {
-				cached.mu.Lock()
-				reader, _, err := cached.reader.PageAt(i)
-				cached.mu.Unlock()
+				reader, _, err := cached.pageAt(i)
 				if err == nil {
 					job.incScanned()
 				}

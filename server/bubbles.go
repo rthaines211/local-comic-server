@@ -101,9 +101,7 @@ func hashPage(absPath string, num int) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	cached.mu.Lock()
-	rc, _, err := cached.reader.PageAt(num)
-	cached.mu.Unlock()
+	rc, _, err := cached.pageAt(num)
 	if err != nil {
 		return "", err
 	}

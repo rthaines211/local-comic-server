@@ -49,9 +49,7 @@ func (s *Server) Detect(comicID string) ([]tagger.DetectedChapter, error) {
 
 	if s.ocrRunner != nil {
 		pageAt := func(i int) (io.ReadCloser, error) {
-			cached.mu.Lock()
-			rc, _, err := cached.reader.PageAt(i)
-			cached.mu.Unlock()
+			rc, _, err := cached.pageAt(i)
 			return rc, err
 		}
 		if textMap, err := ocr.OCRComic(context.Background(), pageCount, pageAt, s.ocrRunner); err == nil {
