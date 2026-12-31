@@ -20,8 +20,10 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"math"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -172,18 +174,32 @@ func (s *Server) HandleKosyncPutProgress(w http.ResponseWriter, r *http.Request)
 		writeKosyncError(w, http.StatusForbidden, kosync.CodeInvalidFields, "Invalid request: "+err.Error())
 		return
 	}
-	comicID := s.kosyncComicFor(req.Document)
+	kosyncPushes.Lock() // one device's push must not slip in while another's is judged
+	defer kosyncPushes.Unlock()
+	comicID, was := s.kosyncComicFor(req.Document)
 	if comicID != "" {
-		if total := s.kosyncPageCount(comicID); total > 0 {
-			if page, ok := kosync.ToGutterPage(req.Progress, req.Percentage, total); ok {
-				readAt := time.Now().UnixMilli()
-				err := s.Store.UpsertProgress(store.Progress{
-					ComicID: comicID, CurrentPage: page, TotalPages: total, ReadAt: &readAt,
-				})
-				if err != nil && !errors.Is(err, store.ErrStaleWrite) {
-					writeInternalError(w, err)
-					return
-				}
+		total := s.kosyncPageCount(comicID)
+		if was && !kosyncSameCopy(req.Progress, req.Percentage, total) {
+			total, comicID = 0, "" // the e-reader has another edition than the one in its place now
+		}
+		if page, ok := kosync.ToGutterPage(req.Progress, req.Percentage, total); ok {
+			hold, err := s.kosyncHold(req, comicID, page, time.Now())
+			if err != nil {
+				writeInternalError(w, err)
+				return
+			}
+			if hold {
+				// Not an error: KOReader would send it again and again.
+				writeKosync(w, http.StatusOK, kosync.UpdateResponse{Document: req.Document, Timestamp: time.Now().Unix()})
+				return
+			}
+			readAt := time.Now().UnixMilli()
+			err = s.Store.UpsertProgress(store.Progress{
+				ComicID: comicID, CurrentPage: page, TotalPages: total, ReadAt: &readAt,
+			})
+			if err != nil && !errors.Is(err, store.ErrStaleWrite) {
+				writeInternalError(w, err)
+				return
 			}
 		}
 	}
@@ -200,6 +216,73 @@ func (s *Server) HandleKosyncPutProgress(w http.ResponseWriter, r *http.Request)
 	writeKosync(w, http.StatusOK, kosync.UpdateResponse{Document: req.Document, Timestamp: now.Unix()})
 }
 
+var kosyncPushes sync.Mutex
+
+// kosyncSameCopy reports whether the copy a place is in has total pages. KOReader
+// doesn't say how many it has, but page 5 at 25% is one of 20.
+func kosyncSameCopy(progress string, percentage float64, total int) bool {
+	page, err := strconv.Atoi(strings.TrimSpace(progress))
+	if err != nil || page < 1 || percentage <= 0 || total <= 0 {
+		return true
+	}
+	return math.Abs(float64(page)/float64(total)-percentage) < 0.0006 // rounded to 4 places
+}
+
+// kosyncLive is how long after a push that wasn't believed another one can count
+// as somebody reading. KOReader keeps a push for each day it was offline and
+// sends them all within seconds; live ones are 25 seconds apart.
+const kosyncLive = 20 * time.Second
+
+// kosyncHold reports whether a push is left alone because it may be an old one.
+// KOReader doesn't say when a page was read, and an e-reader that was away for
+// weeks sends its old page as soon as it is back, over a newer place from
+// SpinRack.
+//
+// So a push that goes back counts only from the device whose place it is.
+// Another device's is held, and counts from its next push on: a different page,
+// sent some time later, is somebody reading there now.
+func (s *Server) kosyncHold(req kosync.ProgressRequest, comicID string, page int, now time.Time) (bool, error) {
+	gp, err := s.Store.GetProgress(comicID)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return false, err
+	}
+	raw, err := s.Store.GetKosyncProgress(req.Document)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return false, err
+	}
+	own := raw != nil && raw.Device == req.Device && raw.DeviceID == req.DeviceID
+	var since time.Time // when the place it would undo was made
+	switch {
+	case gp == nil && (raw == nil || raw.ComicID == ""):
+		return false, nil // nobody read it yet
+	case gp == nil: // marked unread since the last push
+	case page >= gp.CurrentPage:
+		return false, s.Store.DropKosyncHeld(comicID, req.Device, req.DeviceID)
+	case own && gp.UpdatedAt.Unix() <= raw.Timestamp.Unix():
+		return false, nil
+	case own && samePlace(raw, gp):
+		return false, nil
+	default:
+		since = gp.UpdatedAt
+	}
+	held, err := s.Store.GetKosyncHeld(comicID, req.Device, req.DeviceID)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return false, err
+	}
+	if held != nil && held.Page != page && now.Sub(held.At) >= kosyncLive && held.At.After(since) {
+		return false, s.Store.DropKosyncHeld(comicID, req.Device, req.DeviceID)
+	}
+	return true, s.Store.HoldKosync(store.KosyncHeld{
+		ComicID: comicID, Device: req.Device, DeviceID: req.DeviceID, Page: page, At: now,
+	})
+}
+
+// samePlace reports whether KOReader's record is the page the library has.
+func samePlace(raw *store.KosyncProgress, gp *store.Progress) bool {
+	page, ok := kosync.ToGutterPage(raw.Progress, raw.Percentage, gp.TotalPages)
+	return ok && page == gp.CurrentPage
+}
+
 // HandleKosyncGetProgress returns the newest progress for a document:
 // KOReader's last push, or the Gutter app's progress when that is newer.
 // Unknown documents get {} (KOReader reads that as "no progress").
@@ -210,22 +293,18 @@ func (s *Server) HandleKosyncGetProgress(w http.ResponseWriter, r *http.Request)
 		writeInternalError(w, err)
 		return
 	}
-	comicID := ""
-	if raw != nil && raw.ComicID != "" {
-		comicID = raw.ComicID
-	} else {
-		comicID = s.kosyncComicFor(doc)
+	comicID, was := s.kosyncComicFor(doc)
+	if was && raw != nil && !kosyncSameCopy(raw.Progress, raw.Percentage, s.kosyncPageCount(comicID)) {
+		comicID = ""
 	}
 
 	if comicID != "" {
 		gp, err := s.Store.GetProgress(comicID)
 		if err == nil && gp.TotalPages > 0 && (raw == nil || gp.UpdatedAt.Unix() > raw.Timestamp.Unix()) {
 			// Same page as KOReader's record: keep KOReader's own record.
-			if raw != nil {
-				if page, ok := kosync.ToGutterPage(raw.Progress, raw.Percentage, gp.TotalPages); ok && page == gp.CurrentPage {
-					writeKosync(w, http.StatusOK, rawProgressResponse(raw))
-					return
-				}
+			if raw != nil && samePlace(raw, gp) {
+				writeKosync(w, http.StatusOK, rawProgressResponse(raw))
+				return
 			}
 			prog, pct := kosync.FromGutterPage(gp.CurrentPage, gp.TotalPages)
 			writeKosync(w, http.StatusOK, kosync.ProgressResponse{
@@ -307,10 +386,11 @@ func kosyncDocumentFor(comicID, absPath string) (store.KosyncDocument, error) {
 
 // kosyncComicFor maps a KOReader document digest to a library comic id, or
 // "" when none matches. An unknown digest triggers a (rate-limited) digest
-// scan of the library.
-func (s *Server) kosyncComicFor(digest string) string {
-	if id := s.kosyncLookup(digest); id != "" {
-		return id
+// scan of the library. was says that the comic's file isn't the e-reader's any
+// more: it was renamed, or changed.
+func (s *Server) kosyncComicFor(digest string) (id string, was bool) {
+	if id, was := s.kosyncLookup(digest); id != "" {
+		return id, was
 	}
 	done := make(chan bool, 1)
 	go func() { done <- s.kosyncIndexer().reindex(s, false) }()
@@ -322,21 +402,37 @@ func (s *Server) kosyncComicFor(digest string) string {
 	case <-time.After(kosyncReindexWait):
 		log.Printf("kosync: digest scan still running; answering %s without a match", digest)
 	}
-	return ""
+	return "", false
 }
 
-func (s *Server) kosyncLookup(digest string) string {
+func (s *Server) kosyncLookup(digest string) (id string, was bool) {
 	ids, err := s.Store.ComicIDsForKosyncDigest(digest)
 	if err != nil {
 		log.Printf("kosync: digest lookup: %v", err)
-		return ""
+		return "", false
 	}
 	for _, id := range ids {
 		if _, err := s.resolveComicPath(id); err == nil {
-			return id
+			return id, false
 		}
 	}
-	return ""
+	// What the comic was called, or what its file was, when the e-reader got it.
+	// Listed is enough here: its drive can be away.
+	if raw, err := s.Store.GetKosyncProgress(digest); err == nil && s.listed(raw.ComicID) {
+		return raw.ComicID, true
+	}
+	if id, err := s.Store.ComicIDForKosyncAlias(digest); err == nil && s.listed(id) {
+		return id, true
+	}
+	return "", false
+}
+
+func (s *Server) listed(comicID string) bool {
+	if comicID == "" {
+		return false
+	}
+	_, err := s.Store.SeriesIDForComic(comicID)
+	return err == nil
 }
 
 type kosyncIndex struct {
@@ -397,7 +493,7 @@ func (ix *kosyncIndex) reindex(s *Server, force bool) bool {
 			if err != nil {
 				continue
 			}
-			if d, ok := known[iss.ID]; ok && d.Size == fi.Size() && d.MTime == fi.ModTime().Unix() {
+			if d, ok := known[iss.ID]; ok && d.Size == fi.Size() && d.MTime == fi.ModTime().Unix() && d.FilenameDigest == kosync.FilenameDigest(abs) {
 				continue
 			}
 			doc, err := kosyncDocumentFor(iss.ID, abs)

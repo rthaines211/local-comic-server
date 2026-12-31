@@ -36,7 +36,42 @@ type LibrarySeriesResponse struct {
 	StartYear        int             `json:"start_year,omitempty"`
 	Creators         []store.Creator `json:"creators,omitempty"`
 	EnrichmentStatus string          `json:"enrichment_status,omitempty"`
-	lastReadAt       string
+	// CreatedAt and Started come with smart lists only: the app shows their
+	// answer as it is, and otherwise knows both from /sync.
+	CreatedAt  string `json:"created_at,omitempty"`
+	Started    bool   `json:"started,omitempty"` // a comic is partly read
+	lastReadAt string
+}
+
+// libraryEntry is one series as the Library lists it: series with what its
+// match says already merged in, and extra itself for the rest.
+func libraryEntry(series store.Series, extra seriesExtras, genres []string, readCount int) LibrarySeriesResponse {
+	coverURL := ""
+	if series.CoverPath != "" {
+		coverURL = "/library/" + series.ID + "/cover"
+	}
+	entry := LibrarySeriesResponse{
+		ID:         series.ID,
+		Name:       series.Name,
+		FolderPath: store.DiskFolder(series.FolderPath),
+		IssueCount: series.IssueCount,
+		ReadCount:  readCount,
+		CoverURL:   coverURL,
+		Writer:     series.Writer,
+		Penciller:  series.Penciller,
+		Publisher:  series.Publisher,
+		Genres:     genres,
+		Year:       series.Year,
+		UpdatedAt:  series.UpdatedAt.Format("2006-01-02T15:04:05Z"),
+
+		Description: comicvine.StripHTML(series.Description),
+	}
+	if extra.Status != "" {
+		entry.StartYear = extra.StartYear
+		entry.Creators = extra.Creators
+		entry.EnrichmentStatus = extra.Status
+	}
+	return entry
 }
 
 type IssueResponse struct {
@@ -207,37 +242,9 @@ func (s *Server) HandleListLibrary(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
-		coverURL := ""
-		if series.CoverPath != "" {
-			coverURL = "/library/" + series.ID + "/cover"
-		}
-
-		lastRead := ""
+		entry := libraryEntry(series, seriesExtra, genres, readCount)
 		if !isGuest(r) {
-			lastRead = s.lastReadTime(series)
-		}
-
-		entry := LibrarySeriesResponse{
-			ID:         series.ID,
-			Name:       series.Name,
-			FolderPath: store.DiskFolder(series.FolderPath),
-			IssueCount: series.IssueCount,
-			ReadCount:  readCount,
-			CoverURL:   coverURL,
-			Writer:     series.Writer,
-			Penciller:  series.Penciller,
-			Publisher:  series.Publisher,
-			Genres:     genres,
-			Year:       series.Year,
-			UpdatedAt:  series.UpdatedAt.Format("2006-01-02T15:04:05Z"),
-			lastReadAt: lastRead,
-
-			Description: comicvine.StripHTML(series.Description),
-		}
-		if seriesExtra.Status != "" {
-			entry.StartYear = seriesExtra.StartYear
-			entry.Creators = seriesExtra.Creators
-			entry.EnrichmentStatus = seriesExtra.Status
+			entry.lastReadAt = s.lastReadTime(series)
 		}
 		result = append(result, entry)
 	}
@@ -479,13 +486,21 @@ func (s *Server) lastReadTime(series store.Series) string {
 }
 
 func (s *Server) countReadIssues(series store.Series) int {
-	count := 0
+	read, _ := s.readingState(series)
+	return read
+}
+
+// readingState is how many of a series' comics are read, and whether one is
+// partly read. A comic opened and left on its first page isn't, as in the app.
+func (s *Server) readingState(series store.Series) (read int, started bool) {
 	for _, progress := range s.seriesProgress(series) {
 		if progress.CurrentPage >= progress.TotalPages {
-			count++
+			read++
+		} else if progress.CurrentPage > 0 {
+			started = true
 		}
 	}
-	return count
+	return read, started
 }
 
 // issueRows is one series row's own issues; buildIssueList adds its annuals.

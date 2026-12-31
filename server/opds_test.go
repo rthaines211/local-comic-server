@@ -137,7 +137,7 @@ func TestOPDSFeeds(t *testing.T) {
 			name:        "root",
 			path:        "/opds/",
 			wantID:      "urn:gutter:root",
-			wantEntries: []string{"Continue reading", "Recently added", "All series"},
+			wantEntries: []string{"Continue reading", "Next up", "Recently added", "All series", "Publishers", "Writers", "Years"},
 			check: func(t *testing.T, f atomFeed) {
 				var search bool
 				for _, l := range f.Links {
@@ -166,7 +166,7 @@ func TestOPDSFeeds(t *testing.T) {
 		},
 		{name: "series list page 2 empty", path: "/opds/series?page=2", wantID: "urn:gutter:series", wantEntries: nil},
 		{name: "recent newest first", path: "/opds/recent", wantID: "urn:gutter:recent", wantEntries: []string{"Zebra Tales", "Saga"}},
-		{name: "search by name", path: "/opds/search?q=saga", wantEntries: []string{"Saga"}},
+		{name: "search by name", path: "/opds/search?q=saga", wantEntries: []string{"Saga", "Issues: saga"}},
 		{name: "search by writer", path: "/opds/search?q=vaughan", wantEntries: []string{"Saga"}},
 		{name: "search multi-word", path: "/opds/search?q=zebra+tales", wantEntries: []string{"Zebra Tales"}},
 		{name: "search no match", path: "/opds/search?q=nothing", wantEntries: nil},

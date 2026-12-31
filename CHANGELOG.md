@@ -30,6 +30,18 @@
   failed with a server error.
 - **The Logs page shows what the server says,** with the reason a scan failed, and
   not only what it was asked.
+- **More in the catalog for e-readers and other apps.** Next Up has the next issue
+  of each series you're reading. Your collections, reading lists and story arcs are
+  there, and the library by publisher, writer and year. Search finds single issues:
+  try "batman 12".
+- **Long series open quickly on an e-reader**: 100 issues at a time. Streamed pages
+  come in the width of its screen.
+- **An e-reader that was away doesn't undo your place.** KOReader sends its old page
+  when it is back online. A newer place stays now, and so does a comic you marked
+  unread.
+- **KOReader finds a comic after you rename it**, with its newest page.
+- **Thorium Reader can open a series.** It took each series with a writer for a book.
+- **A guide for makers of reader apps**: [docs/READER-APPS.md](docs/READER-APPS.md).
 - **Changes on several devices all last.** Three iPads can each change the same
   queue or reading order, offline too, and every change stays. Before, the last
   one to send its list replaced the others'. A list that was deleted stays

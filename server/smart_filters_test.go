@@ -180,6 +180,16 @@ func checkSmartLists(t *testing.T, srv *Server, cases []smartListCase) {
 		if got := smartList(t, srv, c.field, c.op, c.value); got != c.want {
 			t.Errorf("%s %s %q: got %q, want %q", c.field, c.op, c.value, got, c.want)
 		}
+		// What /sync sends for the same list.
+		lists, err := srv.Store.ListSmartFilters()
+		if err != nil || len(lists) == 0 {
+			t.Fatalf("%v, %d lists", err, len(lists))
+		}
+		last := lists[len(lists)-1]
+		synced, err := srv.smartListSeries([]store.SmartFilter{last})
+		if got := strings.Join(synced[last.ID], " "); err != nil || got != c.want {
+			t.Errorf("synced %s %s %q: got %q, want %q (%v)", c.field, c.op, c.value, got, c.want, err)
+		}
 	}
 }
 
@@ -273,4 +283,63 @@ func TestSmartFilterStatus(t *testing.T) {
 		{"status", "eq", "In Progress", ""},
 		{"status", "neq", "read", "batman saga xmen"},
 	})
+}
+
+func TestSmartFilterUnknownYear(t *testing.T) {
+	srv := newTestServer(t)
+	seedLibraryData(t, srv)
+	if err := srv.Store.UpsertSeries(store.Series{ID: "when", Name: "When", FolderPath: t.TempDir(), IssueCount: 1}); err != nil {
+		t.Fatal(err)
+	}
+	checkSmartLists(t, srv, []smartListCase{
+		{"year", "lt", "2015", "saga"},
+		{"year", "lte", "2016", "batman saga"},
+		{"year", "eq", "0", ""},
+		{"year", "neq", "2012", "batman xmen"},
+		{"year", "gt", "2012", "batman xmen"},
+	})
+}
+
+// A half read first comic makes a series In Progress, as in the app's sidebar,
+// and the answer says so, with all a series' cover and menu need.
+func TestSmartFilterStartedSeries(t *testing.T) {
+	srv := newTestServer(t)
+	added := time.Date(2025, 3, 4, 5, 6, 7, 0, time.UTC)
+	for id, page := range map[string]int{"half": 3, "opened": 0, "none": -1} {
+		if err := srv.Store.UpsertSeries(store.Series{ID: id, Name: id, FolderPath: t.TempDir(), IssueCount: 2, CreatedAt: added}); err != nil {
+			t.Fatal(err)
+		}
+		if err := srv.Store.ReplaceIssues(id, []store.Issue{
+			{ID: id + "1", SeriesID: id, Filename: "1.cbz"}, {ID: id + "2", SeriesID: id, Filename: "2.cbz"},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if page < 0 {
+			continue
+		}
+		if err := srv.Store.UpsertProgress(store.Progress{ComicID: id + "1", CurrentPage: page, TotalPages: 20}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := srv.Store.UpsertSeriesEnrichment(store.SeriesEnrichment{SeriesID: "half", Status: "confirmed", StartYear: 2016}); err != nil {
+		t.Fatal(err)
+	}
+	checkSmartLists(t, srv, []smartListCase{
+		{"status", "eq", "in_progress", "half"},
+		{"status", "eq", "unread", "none opened"},
+		{"status", "neq", "unread", "half"},
+	})
+
+	req := httptest.NewRequest("GET", "/smart-filters/1/series", nil)
+	req.SetPathValue("id", "1")
+	w := httptest.NewRecorder()
+	srv.HandleSmartFilterSeries(w, req)
+	var got []LibrarySeriesResponse
+	json.NewDecoder(w.Body).Decode(&got)
+	if len(got) != 1 {
+		t.Fatalf("got %s", w.Body)
+	}
+	if s := got[0]; !s.Started || s.EnrichmentStatus != "confirmed" || s.StartYear != 2016 || s.CreatedAt != "2025-03-04T05:06:07Z" {
+		t.Errorf("got %+v", s)
+	}
 }
