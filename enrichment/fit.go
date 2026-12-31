@@ -13,12 +13,17 @@ type Wanted struct {
 	Name   string
 	Year   int
 	Issues int
+	// YearNamed says Year is in the folder's name, so it's when the series began.
+	YearNamed bool
+	// Collected says every file is a collected edition (Vol. 2, an omnibus). Only
+	// automatic matching looks at it, so only the worker sets it.
+	Collected bool
 }
 
 // WantedFor is what ComicVine is asked for a series.
 func WantedFor(s *store.Series) Wanted {
-	name, year := lookup(s)
-	return Wanted{Name: name, Year: year, Issues: s.IssueCount}
+	name, year, named := lookup(s)
+	return Wanted{Name: name, Year: year, YearNamed: named, Issues: s.IssueCount}
 }
 
 // Facts are what a volume is weighed by.

@@ -1,6 +1,7 @@
 package comicvine
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -166,5 +167,40 @@ func TestTokenBucketRefill(t *testing.T) {
 	b.wait() // would block forever without refill; perSec=1000 makes it instant
 	if got := b.available(); got < 0 {
 		t.Fatalf("available went negative: %d", got)
+	}
+}
+
+func TestOutageIsTold(t *testing.T) {
+	answer := func(status int, body string) http.HandlerFunc {
+		return func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(status)
+			fmt.Fprint(w, body)
+		}
+	}
+	for _, c := range []struct {
+		what   string
+		h      http.HandlerFunc
+		is     error
+		outage bool
+	}{
+		{"down", answer(503, "busy"), ErrDown, true},
+		{"blocked", answer(403, "no"), ErrDown, true},
+		{"a page instead", answer(200, "<html>Sign in to the hotel's Wi-Fi</html>"), ErrDown, true},
+		{"key", answer(401, ""), ErrKey, true},
+		{"limit", answer(420, ""), ErrLimit, true},
+		{"not found", answer(404, ""), nil, false},
+		{"an answer about this request", answer(200, `{"error": "Object Not Found", "status_code": 101, "results": []}`), nil, false},
+	} {
+		c1, _ := newTestClient(t, c.h)
+		_, err := c1.GetVolume(1)
+		if err == nil || Outage(err) != c.outage || c.is != nil && !errors.Is(err, c.is) {
+			t.Errorf("%s: %v", c.what, err)
+		}
+	}
+
+	c, srv := newTestClient(t, answer(200, ""))
+	srv.Close()
+	if _, err := c.SearchVolumes("Saga"); !errors.Is(err, ErrDown) || strings.Contains(err.Error(), "test-key") {
+		t.Errorf("no connection: %v", err)
 	}
 }

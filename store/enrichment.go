@@ -125,6 +125,19 @@ func (s *Store) RecordEnrichmentAttempt(seriesID string, nowMs int64) error {
 	return nil
 }
 
+// outageAttempts is where attempts stop when nobody answered, so the next try is
+// never more than about an hour off and the cap that gives a series up isn't
+// reached.
+const outageAttempts = 3
+
+// ForgiveEnrichmentAttempt is for an attempt that failed for a reason that isn't
+// the series' own: no connection, ComicVine down, the key or the hourly limit.
+func (s *Store) ForgiveEnrichmentAttempt(seriesID string) error {
+	_, err := s.db.Exec(`UPDATE enrichment_state SET attempts = ? WHERE series_id = ? AND attempts > ?`,
+		outageAttempts, seriesID, outageAttempts)
+	return err
+}
+
 func (s *Store) SetEnrichmentStatus(seriesID, status string) error {
 	res, err := s.db.Exec(`UPDATE enrichment_state SET status = ? WHERE series_id = ?`, status, seriesID)
 	if err != nil {

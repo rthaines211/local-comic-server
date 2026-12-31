@@ -38,7 +38,7 @@ func vol(id int, name string, year, count int) comicvine.Volume {
 }
 
 func TestMatchAutoOnExactAgreement(t *testing.T) {
-	d := Match("Batman (2016)", 2016, 50, []comicvine.Volume{
+	d := Match(Wanted{Name: "Batman (2016)", Year: 2016, YearNamed: true, Issues: 50}, []comicvine.Volume{
 		vol(1, "Batman", 2016, 130),
 		vol(2, "Batman Beyond", 2016, 50),
 	})
@@ -49,7 +49,7 @@ func TestMatchAutoOnExactAgreement(t *testing.T) {
 
 func TestMatchAmbiguousGoesToReview(t *testing.T) {
 	// Two volumes with the same normalized name and year: never auto.
-	d := Match("Batman", 2011, 52, []comicvine.Volume{
+	d := Match(Wanted{Name: "Batman", Year: 2011, YearNamed: true, Issues: 52}, []comicvine.Volume{
 		vol(1, "Batman", 2011, 57),
 		vol(2, "Batman", 2011, 60),
 	})
@@ -62,7 +62,7 @@ func TestMatchAmbiguousGoesToReview(t *testing.T) {
 }
 
 func TestMatchYearMismatchGoesToReview(t *testing.T) {
-	d := Match("Batman", 2016, 50, []comicvine.Volume{
+	d := Match(Wanted{Name: "Batman", Year: 2016, YearNamed: true, Issues: 50}, []comicvine.Volume{
 		vol(1, "Batman", 1940, 715),
 	})
 	if d.Auto {
@@ -72,7 +72,7 @@ func TestMatchYearMismatchGoesToReview(t *testing.T) {
 
 func TestMatchCandidateWithFewerIssuesNotAuto(t *testing.T) {
 	// Library has 50 issues; candidate volume only has 12 — strong negative.
-	d := Match("Batman", 2016, 50, []comicvine.Volume{
+	d := Match(Wanted{Name: "Batman", Year: 2016, YearNamed: true, Issues: 50}, []comicvine.Volume{
 		vol(1, "Batman", 2016, 12),
 	})
 	if d.Auto {
@@ -82,7 +82,7 @@ func TestMatchCandidateWithFewerIssuesNotAuto(t *testing.T) {
 
 func TestMatchNoYearScannedStillAutoWhenUnambiguous(t *testing.T) {
 	// Scanned year 0 (no ComicInfo.xml): exact name + clear margin + count ok → auto.
-	d := Match("Paper Girls", 0, 10, []comicvine.Volume{
+	d := Match(Wanted{Name: "Paper Girls", Year: 0, Issues: 10}, []comicvine.Volume{
 		vol(1, "Paper Girls", 2015, 30),
 		vol(2, "Paper Girls: The Animated Series Companion", 2023, 3),
 	})
@@ -92,7 +92,7 @@ func TestMatchNoYearScannedStillAutoWhenUnambiguous(t *testing.T) {
 }
 
 func TestMatchNoResults(t *testing.T) {
-	d := Match("Zzyzx Quarterly", 0, 1, nil)
+	d := Match(Wanted{Name: "Zzyzx Quarterly", Year: 0, Issues: 1}, nil)
 	if d.Auto || len(d.Candidates) != 0 {
 		t.Fatalf("expected unmatched, got %+v", d)
 	}
@@ -103,7 +103,7 @@ func TestMatchCapsCandidatesAtFive(t *testing.T) {
 	for i := range vols {
 		vols[i] = vol(i+1, "Batman", 2011, 60)
 	}
-	d := Match("Batman", 2011, 52, vols)
+	d := Match(Wanted{Name: "Batman", Year: 2011, YearNamed: true, Issues: 52}, vols)
 	if len(d.Candidates) != 5 {
 		t.Fatalf("expected candidates capped at 5, got %d", len(d.Candidates))
 	}
@@ -119,7 +119,7 @@ func TestMatchEmptyNormalizedNameNeverAuto(t *testing.T) {
 		vol(2, "Batman", 2016, 130),
 	}
 	for _, name := range []string{"Vol 1", "(2016)"} {
-		d := Match(name, 2016, 50, vols)
+		d := Match(Wanted{Name: name, Year: 2016, YearNamed: true, Issues: 50}, vols)
 		if d.Auto {
 			t.Errorf("Match(%q): expected !Auto, got auto volume %+v", name, d.Volume)
 		}
@@ -130,7 +130,7 @@ func TestMatchEmptyNormalizedNameNeverAuto(t *testing.T) {
 // with only one result does NOT auto-apply — the margin test is meaningless
 // with no runner-up.
 func TestMatchNoYearSingleResultGoesToReview(t *testing.T) {
-	d := Match("Batman", 0, 50, []comicvine.Volume{
+	d := Match(Wanted{Name: "Batman", Year: 0, Issues: 50}, []comicvine.Volume{
 		vol(1, "Batman", 1940, 715),
 	})
 	if d.Auto {

@@ -15,6 +15,7 @@ type fakeVine struct {
 	volumes       map[int]*comicvine.VolumeDetail
 	issues        map[int][]comicvine.Issue
 	searchErr     error
+	volumeErr     error
 }
 
 func (f *fakeVine) SearchVolumes(name string) ([]comicvine.Volume, error) {
@@ -27,6 +28,9 @@ func (f *fakeVine) FindVolumes(q string, _ int) ([]comicvine.Volume, error) {
 	return f.SearchVolumes(q)
 }
 func (f *fakeVine) GetVolume(id int) (*comicvine.VolumeDetail, error) {
+	if f.volumeErr != nil {
+		return nil, f.volumeErr
+	}
 	v, ok := f.volumes[id]
 	if !ok {
 		return nil, errors.New("no such volume")
