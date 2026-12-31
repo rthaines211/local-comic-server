@@ -70,7 +70,11 @@ func guestServer(t *testing.T) (srv *Server, comic string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if adm.Config, err = config.Load(filepath.Join(t.TempDir(), "config.yaml")); err != nil {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(path, []byte("comic_dirs:\n  - "+root+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if adm.Config, err = config.Load(path); err != nil {
 		t.Fatal(err)
 	}
 	srv.Admin = adm
