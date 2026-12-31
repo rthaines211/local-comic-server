@@ -31,13 +31,15 @@ server runs inside it, so there is nothing else to install.
 Follow the [quick start](#quick-start). It is one container, and your comics are
 mounted read-only.
 
-The server was called Gutter Server until December 2026. The Docker image
-(`ghcr.io/rthaines211/gutter-server`), the Homebrew formula, the binary and the
-`GUTTER_*` settings keep that name, so existing installs need no changes.
-
-It lists CBZ, CBR, CB7, CBT, PDF and comic ePUB files, one folder per series
-(`<comics>/<Series>/*.cbz`) or loose. Libraries laid out for Komga or Kavita
-work as they are.
+The Docker version is the same server without the Mac app. It was
+called Gutter Server until December 2026; the repository, the Docker image
+(`ghcr.io/rthaines211/gutter-server`), the Homebrew formula, the binary and
+the `GUTTER_*` settings keep that name, so existing installs need no changes.
+It scans a
+comics folder laid out as one folder per series, CBZ, CBR, CB7, CBT, PDF or comic ePUB files inside
+(`<comics>/<Series>/*.cbz`), serves pages and covers, and syncs reading
+progress. Libraries laid out for Komga or Kavita work as they are; see
+[How folders become series](#how-folders-become-series).
 
 ## How folders become series
 
