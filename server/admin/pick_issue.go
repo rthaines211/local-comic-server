@@ -33,11 +33,12 @@ type VolumeIssue struct {
 
 // IssueChoices is what GET /comics/{id}/match answers.
 type IssueChoices struct {
-	IssueID int           `json:"issue_id"`         // the one it has now, 0 for none
-	ByHand  bool          `json:"by_hand"`          // someone picked it, 0 included
-	Volume  *VolumeHit    `json:"volume,omitempty"` // whose issues these are
-	Issues  []VolumeIssue `json:"issues"`
-	Suggest int           `json:"suggest,omitempty"` // the one asked for by its address
+	IssueID int              `json:"issue_id"`         // the one it has now, 0 for none
+	ByHand  bool             `json:"by_hand"`          // someone picked it, 0 included
+	Picked  *store.IssuePick `json:"picked,omitempty"` // what they picked, for an undo
+	Volume  *VolumeHit       `json:"volume,omitempty"` // whose issues these are
+	Issues  []VolumeIssue    `json:"issues"`
+	Suggest int              `json:"suggest,omitempty"` // the one asked for by its address
 }
 
 // volumeIssues is a ComicVine volume with its issues, from the matching data file or,
@@ -115,7 +116,7 @@ func (a *Admin) apiIssueChoices(w http.ResponseWriter, r *http.Request) {
 		apiFail(w, err)
 		return
 	}
-	out.ByHand = pick != nil
+	out.ByHand, out.Picked = pick != nil, pick
 
 	volume := 0
 	q := r.URL.Query()

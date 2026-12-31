@@ -81,7 +81,7 @@ func TestPickTheIssueOfAComic(t *testing.T) {
 	// The volume of its own, by its address.
 	var c2 admin.IssueChoices
 	if code := call(t, f.srv, "GET", at+fmt.Sprintf("?address=https://comicvine.gamespot.com/saga-the-extra-1/4000-%d/", f.extra*1000+1), "", &c2); code != 200 ||
-		c2.Suggest != f.extra*1000+1 || c2.Volume == nil || c2.Volume.Name != "Saga: The Extra" || !c2.ByHand {
+		c2.Suggest != f.extra*1000+1 || c2.Picked == nil || c2.Picked.IssueID != f.vol*1000+4 || c2.Volume == nil || c2.Volume.Name != "Saga: The Extra" || !c2.ByHand {
 		t.Fatalf("%d %+v", code, c2)
 	}
 	if code := call(t, f.srv, "PUT", at, fmt.Sprintf(`{"volume_id":%d,"issue_id":%d}`, f.extra, f.extra*1000+1), &did); code != 200 || did.Before == nil || did.Before.IssueID != f.vol*1000+4 {
