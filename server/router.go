@@ -127,6 +127,7 @@ func (s *Server) routes() []route {
 		{"GET /library/refresh/status", s.HandleScanStatus},
 		{"PUT /library/{id}/annual-of", s.HandlePutAnnualOf},
 		{"DELETE /library/{id}/annual-of", s.HandleDeleteAnnualOf},
+		{"GET /library/why", s.HandleWhyNotListed},
 		{"GET /library/{id}", s.HandleGetSeries},
 		{"GET /library", s.HandleListLibrary},
 		{"POST /library/refresh", s.HandleRefreshLibrary},

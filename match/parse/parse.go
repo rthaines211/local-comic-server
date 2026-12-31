@@ -65,6 +65,7 @@ func IsAnnual(title string) bool { return annualRe.MatchString(title) }
 // ParseFolder extracts the series name and start year from a folder name.
 func ParseFolder(name string) Folder {
 	var f Folder
+	name = strings.ReplaceAll(name, "_", " ")
 	f.Year = extractYear(name)
 	stem := yearRe.ReplaceAllString(name, "")
 	// Issue ranges "(001-042)" and scanner tags are parenthesised or
@@ -95,12 +96,13 @@ func parseFile(name, series string, middle bool) File {
 	var f File
 	stem := strings.TrimSuffix(name, filepath.Ext(name))
 
+	// Scanner/scene tags are always parenthesised or bracketed; plain drops them
+	// all.
 	f.Year = extractYear(stem)
-	stem = yearRe.ReplaceAllString(stem, "")
-
-	// Scanner/scene tags are always parenthesised or bracketed; drop them all.
-	// Years were already taken above, so nothing of value remains inside.
-	stem = tagRe.ReplaceAllString(stem, "")
+	stem, year := plain(stem, series)
+	if f.Year == 0 {
+		f.Year = year
+	}
 
 	if m := collRe.FindStringSubmatch(stem); m != nil {
 		f.IsCollection = true
@@ -118,13 +120,20 @@ func parseFile(name, series string, middle bool) File {
 	// "Batman v2 755", "Naruto v01 c003": issue 755 of the second volume.
 	vol := numVolRe.FindStringSubmatchIndex(stem)
 	n, ok := findNumber(stem, series)
-	if vol != nil && ok {
+	chapter := numChapterRe.FindStringSubmatchIndex(stem)
+	if chapter != nil && chapter[2] != n.start {
+		chapter = nil
+	}
+	if ok && (vol != nil || chapter != nil) {
 		f.Number = n.raw
-		cut := min(vol[0], n.start)
-		if c := numChapterRe.FindStringSubmatchIndex(stem); c != nil && c[2] == n.start {
-			cut = min(cut, c[0])
+		cut := n.start
+		if vol != nil {
+			cut = min(cut, vol[0])
 		}
-		f.Series = strings.TrimRight(collapseSpaces(stem[:cut]), " #")
+		if chapter != nil {
+			cut = min(cut, chapter[0])
+		}
+		f.Series = strings.TrimRight(collapseSpaces(stem[:cut]), " #-–")
 		return f
 	}
 	stem = yearVolRe.ReplaceAllString(stem, "")

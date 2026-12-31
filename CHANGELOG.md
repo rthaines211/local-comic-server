@@ -7,6 +7,13 @@
 - **How far ComicVine lookups have come.** `/enrichment/status` also gives
   `total` and `waiting` series, `problem` ("key" when ComicVine refuses the API
   key, "limit" or "down") and `continues_at` while the lookups are paused.
+- **Why a comic isn't in the library.** Ask with a file's path and LCS says why
+  it isn't listed, and what to do: wrong kind of file, in a hidden folder, the
+  same issue as another file, and so on. It works for a whole folder too. See
+  [Why a comic isn't in the library](docs/CONFIG.md#why-a-comic-isnt-in-the-library).
+- **What a scan found.** `/library/refresh/status` counts the series and comics
+  that came and left in the last scan, and gives a reason for each folder that
+  had to be skipped.
 - **Comics that were cut off open.** A CBZ, CBR or CBT whose download stopped
   halfway shows the pages that arrived in full, and is listed as incomplete
   instead of damaged. Put the complete file in its place and your reading place,
@@ -194,6 +201,18 @@
   Folders matched to different books, or with details you typed in for just
   one of them, stay apart: change the match and scan again to join them. A
   series spread over several folders can't be renamed or organized yet.
+- **More styles of file names are read.** Underscores or dots for spaces
+  (`wolverine_002`, `Saga.001.2012.Digital`), a year or a full date after the
+  number (`Batman 025 2017`), volume and chapter together (`Naruto v01 c003`)
+  and European albums (`Asterix T01`). Numbers that were read wrong are put
+  right once, when this version starts. A number you typed stays, and so do
+  your series, matches and reading places.
+- **No more series called "TPB", "Issues" or "2016".** They are named after the
+  folder above: "Batman (TPB)", matched as collected editions, and "Batman
+  (2016)". `Batman/Issues` and `Batman/Digital` join "Batman".
+- **More volume folders join their series.** Band 2, Tomo 1, Libro 2, T01,
+  Book 3 and Chapter 5 do what Volume 1 did. One you matched to another book, or
+  named yourself, stays apart.
 
 ### Fixed
 

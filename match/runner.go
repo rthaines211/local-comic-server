@@ -345,7 +345,7 @@ func (r *Runner) matchSeries(ctx context.Context, s store.Series, forcedSource, 
 		return 0, "", ErrOffline
 	}
 
-	folder := parse.ParseFolder(baseName(s.FolderPath, s.Name))
+	folder := parse.ParseFolder(store.SeriesFolderName(&s))
 	title := seriesTitle(s, issues)
 	// The user picked "Batman Annual" for the folder "Batman Annual (2016)":
 	// its files are that volume's issues, not strays from another one.
@@ -368,7 +368,7 @@ func (r *Runner) matchSeries(ctx context.Context, s store.Series, forcedSource, 
 			return matched, "", err
 		}
 
-		file := parse.ParseFileIn(filepath.Base(iss.Filename), title)
+		file := fileOf(&s, iss, title)
 		if err := r.recordParsedFormat(iss.ID, file); err != nil {
 			return matched, "", err
 		}
@@ -584,7 +584,7 @@ func (r *Runner) matchSeries(ctx context.Context, s store.Series, forcedSource, 
 				}
 				items = make([]unmatchedIssue, 0, len(issues))
 				for _, iss := range issues {
-					if f := parse.ParseFileIn(filepath.Base(iss.Filename), title); !stray(f) {
+					if f := fileOf(&s, iss, title); !stray(f) {
 						items = append(items, unmatchedIssue{iss, f})
 					}
 				}
@@ -924,19 +924,17 @@ func seriesTitle(s store.Series, issues []store.Issue) string {
 	for i, iss := range issues {
 		names[i] = filepath.Base(iss.Filename)
 	}
-	return parse.SeriesTitle(baseName(s.FolderPath, s.Name), names)
+	return parse.SeriesTitle(store.SeriesFolderName(&s), names)
 }
 
-func baseName(path, fallback string) string {
-	if path == "" {
-		return fallback
+// fileOf reads a comic's file name, given its series and seriesTitle. A folder of
+// collected editions says what is in it: "Batman/TPB/Batman 01.cbz" is no issue 1.
+func fileOf(s *store.Series, iss store.Issue, title string) parse.File {
+	f := parse.ParseFileIn(filepath.Base(iss.Filename), title)
+	if book := store.BookFormat(s.FolderPath); book != "" && !f.IsCollection {
+		f.IsCollection, f.Format = true, book
 	}
-	for i := len(path) - 1; i >= 0; i-- {
-		if path[i] == '/' {
-			return path[i+1:]
-		}
-	}
-	return path
+	return f
 }
 
 // bindByNumber binds items into upIssues by issue number and writes one

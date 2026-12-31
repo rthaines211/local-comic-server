@@ -55,6 +55,9 @@ func TestFoldersFindTheirSeries(t *testing.T) {
 	site.Add("Twin", 2015, 10, "DC Comics")
 	site.Add("Twin", 2015, 9, "Elsewhere")
 
+	aqua := site.Add("Aquaman", 2016, 66, "DC Comics")
+	site.Add("Aquaman", 2011, 52, "DC Comics")
+
 	root := t.TempDir()
 	for i := 1; i <= 22; i++ {
 		comic(t, "", root, "Nightwing (2016)", fmt.Sprintf("Nightwing %03d.cbz", i))
@@ -64,6 +67,8 @@ func TestFoldersFindTheirSeries(t *testing.T) {
 		comic(t, "", root, "Saga (2012)", fmt.Sprintf("Saga %03d.cbz", i))
 		comic(t, "", root, "Amazing Spider Man (2018)", fmt.Sprintf("Amazing Spider Man %03d.cbz", i))
 		comic(t, "<Publisher>Marvel</Publisher>", root, "Star Wars (2015)", fmt.Sprintf("Star Wars %03d.cbz", i))
+		comic(t, "", root, "Aquaman", "2016", fmt.Sprintf("Aquaman_%03d.cbz", i))
+		comic(t, "", root, "Aquaman", "TPB", fmt.Sprintf("Aquaman %03d.cbz", i))
 		comic(t, "", root, "Twin (2015)", fmt.Sprintf("Twin %03d.cbz", i))
 	}
 	french := filepath.Join(t.TempDir(), "BD")
@@ -93,7 +98,7 @@ func TestFoldersFindTheirSeries(t *testing.T) {
 		}
 	}
 	want := map[string]int{"Saga (2012)": saga, "Nightwing (2016)": night, "Amazing Spider Man (2018)": spidey, "Star Wars (2015)": wars,
-		"Twin (2015)": 0, "Saga (2012) (French)": 0}
+		"Twin (2015)": 0, "Saga (2012) (French)": 0, "2016": aqua, "TPB": 0}
 	all, err := st.ListSeries()
 	if err != nil || len(all) != len(want) {
 		t.Fatalf("%d series, %v", len(all), err)
