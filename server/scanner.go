@@ -846,6 +846,7 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		if err := st.ForgetRemoved(time.Now()); err != nil {
 			log.Printf("scanner: forgetting old series: %v", err)
 		}
+		trimPagePreviews(coverDir, pagePreviewsMax)
 		if n, err := cleanCovers(st, coverDir); err != nil {
 			log.Printf("scanner: removing old covers: %v", err)
 		} else if n > 0 {

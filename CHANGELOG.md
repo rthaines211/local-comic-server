@@ -11,6 +11,14 @@
 - **Linked folders are followed.** A series folder that is a link (`ln -s`) is
   listed like any other. Links in a circle end, and a folder is listed once. When
   the drive a link leads to is away, its series stay.
+- **Folders inside a comic are its chapters.** A volume with its pages in folders
+  such as `Chapter 1` and `Chapter 2` lists them by name in SpinRack's Chapters.
+  Bookmarks in the comic's own details go first when it has some.
+- **The next two pages of a PDF are ready.** LCS draws them while you read, and
+  only then: pages someone asks for always go first.
+- **Page previews take 500 MB at most.** The small pictures you scroll through
+  stayed on the disk for ever. Now those of the comics nobody looked at for
+  longest go first, and are made again when you look.
 - **Scans are faster.** LCS reads six comics at once in a scan instead of one, so
   a library on a network share or a slow disk is ready about four times sooner.
   With `scan_file_delay_ms` set it still reads one at a time.

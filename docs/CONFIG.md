@@ -103,7 +103,9 @@ reader app may not.
 ## PDFs
 
 LCS draws each PDF page as a JPEG the first time it's asked for (2048 pixels
-wide, or 3072 high for a two-page spread) and keeps it in the disk cache.
+wide, or 3072 high for a two-page spread) and keeps it in the disk cache. While
+you read, it draws the next two pages ahead, so that they are ready when you
+turn to them.
 
 - When a folder has `X 001.pdf` beside `X 001.cbz` or `X 001.cbr`, only the CBZ
   or CBR is listed: it has the original images.
