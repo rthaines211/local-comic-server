@@ -210,7 +210,8 @@ reading order, and SpinRack turns them right to left when the book says so.
 
 ## Metadata
 
-LCS reads ComicInfo.xml from your files: writers, publisher and genre from the
+LCS reads ComicInfo.xml from your files, or MetronInfo.xml in a comic without
+one: writers, publisher and genre from the
 first comic of a series, and the title, summary and date of every comic. What a
 match says wins over the file, and what you typed wins over both. In a very
 large library, or on a slow share, the titles can keep coming in for a while

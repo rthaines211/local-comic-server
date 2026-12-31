@@ -154,7 +154,9 @@ type DetailsReader struct {
 	scanning func() bool
 	done     func()
 	wake     chan struct{}
-	busy     atomic.Bool
+	// Times it was woken, and how many of those it has seen to. A flag could be
+	// put down for a wake that had just come.
+	asked, seen atomic.Int64
 }
 
 // StartDetailsReader starts one. done, which may be nil, is called each time it
@@ -164,14 +166,19 @@ func StartDetailsReader(st *store.Store, scanning func() bool, done func()) *Det
 	r.Wake()
 	go func() {
 		for range r.wake {
-			r.busy.Store(true)
+			asked := r.asked.Load()
 			if err := ReadFileDetails(r.st, r.scanning); err != nil {
 				log.Printf("details: %v", err)
 			}
-			if len(r.wake) > 0 {
+			if n, err := r.st.RebuildFileArcs(); err != nil {
+				log.Printf("story arcs in the comics' details: %v", err)
+			} else if n > 0 {
+				log.Printf("story arcs in the comics' details: %d changed", n)
+			}
+			r.seen.Store(asked)
+			if r.Busy() {
 				continue
 			}
-			r.busy.Store(false)
 			if r.done != nil {
 				r.done()
 			}
@@ -182,7 +189,7 @@ func StartDetailsReader(st *store.Store, scanning func() bool, done func()) *Det
 
 // Wake has it look for unread comics. Call it after every scan.
 func (r *DetailsReader) Wake() {
-	r.busy.Store(true)
+	r.asked.Add(1)
 	select {
 	case r.wake <- struct{}{}:
 	default:
@@ -190,7 +197,7 @@ func (r *DetailsReader) Wake() {
 }
 
 // Busy is whether it's reading, or about to.
-func (r *DetailsReader) Busy() bool { return r.busy.Load() }
+func (r *DetailsReader) Busy() bool { return r.seen.Load() != r.asked.Load() }
 
 // readIssueDetails is readFileDetails for a comic of the series in folder. As in
 // the scan, its number counts only when the name has none that's sure.
@@ -253,6 +260,9 @@ func fileDetails(info *metadata.ComicInfo) store.FileDetails {
 		Title: strings.TrimSpace(info.Title), Summary: strings.TrimSpace(info.Summary), Number: strings.TrimSpace(info.Number),
 		Writer: info.Writer, Penciller: info.Penciller, Publisher: metadata.CanonicalPublisher(info.Publisher),
 		Genres: collectGenres([]string{info.Genre}), Year: info.Year,
+	}
+	for _, a := range info.Arcs {
+		d.Arcs = append(d.Arcs, store.FileArc{Name: a.Name, Number: a.Number})
 	}
 	if info.Year < 1800 || info.Year > 2200 {
 		return d
