@@ -10,7 +10,8 @@
 # Use it from the source that the server was built from: a newer one can expect more.
 set -eu
 S="${1:?usage: check-server.sh <gutter-server or LCS.app>}"
-[ -d "$S" ] && S="$S/Contents/MacOS/gutter-server"
+# An LCS from before 1.4 calls it gutter-server.
+[ -d "$S" ] && { [ -x "$S/Contents/MacOS/LCS Server" ] && S="$S/Contents/MacOS/LCS Server" || S="$S/Contents/MacOS/gutter-server"; }
 [ -f "$S" ] && [ -x "$S" ] || { echo "FAIL: no server at $S" >&2; exit 1; }
 S="$(cd "$(dirname "$S")" && pwd)/$(basename "$S")"
 cd "$(dirname "$0")/.."

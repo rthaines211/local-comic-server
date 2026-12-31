@@ -175,6 +175,7 @@ func (s *Server) routes() []route {
 		{"PUT /library/{id}/annual-of", s.HandlePutAnnualOf},
 		{"DELETE /library/{id}/annual-of", s.HandleDeleteAnnualOf},
 		{"GET /library/why", s.HandleWhyNotListed},
+		{"GET /library/arrived", s.HandleArrived},
 		{"GET /library/hidden", s.HandleListHidden},
 		{"PUT /library/hidden", s.HandleSetHidden},
 		{"GET /library/{id}", s.HandleGetSeries},

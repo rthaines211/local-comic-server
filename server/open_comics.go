@@ -135,6 +135,11 @@ func openComic(absPath string, keep bool) (*cachedArchive, error) {
 		return c, nil
 	}
 
+	if keep {
+		if err := bringHere(absPath); err != nil {
+			return nil, err
+		}
+	}
 	ar, err := archive.Open(absPath) // slow, so not under the lock
 	if err != nil {
 		return nil, err

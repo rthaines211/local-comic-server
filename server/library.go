@@ -662,6 +662,7 @@ func (s *Server) HandleScanStatus(w http.ResponseWriter, r *http.Request) {
 		if at := s.Admin.Scheduler.Next(); !at.IsZero() {
 			snap.NextScanAt = &at
 		}
+		snap.WaitsForPower = s.Admin.Scheduler.WaitsForPower()
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(snap)

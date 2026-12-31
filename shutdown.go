@@ -41,6 +41,11 @@ func serve(h *http.Server, l net.Listener, db *store.Store) error {
 		select {
 		case <-told:
 		case <-appGone:
+			select {
+			case <-told: // it said so before it went
+			default:
+				appCrashed.Store(true)
+			}
 		}
 		log.Print("stopping")
 		go func() {

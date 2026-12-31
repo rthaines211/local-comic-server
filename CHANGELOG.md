@@ -9,6 +9,16 @@
 - **Scan one comics folder** instead of all of them. LCS still looks at everything when
   a comic is gone or was moved, because only that shows where it went.
 - **LCS says when the next scan is,** with quiet hours counted in.
+- **Comics that iCloud keeps off your Mac are named, and never downloaded by a
+  scan.** LCS lists them, says which folder they are in and what to do in Finder, and
+  downloads one when someone opens it. Before, one scan could fetch a whole library.
+  Dropbox, OneDrive and Google Drive on a Mac work the same.
+- **LCS for Mac comes back by itself after a crash.** Quitting it still quits it.
+- **Easier on a Mac's battery and drives.** The scan by the clock waits until the Mac
+  is plugged in. While macOS says that nothing changed on its own disks, one scan a day
+  is enough, so an external drive nobody reads from can sleep.
+- **Time Machine skips covers and unpacked pages,** which LCS makes again by itself.
+  The library and its settings are still backed up.
 - **A PDF is sharp when you zoom in** (with LCS for Mac that knows how). Its pages were
   drawn once, at 2048 pixels wide. The page you look at up close is now drawn again
   at twice that, and turning pages is as fast as it was.

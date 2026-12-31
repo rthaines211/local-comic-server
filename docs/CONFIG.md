@@ -155,6 +155,12 @@ while LCS was off starts about 20 seconds after LCS does. A failed scan is tried
 again after the same time, and `last_scan_error` in `GET
 /library/refresh/status` says why it failed.
 
+In LCS for the Mac, a scan by the clock waits while the Mac runs on its battery, and
+starts within 15 seconds of plugging it in. It is also left out while macOS says that
+nothing changed: then one scan a day is made. That goes for folders on the Mac's own
+disks and drives plugged into it, not for network drives, linked folders or iCloud.
+A comic that is added is found at once either way, and a scan you ask for always runs.
+
 Every folder with comics in it is looked at, at any depth, except:
 
 - hidden folders, whose names start with a dot;
@@ -557,6 +563,21 @@ each comic take) and `groups`. The `kind` of a group says how sure it is:
 forgotten at a restart. Two names for one file (a link) count once. A copy made in
 the Finder on the same Mac disk may take no extra space, which LCS can't see.
 
+## Comics that are only in the cloud
+
+On a Mac, iCloud Drive can take a file off the disk and download it when a program
+reads it. LCS lists such a comic by its name and doesn't read it, so a scan downloads
+nothing. What LCS knew of a comic before stays. A PDF, ePUB, ZIP or RAR that is new
+isn't listed until it is on the disk: only what is in it says that it's a comic.
+
+`cloud_folders` in `GET /library/refresh/status` names the folders with such comics
+(`path`, `comics`, `text`). To have them read, right-click the folder in Finder,
+choose **Download Now** or **Keep Downloaded**, and scan again.
+
+When someone opens or downloads one of these comics, LCS has macOS fetch it. After 15
+seconds the answer is `in_cloud`, and the download goes on. Dropbox, OneDrive, Google
+Drive and Box do the same through macOS, and LCS treats them alike.
+
 ## A drive inside a comics folder
 
 A drive or share can be mounted on a folder inside a comics folder. When it goes
@@ -577,7 +598,7 @@ changes nothing.
 
 | Code | Why |
 |---|---|
-| `listed` | It is in the library, in the series named in `series`. With another code and `listed: true` it is there and can't be opened. |
+| `listed` | It is in the library as `comic_id`, in the series named in `series`. With another code and `listed: true` it is there and can't be opened. |
 | `outside` | It isn't in a comics folder. |
 | `hidden`, `bin` | It, or a folder it is in, starts with a dot, or is the drive's own or its trash. |
 | `ignored` | It is in a folder with a file named `.lcsignore` in it. |
@@ -588,11 +609,18 @@ changes nothing.
 | `better_copy` | The same comic lies beside it in a better kind of file, named in `instead`. |
 | `same_issue`, `same_file` | Another file, in `instead`, is listed for this issue. |
 | `other_run` | Its folder has the name of one on another disk, with another run of the series. |
-| `in_cloud`, `drive_away`, `no_access`, `missing` | The file can't be read now. |
+| `in_cloud` | iCloud Drive, or another cloud, keeps the file off this Mac. See [Comics that are only in the cloud](#comics-that-are-only-in-the-cloud). |
+| `drive_away`, `no_access`, `missing` | The file can't be read now. |
 | `empty_folder` | The folder has nothing in it. |
 | `hidden_series` | It is in a series that you hid. |
 | `copying` | The last scan found it half copied. |
 | `scanning`, `not_scanned` | A scan hasn't come to it yet. |
+
+`GET /library/arrived` says what came since you asked last, for a notification:
+`comics`, `series` (the five with the most new comics, each with `comics`, its first
+new comic's `comic_id` and `title`), `series_count`, and `latest`, which goes in
+`since` the next time. Without `since` it only gives `latest`. What a library's first
+scan finds isn't news, and neither are hidden series.
 
 `GET /library/refresh/status` has the outcome of the last scan in `found`
 (`new_series`, `new_issues`, `removed_series`, `removed_issues`), which is null

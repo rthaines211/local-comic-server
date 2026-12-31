@@ -109,3 +109,25 @@ func TestHandleLibraryChanged(t *testing.T) {
 		t.Fatal(w.Code)
 	}
 }
+
+func TestChangeWatchUnseen(t *testing.T) {
+	w := NewChangeWatch(func() bool { return true }, func() bool { return false })
+	if !w.Unseen() {
+		t.Error("what changed before the start is seen")
+	}
+	ended := w.Scanning()
+	if ended(true); w.Unseen() {
+		t.Error("a scan saw nothing")
+	}
+	if ended = w.Scanning(); true {
+		ended(false)
+	}
+	if !w.Unseen() {
+		t.Error("a failed scan saw it all")
+	}
+	ended = w.Scanning()
+	w.Changed() // also while scans are by hand, or in quiet hours
+	if ended(true); !w.Unseen() {
+		t.Error("a change during a scan is seen")
+	}
+}

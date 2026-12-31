@@ -24,6 +24,8 @@ import (
 	"github.com/rthaines211/gutter-server/comicvine"
 	"github.com/rthaines211/gutter-server/config"
 	"github.com/rthaines211/gutter-server/enrichment"
+	"github.com/rthaines211/gutter-server/incloud"
+	"github.com/rthaines211/gutter-server/macbridge"
 	"github.com/rthaines211/gutter-server/match"
 	"github.com/rthaines211/gutter-server/mcpserver"
 	"github.com/rthaines211/gutter-server/moves"
@@ -51,6 +53,7 @@ func main() {
 	backup := flag.String("backup", "", "write a copy of the library to this `file` and stop; the server may be running")
 	restore := flag.String("restore", "", "put this `file`, made with -backup, in the place of the library and stop; the server may not be running. The library it replaces is kept")
 	backupPlaces := flag.Bool("backup-places", false, "with -restore: go back to the backup's reading places too, also where newer ones are known")
+	unpack := flag.String("unpack", "", "put the pages of this comic `file` in the folder that comes after it, and stop; no library is needed")
 	version := flag.Bool("version", false, "say which version this is and stop")
 	flag.Parse()
 	if *version {
@@ -78,6 +81,14 @@ func main() {
 
 	store.ProgramVersion = admin.Version
 	limitMemory()
+	if *unpack != "" {
+		log.SetOutput(admin.Stderr)
+		if err := unpackComic(*unpack, flag.Arg(0), os.Stdout); err != nil {
+			fmt.Println(err)
+			os.Exit(1)
+		}
+		return
+	}
 	go giveMemoryBack()
 
 	cfg, err := config.Load(*configPath)
@@ -101,6 +112,9 @@ func main() {
 		fmt.Println(said)
 		return
 	}
+	if err := incloud.DownloadNothing(); err != nil {
+		log.Printf("iCloud: a comic that is only there may be downloaded: %v", err)
+	}
 	if len(bookmarks)+len(offline) > 0 {
 		dirs, off, err := launchDirs(bookmarks, offline, openBookmark)
 		if err != nil {
@@ -117,14 +131,13 @@ func main() {
 		// would otherwise leave us holding the port; the sandbox stops the
 		// relaunched app from signalling an orphan).
 		go func() {
-			for range time.Tick(2 * time.Second) {
-				if os.Getppid() == 1 {
-					log.Print("macbridge: parent app exited, stopping")
-					appGone <- struct{}{}
-					time.Sleep(5 * time.Second) // still starting, or stuck
-					os.Exit(0)
-				}
-			}
+			parentEnd()
+			log.Print("macbridge: parent app exited, stopping")
+			appGone <- struct{}{}
+			time.Sleep(5 * time.Second) // still starting, or stuck
+			appCrashed.Store(true)
+			reopenApp()
+			os.Exit(0)
 		}()
 	}
 	if err := cfg.Validate(); err != nil {
@@ -182,11 +195,14 @@ func main() {
 	server.SetScanFileDelay(time.Duration(cfg.ScanFileDelayMs) * time.Millisecond)
 	archive.StartCBRCacheEvictor(time.Hour)
 
+	leaveOutOfBackups(cfg.CoverDir, cbrCacheDir)
+
 	srv := server.NewServer(cfg.ComicDirs, db, cache.NewLRU(cfg.CacheMaxItems))
 	srv.CoverDir = cfg.CoverDir
 	if readingDir := filepath.Join(filepath.Dir(cfg.CoverDir), "reading"); cfg.ReadingCopiesGB > 0 {
 		srv.Reading = server.NewReadingCopies(readingDir, int64(cfg.ReadingCopiesGB*(1<<30)))
 		go srv.Reading.Sweep()
+		leaveOutOfBackups(readingDir)
 	} else {
 		os.RemoveAll(readingDir)
 	}
@@ -377,6 +393,10 @@ func main() {
 			defer scanState.SetPipelineRunning(false)
 		}
 		var err error
+		if id == "" && folder == "" { // one series or folder says nothing of the rest
+			ended := srv.Changes.Scanning()
+			defer func() { ended(err == nil) }()
+		}
 		if id != "" {
 			err = server.RescanSeries(cfg.Snapshot().ComicDirs, db, cfg.CoverDir, scanState, id)
 		} else if folder != "" {
@@ -476,6 +496,21 @@ func main() {
 	scheduler := admin.NewScheduler(scanFn)
 	scheduler.LastScan = scanState.LastScan
 	scheduler.Quiet = func() config.QuietHours { return cfg.Snapshot().QuietHours }
+	if inApp {
+		scheduler.OnBattery = macbridge.OnBattery
+		// The app has macOS tell of every change on this Mac's own disks.
+		scheduler.Unchanged = func() bool {
+			if srv.Changes.Unseen() || scanState.Elsewhere() || scanState.Copying() > 0 {
+				return false
+			}
+			for _, dir := range cfg.Snapshot().ComicDirs {
+				if store.RootOffline(dir) || !macbridge.OwnDisk(dir) {
+					return false
+				}
+			}
+			return true
+		}
+	}
 	scheduler.Start(cfg.ScanInterval)
 	adm.Scheduler = scheduler
 	adm.RouteCount = len(server.RouteRegistry)
@@ -513,7 +548,21 @@ func main() {
 	if err := serve(httpServer, listener, db); err != nil {
 		stopPort(cfg.Port, err)
 	}
+	reopenApp()
 	os.Exit(0) // not the defers: they wait for work that the next start goes on with
+}
+
+// leaveOutOfBackups has Time Machine skip what LCS makes again by itself: it
+// changes all the time, and can be many times the size of the library.
+func leaveOutOfBackups(dirs ...string) {
+	for _, dir := range dirs {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			continue
+		}
+		if err := macbridge.LeaveOutOfBackups(dir); err != nil {
+			log.Print(err)
+		}
+	}
 }
 
 func lastScanText(at time.Time) string {
