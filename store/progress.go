@@ -9,6 +9,9 @@ import (
 
 var ErrNotFound = errors.New("not found")
 
+// ErrExists says that what would be put back is there already.
+var ErrExists = errors.New("already there")
+
 type Progress struct {
 	ComicID     string    `json:"comic_id"`
 	CurrentPage int       `json:"current_page"`

@@ -16,6 +16,13 @@
 - **A match with a ComicVine key is written into the files too** when writing is on,
   as one with a data file was. Writing is off unless you turn it on.
 - **A series can't lose its name.** An empty name, or a year such as -5, is refused.
+- **Smart lists with several names in one rule**: publisher is DC Comics or Marvel
+  (`any_of`, with a `|` between the names).
+- **How many series a smart list would have**, before it is saved
+  (`POST /smart-filters/preview`).
+- **A deleted collection or smart list can come back as it was**, with its color,
+  its place and its series: the delete answers what `POST /collections/restore` or
+  `/smart-filters/restore` takes.
 - **It says when someone tries wrong passwords.** After three from one device, or
   when an old iPad keeps using last year's, one line says from which address and
   when, on the server's page and under Needs attention in LCS. Someone who only
