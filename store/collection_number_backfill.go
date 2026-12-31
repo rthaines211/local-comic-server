@@ -39,7 +39,7 @@ func backfillCollectionNumbers(db *sql.DB) error {
 		// Only collections: a single whose number the scanner could not resolve
 		// is genuinely ambiguous, and guessing one would rename it wrongly.
 		if f := parse.ParseFile(filename); f.IsCollection && f.Number != "" {
-			fixes = append(fixes, fix{id, f.Number})
+			fixes = append(fixes, fix{id, parse.TrimNumber(f.Number)})
 		}
 	}
 	rows.Close()

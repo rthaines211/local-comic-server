@@ -15,7 +15,7 @@ func TestIssueNumber(t *testing.T) {
 		{"100_Bullets_005.cbz", "100 Bullets", "5", true},
 		{"52 001.cbz", "52", "1", true},
 		{"52 52.cbz", "52 (2006)", "52", true},
-		{"52 v01.cbz", "52", "", false},
+		{"52 v01.cbz", "52", "1", false},
 		{"Blade Runner 2049 03.cbz", "Blade Runner 2049", "3", true},
 		{"Blade Runner 2049 #3.cbz", "", "3", true},
 		{"Spider-Man 2099 7.cbz", "Spider-Man 2099 (1992)", "7", true},
@@ -30,7 +30,7 @@ func TestIssueNumber(t *testing.T) {
 		{"Batman 024 Every Epilogue Part 2.cbz", "Batman", "24", true},
 		{"Batman 125 - Part 2.cbz", "Batman", "125", false},
 		{"Batman 3 of 6.cbz", "Batman", "3", true},
-		{"Batman 12 2016.cbz", "Batman", "", false},
+		{"Batman 12 2016.cbz", "Batman", "12", false},
 		{"Saga 01-06.cbz", "Saga", "", false},
 		// As before.
 		{"Saga 004.cbz", "Saga", "4", true},
@@ -43,6 +43,112 @@ func TestIssueNumber(t *testing.T) {
 	} {
 		if got, sure := IssueNumber(c.file, c.series); got != c.want || (got != "" && sure != c.sure) {
 			t.Errorf("IssueNumber(%q, %q) = %q, %v; want %q, %v", c.file, c.series, got, sure, c.want, c.sure)
+		}
+	}
+}
+
+// One table for the list (ReadNumber) and the matcher (ParseFileIn).
+func TestListAndMatcherReadTheSameNumber(t *testing.T) {
+	for _, c := range []struct{ file, folder, want, series string }{
+		{"Saga 001.cbz", "Saga (2012)", "1", "Saga"},
+		{"Saga 1.cbz", "Saga", "1", "Saga"},
+		{"Saga #1.cbz", "Saga", "1", "Saga"},
+		{"Saga # 1.cbz", "Saga", "1", "Saga"},
+		{"Saga 001 (2012) (Digital) (Zone-Empire).cbz", "Saga (2012)", "1", "Saga"},
+		{"Saga 012.5 (2013).cbz", "Saga", "12.5", "Saga"},
+		{"Saga 0.cbz", "Saga", "0", "Saga"},
+		{"Saga 000.cbz", "Saga", "0", "Saga"},
+		{"001.cbz", "Saga", "1", ""},
+		{"Watchmen.cbz", "Watchmen", "", "Watchmen"},
+		{"Action Comics 1000.cbz", "Action Comics", "1000", "Action Comics"},
+		{"Saga 001-006.cbz", "Saga", "", "Saga 001-006"},
+		{"Saga 1-6.cbz", "Saga", "", "Saga 1-6"},
+		// Volumes.
+		{"Saga Vol 1.cbz", "Saga", "1", "Saga"},
+		{"Saga Vol. 1.cbz", "Saga", "1", "Saga"},
+		{"Saga Volume 10.cbz", "Saga", "10", "Saga"},
+		{"Saga v02.cbz", "Saga", "2", "Saga"},
+		{"Saga v02 (2013) (digital).cbz", "Saga (2012)", "2", "Saga"},
+		{"100 Bullets v05.cbz", "100 Bullets", "5", "100 Bullets"},
+		{"52 v01.cbz", "52", "1", "52"},
+		{"Area 51 v01.cbz", "Area 51", "1", "Area 51"},
+		{"Invincible v02 Eight Is Enough.cbz", "Invincible", "2", "Invincible Eight Is Enough"},
+		{"Black Science v01 001-006.cbz", "Black Science", "1", "Black Science 001-006"},
+		{"DMZ v05 Book 3 Notes.cbz", "DMZ", "5", "DMZ Book 3 Notes"},
+		{"Batman Vol 1 The Court of Owls 2012.cbz", "Batman", "1", "Batman The Court of Owls 2012"},
+		{"Fall of X V2024.cbz", "Fall of X", "", "Fall of X"},
+		// An issue of a volume.
+		{"Batman v2 755.cbz", "Batman", "755", "Batman"},
+		{"Avengers V2024 169.cbz", "Avengers", "169", "Avengers"},
+		{"Batman 024 v2.cbz", "Batman", "24", "Batman"},
+		{"Naruto v01 c003.cbz", "Naruto", "3", "Naruto"},
+		// So many.
+		{"Wolverine 1 of 4.cbz", "Wolverine", "1", "Wolverine"},
+		{"Wolverine 01 of 04.cbz", "Wolverine", "1", "Wolverine"},
+		{"Wolverine 1 of 4 (1982).cbz", "Wolverine (1982)", "1", "Wolverine"},
+		{"Wolverine 01 (of 04) (1982).cbz", "Wolverine (1982)", "1", "Wolverine"},
+		{"Wolverine (1 of 4).cbz", "Wolverine", "1", "Wolverine"},
+		{"Wolverine 1 of 4 - Prologue.cbz", "Wolverine", "1", "Wolverine"},
+		{"100 Bullets 3 of 100.cbz", "100 Bullets", "3", "100 Bullets"},
+		// The title comes after the number.
+		{"Batman 024 Every Epilogue Part 2.cbz", "Batman", "24", "Batman"},
+		{"Batman 024 Every Epilogue Part 02.cbz", "Batman", "24", "Batman"},
+		{"Batman 24 Every Epilogue Part 2.cbz", "Batman", "24", "Batman"},
+		{"Batman 024 - Every Epilogue.cbz", "Batman (2016)", "24", "Batman"},
+		{"Batman 125 - Part 2.cbz", "Batman", "125", "Batman"},
+		{"Batman #24 Every Epilogue 2.cbz", "Batman", "24", "Batman"},
+		{"Batman 3 Jokers.cbz", "Batman", "3", "Batman"},
+		{"The Sandman 008 The Sound of Her Wings.cbz", "The Sandman (1989)", "8", "The Sandman"},
+		{"Batman 12 2016.cbz", "Batman", "12", "Batman"},
+		// Numbers in the title.
+		{"100 Bullets 001.cbz", "100 Bullets", "1", "100 Bullets"},
+		{"100 Bullets 12.cbz", "100 Bullets (1999)", "12", "100 Bullets"},
+		{"100 Bullets 12 The Pitch.cbz", "100 Bullets", "12", "100 Bullets"},
+		{"100 Bullets - First Shot.cbz", "100 Bullets", "", "100 Bullets - First Shot"},
+		{"52 001.cbz", "52", "1", "52"},
+		{"52 52.cbz", "52", "52", "52"},
+		{"300.cbz", "300", "", "300"},
+		{"Blade Runner 2049 03.cbz", "Blade Runner 2049", "3", "Blade Runner 2049"},
+		{"Blade Runner 2049.cbz", "Blade Runner 2049", "", "Blade Runner 2049"},
+		{"Spider-Man 2099 7.cbz", "Spider-Man 2099 (1992)", "7", "Spider-Man 2099"},
+		{"James Bond 007 012.cbz", "James Bond 007", "12", "James Bond 007"},
+		{"2000 AD 1950.cbz", "2000 AD", "1950", "2000 AD"},
+		// Other ways to write it.
+		{"Batman 001.cbz", "Batman 001", "1", "Batman"},
+		{"wolverine_002.cbz", "Wolverine", "2", "wolverine_002"},
+		{"AbsBat-15.cbz", "Absolute Batman", "15", "AbsBat-15"},
+		{"Batman Annual 003 (2019).cbz", "Batman (2016)", "3", "Batman Annual"},
+		{"Astérix 04 Gladiateur.cbz", "Astérix", "4", "Astérix"},
+		{"ナルト 012.cbz", "ナルト", "12", "ナルト"},
+	} {
+		list := ReadNumber(c.file, c.folder)
+		f := ParseFileIn(c.file, c.folder)
+		if got := NormalizeNumber(f.Number); list.Value != c.want || got != c.want {
+			t.Errorf("%q in %q: list %q, matcher %q, want %q", c.file, c.folder, list.Value, got, c.want)
+		}
+		if f.Series != c.series {
+			t.Errorf("%q in %q: series %q, want %q", c.file, c.folder, f.Series, c.series)
+		}
+		if list.Volume != f.IsCollection {
+			t.Errorf("%q: volume %v, collection %v", c.file, list.Volume, f.IsCollection)
+		}
+	}
+}
+
+// Without the folder, a number in the middle that may be the title's doesn't count.
+func TestParseFileAlone(t *testing.T) {
+	for _, c := range []struct{ file, number, series string }{
+		{"Wolverine 1 of 4.cbz", "1", "Wolverine"},
+		{"Batman 024 Every Epilogue Part 2.cbz", "024", "Batman"},
+		{"Batman 125 - Failsafe.cbz", "125", "Batman"},
+		{"Saga #7 Home.cbz", "7", "Saga"},
+		{"100 Bullets - First Shot.cbz", "", "100 Bullets - First Shot"},
+		{"100 Bullets 001.cbz", "001", "100 Bullets"},
+		{"Batman 8AU.cbz", "8AU", "Batman"},
+		{"300.cbz", "300", ""},
+	} {
+		if f := ParseFile(c.file); f.Number != c.number || f.Series != c.series {
+			t.Errorf("ParseFile(%q) = %q, %q; want %q, %q", c.file, f.Number, f.Series, c.number, c.series)
 		}
 	}
 }

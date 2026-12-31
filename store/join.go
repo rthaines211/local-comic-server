@@ -14,10 +14,11 @@ import (
 const JoinedRefusal = "This series is spread over several folders. Renaming and organizing it isn't supported yet."
 
 // InSubfolder reports whether an issue's file lives in a folder inside its
-// series' own folder ("Naruto/Volume 1" for the series "Naruto").
+// series' own folder ("Naruto/Volume 1" for the series "Naruto"), or below the
+// one its comics lie in ("Downloads/Saga 001" for a loose series).
 func InSubfolder(seriesFolder, issueID, filename, root string) bool {
 	dir := strings.ToLower(IssueDir(seriesFolder, issueID, filename, root))
-	return strings.HasPrefix(dir, strings.ToLower(filepath.Clean(seriesFolder))+string(filepath.Separator))
+	return strings.HasPrefix(dir, strings.ToLower(filepath.Clean(DiskFolder(seriesFolder)))+string(filepath.Separator))
 }
 
 // JoinedSeries reports whether any issue of the series lives in a folder

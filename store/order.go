@@ -35,7 +35,8 @@ var (
 // oddly named issues of it.
 //
 // A series with folders inside its own ("Naruto/Volume 1") keeps the order of
-// those folders, as numbers can start again in each.
+// those folders, as numbers can start again in each. Folders of one issue each
+// ("Saga/Saga 001") are no such folders.
 func SortIssues(seriesFolder string, issues []Issue) {
 	if !slices.ContainsFunc(issues, func(i Issue) bool { return inOwnSubfolder(seriesFolder, i) }) {
 		slices.SortStableFunc(issues, func(a, b Issue) int { return naturalCompare(a.Filename, b.Filename) })
@@ -44,7 +45,7 @@ func SortIssues(seriesFolder string, issues []Issue) {
 	}
 	for from := 0; from < len(issues); {
 		to := from + 1
-		for to < len(issues) && issueRelDir(issues[to]) == issueRelDir(issues[from]) {
+		for to < len(issues) && orderDir(seriesFolder, issues[to]) == orderDir(seriesFolder, issues[from]) {
 			to++
 		}
 		sortRun(issues[from:to])
@@ -64,10 +65,31 @@ func issueRelDir(iss Issue) string {
 	return ""
 }
 
+// orderDir is issueRelDir, or the folder above for a folder that holds one
+// issue of the series ("Saga/Saga 001 (2012)"), whose number goes on from the
+// others'.
+func orderDir(seriesFolder string, iss Issue) string {
+	dir := issueRelDir(iss)
+	if dir == "" || !IssueFolderOf(filepath.Base(dir), seriesFolder) {
+		return dir
+	}
+	if dir = filepath.ToSlash(filepath.Dir(dir)); dir == "." {
+		return ""
+	}
+	return dir
+}
+
+// IssueFolderOf reports whether a folder is named after one issue of the series
+// in seriesFolder.
+func IssueFolderOf(name, seriesFolder string) bool {
+	f, ok := parse.ParseIssueFolder(name)
+	return ok && parse.CanonicalKey(f.Series) == parse.CanonicalKey(parse.ParseFolder(strings.ReplaceAll(filepath.Base(seriesFolder), "_", " ")).Series)
+}
+
 // inOwnSubfolder is InSubfolder from the paths alone, without the library
 // folders: the series' folder ends in the first part of the issue's path.
 func inOwnSubfolder(seriesFolder string, iss Issue) bool {
-	parts := strings.Split(strings.ToLower(issueRelDir(iss)), "/")
+	parts := strings.Split(strings.ToLower(orderDir(seriesFolder, iss)), "/")
 	folder := strings.ToLower(filepath.ToSlash(DiskFolder(seriesFolder)))
 	for n := 1; n < len(parts); n++ {
 		if strings.HasSuffix(folder, "/"+strings.Join(parts[:n], "/")) {

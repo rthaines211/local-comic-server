@@ -552,7 +552,7 @@ func TestSetIssueNumberIfBlank(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for id, want := range map[string]string{"i1": "01", "i2": "7"} {
+	for id, want := range map[string]string{"i1": "1", "i2": "7"} {
 		var got string
 		if err := s.db.QueryRow(`SELECT number FROM issues WHERE id=?`, id).Scan(&got); err != nil {
 			t.Fatal(err)
@@ -585,7 +585,7 @@ func TestBackfillCollectionNumbers(t *testing.T) {
 		t.Fatalf("backfill rerun: %v", err)
 	}
 
-	for id, want := range map[string]string{"i1": "01", "i2": "05", "i3": "", "i4": "9"} {
+	for id, want := range map[string]string{"i1": "1", "i2": "5", "i3": "", "i4": "9"} {
 		var got string
 		if err := s.db.QueryRow(`SELECT COALESCE(number,'') FROM issues WHERE id=?`, id).Scan(&got); err != nil {
 			t.Fatal(err)

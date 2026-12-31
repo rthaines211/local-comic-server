@@ -1,7 +1,6 @@
 package store
 
 import (
-	"path/filepath"
 	"slices"
 )
 
@@ -9,15 +8,20 @@ import (
 // apart would lose: a name, an annual choice, or a match or details typed in
 // (SeriesClaims).
 func (s *Store) Decided(sr *Series) (bool, error) {
-	if sr.Name != filepath.Base(sr.FolderPath) {
+	if NameTyped(sr) {
 		return true, nil
 	}
 	c, err := s.SeriesClaims(sr.ID)
 	if err != nil || !c.Empty() {
 		return true, err
 	}
-	var chosen bool
-	err = s.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM series_annuals WHERE set_by = 'user' AND (annual_id = ?1 OR parent_id = ?1))`, sr.ID).Scan(&chosen)
+	return s.AnnualChosen(sr.ID)
+}
+
+// AnnualChosen reports whether the user said which series an annual of this one
+// is in, or that this one is in none.
+func (s *Store) AnnualChosen(id string) (chosen bool, err error) {
+	err = s.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM series_annuals WHERE set_by = 'user' AND (annual_id = ?1 OR parent_id = ?1))`, id).Scan(&chosen)
 	return chosen, err
 }
 

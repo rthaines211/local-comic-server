@@ -18,10 +18,6 @@ var (
 	yearRe = regexp.MustCompile(`\((19|20)\d{2}(\s*-\s*(19|20)\d{2})?\)`)
 	// Trailing volume marker: "v2", "Vol. 3", "Volume 10".
 	volRe = regexp.MustCompile(`(?i)\b(v|vol\.?|volume)\s*(\d+)\b`)
-	// Legacy numbering: a volume marker immediately followed by a bare issue
-	// number ("V2024 169", "V2 755"). The volume is noise; the issue number is
-	// what matters.
-	legacyRe = regexp.MustCompile(`(?i)\b(v|vol\.?|volume)\s*\d+\s+(\d+(?:\.\d+)?)\s*$`)
 	// A four-digit V-number is a year ("V2024"), never a volume.
 	yearVolRe = regexp.MustCompile(`(?i)\bv(19|20)\d{2}\b`)
 	// Issue number: "001", "#8", "12.1". Anchored to the end of the stem so a
@@ -82,7 +78,20 @@ func ParseFolder(name string) Folder {
 }
 
 // ParseFile extracts series, issue number and year from a comic filename.
-func ParseFile(name string) File {
+func ParseFile(name string) File { return ParseFileIn(name, "") }
+
+// ParseFileIn is ParseFile for a comic in the folder of a series (see
+// SeriesTitle). With it the number is always the one ReadNumber gives. Without
+// it, one in the middle of the name counts only when it's plain that it isn't
+// the title's: "Batman 024 Every Epilogue Part 2", "Saga #7 Home", but not
+// "100 Bullets - First Shot".
+func ParseFileIn(name, series string) File { return parseFile(name, series, true) }
+
+// EndTitle is the title a file name has before the number it ends with. A
+// number in the middle doesn't count, so "Batman 24 - Home" is all title.
+func EndTitle(name string) string { return parseFile(name, "", false).Series }
+
+func parseFile(name, series string, middle bool) File {
 	var f File
 	stem := strings.TrimSuffix(name, filepath.Ext(name))
 
@@ -106,16 +115,16 @@ func ParseFile(name string) File {
 		f.Format = "annual"
 	}
 
-	// Legacy numbering ("V2024 169") before the volume-marker rule, so the
-	// trailing issue number wins and the V-token is dropped. Go's regexp has
-	// no lookahead, so a captured number that is itself a 4-digit year
-	// ("V1 2018") is rejected here rather than in the pattern — that's not
-	// legacy numbering, it's a bare trailing year, and falls through to the
-	// yearVolRe/volRe path below like it always did.
-	if m := legacyRe.FindStringSubmatch(stem); m != nil && !isFourDigitYear(m[2]) {
-		f.Number = m[2]
-		stem = legacyRe.ReplaceAllString(stem, "")
-		f.Series = strings.TrimSpace(collapseSpaces(stem))
+	// "Batman v2 755", "Naruto v01 c003": issue 755 of the second volume.
+	vol := numVolRe.FindStringSubmatchIndex(stem)
+	n, ok := findNumber(stem, series)
+	if vol != nil && ok {
+		f.Number = n.raw
+		cut := min(vol[0], n.start)
+		if c := numChapterRe.FindStringSubmatchIndex(stem); c != nil && c[2] == n.start {
+			cut = min(cut, c[0])
+		}
+		f.Series = strings.TrimRight(collapseSpaces(stem[:cut]), " #")
 		return f
 	}
 	stem = yearVolRe.ReplaceAllString(stem, "")
@@ -133,22 +142,41 @@ func ParseFile(name string) File {
 		return f
 	}
 
-	stem = collapseSpaces(stem)
-	if m := numRe.FindStringSubmatch(stem); m != nil {
-		// "Devil's Reign TPB 2022" — an unparenthesised trailing year on a
-		// collection is its year, not issue #2022. Singles keep the number:
-		// legacy numbering runs past 1000 and never looks like a year.
-		if f.IsCollection && isFourDigitYear(m[1]) {
+	// The number ends the name, as it mostly does.
+	last := numRe.FindStringSubmatchIndex(stem)
+	if last != nil {
+		if raw := stem[last[2]:last[3]]; f.IsCollection && isFourDigitYear(raw) {
+			// "Devil's Reign TPB 2022" — an unparenthesised trailing year on a
+			// collection is its year, not issue #2022. Singles keep the number:
+			// legacy numbering runs past 1000 and never looks like a year.
 			if f.Year == 0 {
-				f.Year, _ = strconv.Atoi(m[1])
+				f.Year, _ = strconv.Atoi(raw)
 			}
-		} else {
+			n, ok = findNumber(stem[:last[0]], series)
+		} else if ok && n.start == last[2] {
+			n.raw = raw // "8AU"
+		}
+	}
+	word := ok && (n.start == 0 || strings.ContainsAny(stem[n.start-1:n.start], " #"))
+	switch {
+	case series == "" && !(middle && word && n.plain): // only what the end of the name says
+		if last != nil && !(f.IsCollection && isFourDigitYear(stem[last[2]:last[3]])) {
+			f.Number = stem[last[2]:last[3]]
+		}
+	case ok:
+		f.Number = n.raw
+	}
+	if f.Number == "" {
+		if m := numOfParenRe.FindStringSubmatch(name); m != nil {
 			f.Number = m[1]
 		}
-		stem = numRe.ReplaceAllString(stem, "")
 	}
-
-	f.Series = strings.TrimSpace(collapseSpaces(stem))
+	if before := strings.TrimRight(stem[:max(n.start, 0)], " #-–"); ok && f.Number == n.raw && word && before != "" && (last == nil || n.start != last[2]) {
+		stem = before
+	} else if last != nil && (series == "" || ok || f.IsCollection) { // else it's the title's
+		stem = strings.TrimRight(stem[:last[0]], " #")
+	}
+	f.Series = collapseSpaces(stem)
 	return f
 }
 
@@ -168,7 +196,7 @@ func collFormat(word string) string {
 }
 
 // isFourDigitYear reports whether s looks like a bare year (1900s/2000s),
-// used to keep legacyRe from swallowing a trailing year as an issue number.
+// so that it isn't taken for an issue number.
 func isFourDigitYear(s string) bool {
 	return len(s) == 4 && (strings.HasPrefix(s, "19") || strings.HasPrefix(s, "20"))
 }

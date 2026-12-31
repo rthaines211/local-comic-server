@@ -54,6 +54,18 @@ folder as one series, put a year in its name (`Crossover (2016)`), or number the
 files in reading order (`01 - Avengers 25.cbz`). One you matched or edited
 stays one series too.
 
+Downloads that come as one folder per issue (`Saga 001 (2012)`,
+`Saga 002 (2012)`) are one series, "Saga". Numbers without zeros or a `#` need
+three such folders, as `Fables 1` and `Fables 2` can be two books. A folder you
+matched to another book, or edited, stays a series of its own. Such a series
+has no folder of its own, so it can't be renamed or organized.
+
+A series is named after its folder, without what a download adds:
+`Saga_(2012)_(Digital)_(Zone-Empire)` shows as "Saga (2012)". The year in the
+name is the series' year when the comics don't give one. The number is read
+from the file name: 1 in `Wolverine 1 of 4`, 24 in
+`Batman 024 Every Epilogue Part 2`, and 2 in `Saga v02`. What you typed stays.
+
 A series can go on in a second comics folder: `Spawn` in one and `Spawn` in the
 other are one series when the folder has the same name and place in both. Two
 runs that share a folder name but not their years aren't mixed; only the one
@@ -76,7 +88,9 @@ annual came out, by the dates from matching or in the files' ComicInfo.xml.
 When no series or more than one fits, it stays a series of its own. You can
 take annuals out of a series, or put them in one, in SpinRack and LCS; a scan
 never changes your choice. Only the lists change: on disk, in matching and in
-renames the folder is still its own. SpinRack older than 1.3 lists them last,
+renames the folder is still its own. So LCS counts fewer series than you have
+folders; the status page and `/library/refresh/status` (`tucked_annuals`) say
+how many folders of annuals are shown inside other series. SpinRack older than 1.3 lists them last,
 under their file names.
 
 ## What LCS does

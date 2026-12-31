@@ -345,6 +345,7 @@ func (r *Runner) matchSeries(ctx context.Context, s store.Series, forcedSource, 
 	}
 
 	folder := parse.ParseFolder(baseName(s.FolderPath, s.Name))
+	title := seriesTitle(s, issues)
 	// The user picked "Batman Annual" for the folder "Batman Annual (2016)":
 	// its files are that volume's issues, not strays from another one.
 	ownAnnuals := forced != "" && r.annualVolume(folder, forcedSource, forced)
@@ -366,7 +367,7 @@ func (r *Runner) matchSeries(ctx context.Context, s store.Series, forcedSource, 
 			return matched, "", err
 		}
 
-		file := parse.ParseFile(filepath.Base(iss.Filename))
+		file := parse.ParseFileIn(filepath.Base(iss.Filename), title)
 		if err := r.recordParsedFormat(iss.ID, file); err != nil {
 			return matched, "", err
 		}
@@ -582,7 +583,7 @@ func (r *Runner) matchSeries(ctx context.Context, s store.Series, forcedSource, 
 				}
 				items = make([]unmatchedIssue, 0, len(issues))
 				for _, iss := range issues {
-					if f := parse.ParseFile(filepath.Base(iss.Filename)); !stray(f) {
+					if f := parse.ParseFileIn(filepath.Base(iss.Filename), title); !stray(f) {
 						items = append(items, unmatchedIssue{iss, f})
 					}
 				}
@@ -914,6 +915,15 @@ func (r *Runner) LookupIssue(source, upstreamID string) (*localcv.Issue, error) 
 		return iss, err
 	}
 	return r.cv.IssueByID(id)
+}
+
+// seriesTitle is what the series' folder says to parse.ParseFileIn.
+func seriesTitle(s store.Series, issues []store.Issue) string {
+	names := make([]string, len(issues))
+	for i, iss := range issues {
+		names[i] = filepath.Base(iss.Filename)
+	}
+	return parse.SeriesTitle(baseName(s.FolderPath, s.Name), names)
 }
 
 func baseName(path, fallback string) string {

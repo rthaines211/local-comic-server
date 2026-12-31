@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/rthaines211/gutter-server/match/parse"
 )
 
 type Series struct {
@@ -246,10 +248,7 @@ func (s *Store) SetIssueFormatIfBlank(issueID, format string) error {
 }
 
 // SetIssueNumberIfBlank records a parsed collection's volume number on an issue
-// that has none. The scanner's issueNumberFromFilename strips "v01" as a volume
-// marker and returns "" — correct for singles ("Batman v2 755" is issue 755),
-// wrong for a trade, where the volume number IS the number. parse.ParseFile
-// gets it right, so persist that here alongside the format.
+// that has none, one listed before the scan read volume numbers itself.
 //
 // Blank-only, like the format above: a user-edited or scanner-set number is
 // never overwritten. Needed because UpsertIssues writes number on INSERT only,
@@ -258,6 +257,7 @@ func (s *Store) SetIssueNumberIfBlank(issueID, number string) error {
 	if number == "" {
 		return nil
 	}
+	number = parse.TrimNumber(number)
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err

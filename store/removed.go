@@ -301,6 +301,9 @@ func (s *Store) RestoreRemoved(folder string) (done bool, err error) {
 	if err := putRowsBack(tx, removedTables, data); err != nil {
 		return false, err
 	}
+	if err := tidySeriesTx(tx, id); err != nil { // it can be from before an update
+		return false, err
+	}
 	if err := touchTx(tx, id); err != nil { // devices dropped it
 		return false, err
 	}

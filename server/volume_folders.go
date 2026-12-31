@@ -40,6 +40,7 @@ const (
 	volumeFolder
 	plainFolder
 	specialsFolder
+	issueFolder // see issue_folders.go
 )
 
 // classifyFolder says what a folder is to the folder above it, from the two
@@ -93,6 +94,7 @@ type seriesPart struct {
 	seriesEntry
 	kind   folderKind // specialsFolder wins over the volume it is in
 	volume float64    // volumeFolder only
+	number string     // issueFolder only
 }
 
 // partOf returns the series folder that dir belongs to, and dir as a part of
@@ -280,7 +282,7 @@ func adoptParts(st *store.Store, ids scanIDs, id string, head seriesEntry, parts
 			if !c.Within(keep) {
 				apart[pid] = true
 				note(fmt.Sprintf("keeping %s as its own series: it has its own match or edits", p.dir))
-			} else if err := st.JoinSeries(pid, id, head.dir, head.name, pid == carrier); err != nil {
+			} else if err := st.JoinSeries(pid, id, head.dir, store.SeriesName(head.name), pid == carrier); err != nil {
 				log.Printf("scanner: joining %s to %s: %v", pid, id, err)
 				apart[pid] = true
 			} else {
@@ -338,12 +340,13 @@ func (e seriesEntry) joinedFiles(skip func(string)) []comicFile {
 	seen := map[string]string{} // dedup key -> path of the kept copy, earlier twins only
 	for i, s := range append([]seriesEntry{e}, e.twins...) {
 		mine := map[string]string{}
-		add := func(dir string, comics []string, kind folderKind, volume float64) {
+		add := func(p seriesPart) {
+			dir, comics, volume := p.dir, p.comics, p.volume
 			rel, _ := filepath.Rel(s.comicsDir(), dir)
 			for _, c := range comics {
 				f := placed{comicFile: comicFile{root: s.root, dir: dir, name: c}, rank: 1, twin: i}
 				where := "folder:" + store.FoldName(rel)
-				switch kind {
+				switch p.kind {
 				case volumeFolder:
 					f.rank, f.volume = 0, volume
 					where = fmt.Sprintf("volume:%g", volume)
@@ -352,6 +355,11 @@ func (e seriesEntry) joinedFiles(skip func(string)) []comicFile {
 					}
 				case specialsFolder:
 					f.rank, f.special = 2, true
+				case issueFolder:
+					where = "folder:." // the series' own, as if it lay there
+					if len(comics) == 1 {
+						f.volumeNumber = p.number
+					}
 				default:
 					// "Naruto v11.cbz" beside "Volume 1" to "Volume 10".
 					if m := fnVolNumRe.FindStringSubmatch(c); volumes && m != nil {
@@ -371,7 +379,7 @@ func (e seriesEntry) joinedFiles(skip func(string)) []comicFile {
 						break
 					}
 				}
-				if dup != "" {
+				if dup != "" && !e.bothListed(path, dup) {
 					skip(fmt.Sprintf("skipping %s: same issue as %s", path, dup))
 					continue
 				}
@@ -381,9 +389,9 @@ func (e seriesEntry) joinedFiles(skip func(string)) []comicFile {
 				out = append(out, f)
 			}
 		}
-		add(s.comicsDir(), s.comics, plainFolder, 0)
+		add(seriesPart{seriesEntry: seriesEntry{dir: s.comicsDir(), comics: s.comics}, kind: plainFolder})
 		for _, p := range s.parts {
-			add(p.dir, p.comics, p.kind, p.volume)
+			add(p)
 		}
 		for k, v := range mine {
 			if _, ok := seen[k]; !ok {

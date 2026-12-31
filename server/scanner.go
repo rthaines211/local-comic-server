@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -125,19 +126,13 @@ func issueNumber(f comicFile, series string) string {
 	return f.volumeNumber // "" for most
 }
 
-// seriesTitle is the series' name for issueNumber, or "" when its comics are named
-// with only a number: then "52.cbz" in the folder "52" is number 52.
+// seriesTitle is the series' name for issueNumber: see parse.SeriesTitle.
 func seriesTitle(e seriesEntry, files []comicFile) string {
-	bare := 0
-	for _, f := range files {
-		if parse.BareNumber(f.name) {
-			bare++
-		}
+	names := make([]string, len(files))
+	for i, f := range files {
+		names[i] = f.name
 	}
-	if bare > 1 {
-		return ""
-	}
-	return e.name
+	return parse.SeriesTitle(e.name, names)
 }
 
 // inReadingOrder returns files in the order they are listed (store.SortIssues),
@@ -390,6 +385,11 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 	}
 	entries = joinVolumeFolders(st, ids, entries, isRoot, coverDir, protected, note)
 
+	entries, err = joinIssueFolders(st, ids, entries, isRoot, coverDir, protected, note)
+	if err != nil {
+		return abort("aborting: cannot join folders of one issue", fmt.Errorf("scanner: folders of one issue: %w", err))
+	}
+
 	// Two folders in one parent can slugify to one series id: Mylar's folder_format strips
 	// colons, so new issues land in "Rook Exodus (2024)" beside the organized
 	// "Rook: Exodus (2024)". The series row holds one primary folder — the one
@@ -451,6 +451,13 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		note(msg)
 	}
 	entries = deduped
+	for i := range entries {
+		if e := &entries[i]; len(e.twins) > 0 || len(e.parts) > 0 {
+			if e.listed, err = listedComics(st, ids.of(*e)); err != nil {
+				return abort("aborting: cannot read the database", fmt.Errorf("scanner: comics of %s: %w", e.dir, err))
+			}
+		}
+	}
 	if err := followMoves(st, ids, seen, entries, coverDir, protected, note); err != nil {
 		// Going on would drop the matches of whatever moved.
 		return abort("aborting: cannot follow moved folders", fmt.Errorf("scanner: moved folders: %w", err))
@@ -526,10 +533,7 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 			// and orphan progress.
 			// On failure leave the rows alone: the replace below would CASCADE
 			// them away. The next scan retries.
-			name := e.name
-			if existing.Name != filepath.Base(existing.FolderPath) {
-				name = existing.Name // typed in
-			}
+			name := store.NameAfterRename(existing, e.name)
 			if err := adoptCase(st, existing, e.dir, name, e.comics, coverDir); err != nil {
 				log.Printf("scanner: adopting folder case %s: %v", e.dir, err)
 				if ss != nil {
@@ -620,14 +624,14 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 
 		series := store.Series{
 			ID:         seriesID,
-			Name:       e.name,
+			Name:       store.SeriesName(e.name),
 			FolderPath: e.dir,
 			IssueCount: len(files),
 			CoverPath:  coverPath,
 			Writer:     m.Writer,
 			Penciller:  m.Penciller,
 			Publisher:  m.Publisher,
-			Year:       m.Year,
+			Year:       cmp.Or(m.Year, folderYear(e)),
 			CreatedAt:  oldestMtime(e), // ignored on re-scan (INSERT-only)
 		}
 
@@ -748,6 +752,9 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		// Only where annuals are shown; the scan itself is done.
 		log.Printf("scanner: putting annuals in their series: %v", err)
 	}
+	if in, err := st.AnnualParents(); err == nil && len(in) > 0 {
+		note(fmt.Sprintf("folders of annuals shown inside other series, which the library doesn't count: %d", len(in)))
+	}
 	return nil
 }
 
@@ -830,6 +837,20 @@ func withoutFormCopies(st *store.Store, e seriesEntry, sizes fileSizes, note fun
 		}
 	}
 	return slices.DeleteFunc(slices.Clone(e.comics), func(c string) bool { return drop[c] })
+}
+
+// folderYear is the year a series began, by the name of its folder, or of the
+// one that holds its issue 1. 0 when they don't say.
+func folderYear(e seriesEntry) int {
+	if y := parse.ParseFolder(e.name).Year; y != 0 {
+		return y
+	}
+	for _, p := range e.parts {
+		if p.kind == issueFolder && p.number == "1" {
+			return parse.ParseFolder(p.name).Year
+		}
+	}
+	return 0
 }
 
 // oldestMtime returns the earliest file-modification time among a series'
@@ -1227,8 +1248,9 @@ type seriesEntry struct {
 	comics []string // naturally sorted
 	root   string
 	twins  []seriesEntry
-	parts  []seriesPart // volume and Specials folders inside dir (joinVolumeFolders)
-	loose  bool         // comics lie in no folder of their own; dir is made up (store.LooseFolder)
+	parts  []seriesPart    // volume and Specials folders inside dir (joinVolumeFolders)
+	listed map[string]bool // paths of the comics its row has, when it has twins or parts
+	loose  bool            // comics lie in no folder of their own; dir is made up (store.LooseFolder)
 }
 
 // comicsDir is the folder on disk that holds e.comics.
@@ -1295,7 +1317,7 @@ func (e seriesEntry) files(skip func(string)) []comicFile {
 					break
 				}
 			}
-			if dup != "" {
+			if dup != "" && !e.bothListed(filepath.Join(dir, c), dup) {
 				skip(fmt.Sprintf("skipping %s: same issue as %s", filepath.Join(dir, c), dup))
 				continue
 			}
@@ -1315,6 +1337,13 @@ func (e seriesEntry) files(skip func(string)) []comicFile {
 		add(tw.root, tw.comicsDir(), tw.comics)
 	}
 	return out
+}
+
+// bothListed reports whether two comics that look like one issue have been
+// listed side by side. Then both stay: names are read better than they were,
+// and a comic someone is reading must not leave the list for that.
+func (e seriesEntry) bothListed(path, other string) bool {
+	return e.listed[path] && e.listed[other]
 }
 
 // insertByNumber appends f, or — for a twin's comic — inserts it before the
