@@ -226,6 +226,7 @@ func TestJoinedIssueFoldersStayTheirSeries(t *testing.T) {
 	if err := st.ReplaceIssues("one--one-chapter", issues); err != nil {
 		t.Fatal(err)
 	}
+	addUserRows(t, st)
 	for range 2 {
 		scan(t, srv, root)
 		wantSeries(t, st, "one--one-chapter")

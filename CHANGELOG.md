@@ -16,6 +16,14 @@
 - **More volume folders join their series.** Band 2, Tomo 1, Libro 2, T01,
   Book 3 and Chapter 5 do what Volume 1 did. One you matched to another book, or
   named yourself, stays apart.
+- **Folders inside a comic are its chapters.** A volume with its pages in folders
+  such as `Chapter 1` and `Chapter 2` lists them by name in SpinRack's Chapters.
+  Bookmarks in the comic's own details go first when it has some.
+- **The next two pages of a PDF are ready.** LCS draws them while you read, and
+  only then: pages someone asks for always go first.
+- **Page previews take 500 MB at most.** The small pictures you scroll through
+  stayed on the disk for ever. Now those of the comics nobody looked at for
+  longest go first, and are made again when you look.
 - **Scans are faster.** LCS reads six comics at once in a scan instead of one, so
   a library on a network share or a slow disk is ready about four times sooner.
   With `scan_file_delay_ms` set it still reads one at a time.
@@ -161,6 +169,8 @@
   never offered. It now looks at 100, for the same one lookup. When you search
   yourself, a year at the end works too: "Batman 2016". A series already in
   the Inbox keeps its old choices until you search there.
+- **The year in a folder's name decides more often.** `Batman (2011)` with all
+  its issues went to the Inbox because of longer reprints that began in 2012.
 - **More issue numbers are read from file names.** `Wolverine 1 of 4.cbz` is
   issue 1, `Batman 024 Every Epilogue Part 2.cbz` is 24, and collected volumes
   (`Saga Vol 1`, `Saga v02`) have their number right after the scan. The list
