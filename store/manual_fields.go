@@ -45,6 +45,28 @@ func markManual(tx *sql.Tx, table, keyCol, id string, cols ...string) error {
 	return err
 }
 
+// YearTyped is whether someone typed the year a series began.
+func (s *Store) YearTyped(seriesID string) (bool, error) {
+	var typed bool
+	err := s.db.QueryRow(`SELECT manual_fields LIKE '%"start_year"%' AND start_year > 0 FROM series_enrichment WHERE series_id = ?`, seriesID).Scan(&typed)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return typed, err
+}
+
+// noteTyped fills in manual_fields for rows made by typing before the columns
+// were noted, so that a match keeps what was typed. Which of the credits and
+// genres were typed isn't known, so both count.
+func noteTyped(db *sql.DB) error {
+	_, err := db.Exec(`UPDATE series_enrichment SET manual_fields = '["creators","genres"' ||
+		CASE WHEN description != '' THEN ',"description"' ELSE '' END ||
+		CASE WHEN publisher != '' THEN ',"publisher"' ELSE '' END ||
+		CASE WHEN start_year != 0 THEN ',"start_year"' ELSE '' END || ']'
+		WHERE status = 'manual' AND manual_fields IN ('', '[]')`)
+	return err
+}
+
 // typedInTx tells which series_enrichment columns of a series someone typed in.
 // "creators" is its writer and artist together.
 func typedInTx(tx *sql.Tx, seriesID string) (func(col string) bool, error) {

@@ -520,6 +520,10 @@ func migrate(db *sql.DB) error {
 		return err
 	}
 
+	if err := noteTyped(db); err != nil {
+		return err
+	}
+
 	if err := backfillCollectionNumbers(db); err != nil {
 		return err
 	}

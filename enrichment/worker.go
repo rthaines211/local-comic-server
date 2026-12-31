@@ -62,6 +62,12 @@ func (w *Worker) Start() {
 	if err := w.Store.ResetEnrichmentAttempts(); err != nil {
 		log.Printf("enrichment: %v", err)
 	}
+	if err := w.Store.RequeueTypedSeries(); err != nil {
+		log.Printf("enrichment: %v", err)
+	}
+	if err := w.fixExtras(); err != nil {
+		log.Printf("enrichment: %v", err)
+	}
 	go func() {
 		for {
 			did, err := w.processOne()
@@ -174,8 +180,8 @@ func (w *Worker) lookUp(state *store.EnrichmentState) error {
 		return w.apply(series, state.ChosenVolumeID, "confirmed")
 	}
 
-	want := WantedFor(series)
-	if want.Collected, err = w.collected(series); err != nil {
+	want, err := WantedFor(w.Store, series)
+	if err != nil {
 		return err
 	}
 	results, err := w.Client.SearchVolumes(want.Name)
@@ -204,20 +210,6 @@ func (w *Worker) lookUp(state *store.EnrichmentState) error {
 	}
 }
 
-// collected is whether every file of a series is a collected edition.
-func (w *Worker) collected(series *store.Series) (bool, error) {
-	issues, err := w.Store.ListIssues(series.ID)
-	if err != nil {
-		return false, err
-	}
-	for _, i := range issues {
-		if !isBook(series.FolderPath, i) {
-			return false, nil
-		}
-	}
-	return len(issues) > 0, nil
-}
-
 // NewCandidate is a volume as it's stored and offered.
 func NewCandidate(v comicvine.Volume) Candidate {
 	return Candidate{
@@ -240,23 +232,8 @@ func (w *Worker) stillQueued(seriesID string) bool {
 
 // apply fetches volume detail + issues and writes enrichment, then bumps
 // the series updated_at so delta sync carries the new fields to the app.
-//
-// Policy: if the series already has a series_enrichment row with status='manual'
-// (set by UpdateSeriesMetadata when the user edits creator/description fields),
-// the worker must not overwrite it. The series is marked 'skipped_manual' in
-// enrichment_state so it does not loop back into the queue.
+// What someone typed about the series stays (store.UpsertSeriesEnrichment).
 func (w *Worker) apply(series *store.Series, volumeID int, status string) error {
-	// Guard: never overwrite manual enrichment.
-	existing, err := w.Store.GetSeriesEnrichment(series.ID)
-	if err == nil && existing.Status == "manual" {
-		// Mark state so the worker doesn't keep retrying this series.
-		if serr := w.Store.SetEnrichmentStatus(series.ID, "skipped_manual"); serr != nil && !errors.Is(serr, store.ErrNotFound) {
-			return serr
-		}
-		log.Printf("enrichment: skipping %s — manual enrichment row preserved", series.ID)
-		return nil
-	}
-
 	vd, vines, err := w.fetch(volumeID)
 	if err != nil {
 		return err

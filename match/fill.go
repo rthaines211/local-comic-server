@@ -11,6 +11,7 @@ import (
 	"github.com/rthaines211/gutter-server/match/localcv"
 	"github.com/rthaines211/gutter-server/match/pagehash"
 	"github.com/rthaines211/gutter-server/match/parse"
+	"github.com/rthaines211/gutter-server/metadata"
 	"github.com/rthaines211/gutter-server/store"
 )
 
@@ -166,7 +167,7 @@ func (r *Runner) fillByHash(s store.Series, u unmatchedIssue, vid int64) (bool, 
 		return false, nil, nil // unreadable file: leave it to the number passes
 	}
 	up, err := r.cv.IssueByFirstPageMD5(sum)
-	if errors.Is(err, localcv.ErrNotFound) || (err == nil && isReprintPublisher(up.Publisher)) {
+	if errors.Is(err, localcv.ErrNotFound) || (err == nil && metadata.ReprintPublisher(up.Publisher)) {
 		return false, nil, nil
 	}
 	if err != nil {
