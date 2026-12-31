@@ -254,7 +254,7 @@ func vineHit(c enrichment.Candidate) VolumeHit {
 // vineCandidates are what a series could be, likeliest first. They're put in
 // order here, not only when they were looked up, because the series may have
 // more issues since.
-func vineCandidates(st store.EnrichmentState, s *store.Series) []VolumeHit {
+func (a *Admin) vineCandidates(st store.EnrichmentState, s *store.Series) []VolumeHit {
 	var cands []enrichment.Candidate
 	if err := json.Unmarshal([]byte(st.Candidates), &cands); err != nil {
 		return nil
@@ -263,7 +263,12 @@ func vineCandidates(st store.EnrichmentState, s *store.Series) []VolumeHit {
 	for _, c := range cands {
 		out = append(out, vineHit(c))
 	}
-	likeliestFirst([]enrichment.Wanted{enrichment.WantedFor(s)}, out)
+	want, err := enrichment.WantedFor(a.Store, s)
+	if err != nil {
+		log.Printf("match: %s: %v", s.ID, err)
+		return out
+	}
+	likeliestFirst([]enrichment.Wanted{want}, out)
 	return out
 }
 
@@ -281,7 +286,7 @@ func (a *Admin) vineReviewList(w http.ResponseWriter) {
 		}
 		it := ReviewItem{SeriesID: s.ID, Name: s.Name, State: store.MatchStateNoMatch, LocalCoverURL: "/library/" + s.ID + "/cover"}
 		if st.Status == "pending_review" {
-			it.Candidates = vineCandidates(st, s)
+			it.Candidates = a.vineCandidates(st, s)
 		}
 		if len(it.Candidates) > 0 {
 			g := it.Candidates[0]
@@ -381,7 +386,7 @@ func (a *Admin) vineConfirm(id string) error {
 	if err != nil {
 		return err
 	}
-	cands := vineCandidates(*st, s)
+	cands := a.vineCandidates(*st, s)
 	if st.Status != "pending_review" || len(cands) == 0 {
 		return ErrNoVolume
 	}

@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 )
@@ -56,13 +57,8 @@ func (s *Store) UpdateSeriesMetadata(seriesID string, p SeriesMetadataPatch) err
 
 	// Replace genres if provided.
 	if p.Genres != nil {
-		if _, err := tx.Exec(`DELETE FROM series_genres WHERE series_id = ?`, seriesID); err != nil {
+		if err := setGenresTx(tx, seriesID, typedGenres(*p.Genres)); err != nil {
 			return err
-		}
-		for _, g := range *p.Genres {
-			if _, err := tx.Exec(`INSERT INTO series_genres(series_id, genre) VALUES(?, ?)`, seriesID, g); err != nil {
-				return err
-			}
 		}
 	}
 
@@ -163,6 +159,20 @@ func (s *Store) UpdateSeriesMetadata(seriesID string, p SeriesMetadataPatch) err
 	}
 
 	return tx.Commit()
+}
+
+// typedGenres is a typed list with each genre once, however it's capitalized.
+// A list the table refused would come back from the device again and again, with
+// everything it still has to send stuck behind it.
+func typedGenres(genres []string) []string {
+	var out []string
+	for _, g := range genres {
+		g = strings.TrimSpace(g)
+		if g != "" && !slices.ContainsFunc(out, func(have string) bool { return strings.EqualFold(have, g) }) {
+			out = append(out, g)
+		}
+	}
+	return out
 }
 
 // SeriesIDForComic returns the series_id for the given comic (issue) ID.

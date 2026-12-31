@@ -49,8 +49,8 @@ type EnrichmentState struct {
 	//   enriched        — worker applied enrichment from ComicVine
 	//   unmatched       — no viable ComicVine match found
 	//   skipped         — explicitly skipped (e.g. series deleted during processing)
-	//   skipped_manual  — series_enrichment has status='manual'; worker will not
-	//                     overwrite user edits; terminal state for the worker
+	//   skipped_manual  — no longer set: older versions gave up on a series
+	//                     someone had typed a detail of (RequeueTypedSeries)
 	Status         string
 	Candidates     string // JSON array, '[]' when none
 	ChosenVolumeID int
@@ -198,6 +198,52 @@ func (s *Store) SetEnrichmentState(seriesID, status string, volumeID int) error 
 func (s *Store) ResetEnrichmentAttempts() error {
 	_, err := s.db.Exec(`UPDATE enrichment_state SET attempts = 0, last_attempt_at = 0 WHERE status = 'queued' AND attempts > 0`)
 	return err
+}
+
+// RequeueTypedSeries lets the series be looked up that older versions gave up
+// on because someone had typed one of their details. What was typed stays:
+// UpsertSeriesEnrichment keeps it.
+func (s *Store) RequeueTypedSeries() error {
+	_, err := s.db.Exec(`UPDATE enrichment_state SET status = 'queued', attempts = 0, last_attempt_at = 0 WHERE status = 'skipped_manual'`)
+	return err
+}
+
+// ListIssuesMatchedAlike returns the issues that have the same ComicVine issue
+// as another one of their series.
+func (s *Store) ListIssuesMatchedAlike() ([]Issue, error) {
+	rows, err := s.db.Query(`
+		SELECT i.id, i.series_id, i.filename, COALESCE(i.number, ''), COALESCE(i.format, '')
+		FROM issue_enrichment e JOIN issues i ON i.id = e.issue_id
+		WHERE e.comicvine_issue_id != 0 AND EXISTS (
+			SELECT 1 FROM issue_enrichment e2 JOIN issues i2 ON i2.id = e2.issue_id
+			WHERE e2.comicvine_issue_id = e.comicvine_issue_id AND i2.series_id = i.series_id AND i2.id != i.id)
+		ORDER BY i.series_id, i.position`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Issue
+	for rows.Next() {
+		var i Issue
+		if err := rows.Scan(&i.ID, &i.SeriesID, &i.Filename, &i.Number, &i.Format); err != nil {
+			return nil, err
+		}
+		out = append(out, i)
+	}
+	return out, rows.Err()
+}
+
+// ClearIssueMatchDetails is ClearMatchDetails for one issue.
+func (s *Store) ClearIssueMatchDetails(issueID string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := clearIssueMatchTx(tx, `issue_id = ?`, issueID); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // RequeueEnrichment resets a series for a fresh match (clears chosen volume
