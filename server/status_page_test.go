@@ -161,3 +161,10 @@ func TestStatusPageOpenedOnTheServerItself(t *testing.T) {
 		t.Errorf("in a container the address isn't known, got %s", body)
 	}
 }
+
+// Safari on an iPad reads this for the bar that gets or opens SpinRack.
+func TestStatusPageOpensSpinRack(t *testing.T) {
+	if body := statusBody(t, newTestServer(t), "/"); !strings.Contains(body, `<meta name="apple-itunes-app" content="app-id=6831270255">`) {
+		t.Errorf("no bar in %s", body[:600])
+	}
+}

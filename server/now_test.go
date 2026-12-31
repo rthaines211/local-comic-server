@@ -70,7 +70,7 @@ func readOn(out NowResponse, id string) *NowReading {
 
 func TestNowSaysWhoReadsWhat(t *testing.T) {
 	srv := nowServer(t)
-	at := time.Now()
+	at := time.Now().Add(-time.Second) // a time ahead of ours counts as now, and two in the same millisecond clash
 	putPage(t, srv, "ipad", "s12", 26, 52, at)
 	if r := readOn(askNow(t, srv), "ipad"); r == nil || !r.Reading || r.Title != "Saga #12" || r.Page != 27 || r.Total != 52 || r.ComicID != "s12" {
 		t.Fatalf("got %+v", r)

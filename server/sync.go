@@ -106,6 +106,14 @@ func (s *Server) HandleSync(w http.ResponseWriter, r *http.Request) {
 	if err != nil || sinceMs < 0 {
 		sinceMs = 0
 	}
+	// The library went back to a copy after this device synced: what it has may
+	// be newer than what is true here now, so it gets everything.
+	if back, err := s.Store.CameBackAt(); err != nil {
+		writeInternalError(w, err)
+		return
+	} else if !back.IsZero() && sinceMs <= back.UnixMilli() {
+		sinceMs = 0
+	}
 	since := sinceMs / 1000
 	if since > 0 {
 		// 1s overlap: updated_at has second resolution, so a write in the same
@@ -159,7 +167,7 @@ func (s *Server) HandleSync(w http.ResponseWriter, r *http.Request) {
 			Year:       series.Year,
 			CreatedAt:  series.CreatedAt.UTC().Format(time.RFC3339),
 			UpdatedAt:  series.UpdatedAt.UTC().Format(time.RFC3339),
-			Issues:     s.buildIssueList(series),
+			Issues:     s.issuesFor(r, series),
 
 			Description:  comicvine.StripHTML(series.Description),
 			annualFields: s.annualFieldsFor(series, annualLinks),
@@ -216,6 +224,10 @@ func (s *Server) HandleSync(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	progressIDs, err := s.Store.ListProgressComicIDs()
+	if isGuest(r) {
+		progressOut = progressOut[:0]
+		progressIDs, err = s.Store.ListIssueIDs() // see guest.go
+	}
 	if err != nil {
 		writeInternalError(w, err)
 		return

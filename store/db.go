@@ -37,6 +37,10 @@ func openProblem(dbPath, doing string, err error) error {
 }
 
 func NewStore(dbPath string) (*Store, error) {
+	return openStore(dbPath, true)
+}
+
+func openStore(dbPath string, copyOnUpdate bool) (*Store, error) {
 	// immediate: a transaction that reads first and writes later can't wait for
 	// another writer, it fails at once with "database is locked". Taking its turn at
 	// the start, it waits for up to the busy timeout.
@@ -45,9 +49,11 @@ func NewStore(dbPath string) (*Store, error) {
 		return nil, fmt.Errorf("opening database: %w", err)
 	}
 
-	if err := keepCopyOnUpdate(db, dbPath); err != nil {
-		db.Close()
-		return nil, openProblem(dbPath, "preparing for an update", err)
+	if copyOnUpdate {
+		if err := keepCopyOnUpdate(db, dbPath); err != nil {
+			db.Close()
+			return nil, openProblem(dbPath, "preparing for an update", err)
+		}
 	}
 
 	if err := migrate(db); err != nil {
@@ -146,6 +152,13 @@ func migrate(db *sql.DB) error {
 
 	-- When the library was last scanned from start to end.
 	CREATE TABLE IF NOT EXISTS last_scan (
+		one INTEGER PRIMARY KEY CHECK (one = 1),
+		at  INTEGER NOT NULL
+	);
+
+	-- When this file last took the place of a newer one. A device that synced
+	-- after the copy was made has to be told everything again.
+	CREATE TABLE IF NOT EXISTS restored (
 		one INTEGER PRIMARY KEY CHECK (one = 1),
 		at  INTEGER NOT NULL
 	);

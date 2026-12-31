@@ -45,6 +45,9 @@ func (s *Server) HandleGetReading(w http.ResponseWriter, r *http.Request) {
 		writeInternalError(w, err)
 		return
 	}
+	if isGuest(r) {
+		inProgress = nil
+	}
 
 	result := make([]ReadingProgressResponse, 0, len(inProgress))
 	for _, p := range inProgress {
