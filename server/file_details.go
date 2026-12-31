@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/rthaines211/gutter-server/archive"
@@ -154,16 +155,28 @@ func statStamp(path string) (f store.FileStamp) {
 type DetailsReader struct {
 	st       *store.Store
 	scanning func() bool
+	done     func()
 	wake     chan struct{}
+	busy     atomic.Bool
 }
 
-func StartDetailsReader(st *store.Store, scanning func() bool) *DetailsReader {
-	r := &DetailsReader{st, scanning, make(chan struct{}, 1)}
+// StartDetailsReader starts one. done, which may be nil, is called each time it
+// has been through the library.
+func StartDetailsReader(st *store.Store, scanning func() bool, done func()) *DetailsReader {
+	r := &DetailsReader{st: st, scanning: scanning, done: done, wake: make(chan struct{}, 1)}
 	r.Wake()
 	go func() {
 		for range r.wake {
+			r.busy.Store(true)
 			if err := ReadFileDetails(r.st, r.scanning); err != nil {
 				log.Printf("details: %v", err)
+			}
+			if len(r.wake) > 0 {
+				continue
+			}
+			r.busy.Store(false)
+			if r.done != nil {
+				r.done()
 			}
 		}
 	}()
@@ -172,11 +185,15 @@ func StartDetailsReader(st *store.Store, scanning func() bool) *DetailsReader {
 
 // Wake has it look for unread comics. Call it after every scan.
 func (r *DetailsReader) Wake() {
+	r.busy.Store(true)
 	select {
 	case r.wake <- struct{}{}:
 	default:
 	}
 }
+
+// Busy is whether it's reading, or about to.
+func (r *DetailsReader) Busy() bool { return r.busy.Load() }
 
 // readIssueDetails is readFileDetails for a comic of the series in folder. As in
 // the scan, its number counts only when the name has none that's sure.
@@ -235,6 +252,7 @@ func readFileDetails(path string) (d store.FileDetails, ok bool) {
 
 func fileDetails(info *metadata.ComicInfo) store.FileDetails {
 	d := store.FileDetails{
+		VineIssue: info.VineIssue, VineVolume: info.VineVolume,
 		Title: strings.TrimSpace(info.Title), Summary: strings.TrimSpace(info.Summary), Number: strings.TrimSpace(info.Number),
 		Writer: info.Writer, Penciller: info.Penciller, Publisher: metadata.CanonicalPublisher(info.Publisher),
 		Genres: collectGenres([]string{info.Genre}), Year: info.Year,

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/rthaines211/gutter-server/comicvine"
 	"github.com/rthaines211/gutter-server/enrichment"
 	"github.com/rthaines211/gutter-server/store"
 )
@@ -13,6 +14,15 @@ type EnrichmentStatusResponse struct {
 	Worker          string         `json:"worker"` // "running" | "no-key"
 	Counts          map[string]int `json:"counts"`
 	BudgetRemaining int            `json:"budget_remaining"`
+
+	// How far the library's lookups have come (only while the worker runs).
+	Total   int `json:"total"`
+	Waiting int `json:"waiting"`
+	// Why ComicVine didn't answer last time: "key" (it refused the API key),
+	// "limit" (the hour's requests are used up) or "down".
+	Problem string `json:"problem,omitempty"`
+	// When a paused worker goes on, in unix ms.
+	ContinuesAt int64 `json:"continues_at,omitempty"`
 }
 
 type PendingMatchResponse struct {
@@ -32,7 +42,21 @@ func (s *Server) HandleEnrichmentStatus(w http.ResponseWriter, r *http.Request) 
 	resp := EnrichmentStatusResponse{Worker: "no-key", Counts: counts}
 	if s.Enrichment != nil {
 		resp.Worker = "running"
-		resp.BudgetRemaining = s.Enrichment.Client.Available()
+		resp.BudgetRemaining = s.Enrichment.Client.Available(comicvine.Searches)
+		p, err := s.Enrichment.Progress()
+		if err != nil {
+			writeInternalError(w, err)
+			return
+		}
+		resp.Total, resp.Waiting, resp.ContinuesAt = p.Total, p.Waiting, p.ContinuesAt
+		switch problem := s.Enrichment.Problem(); {
+		case errors.Is(problem, comicvine.ErrKey):
+			resp.Problem = "key"
+		case errors.Is(problem, comicvine.ErrLimit):
+			resp.Problem = "limit"
+		case errors.Is(problem, comicvine.ErrDown):
+			resp.Problem = "down"
+		}
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(resp)
@@ -95,11 +119,11 @@ func (s *Server) HandleEnrichmentMatch(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, "volume_id must be >= 0")
 		return
 	}
-	// Note: the two writes below (DeleteSeriesEnrichment + SetEnrichmentStatus)
+	// Note: the two writes below (ClearMatchDetails + SetEnrichmentStatus)
 	// are not atomic, but the partial state is self-healing — a series with
-	// deleted enrichment but no status update will simply reappear in review.
+	// cleared enrichment but no status update will simply reappear in review.
 	if body.VolumeID == 0 {
-		if err := s.Store.DeleteSeriesEnrichment(id); err != nil {
+		if err := s.Store.ClearMatchDetails(id); err != nil {
 			writeInternalError(w, err)
 			return
 		}
@@ -122,7 +146,7 @@ func (s *Server) HandleEnrichmentMatch(w http.ResponseWriter, r *http.Request) {
 
 // HandleEnrichmentRequeue clears applied enrichment and re-matches from
 // scratch (recovery from a bad auto match). Note: a concurrent worker apply
-// can win the race between DeleteSeriesEnrichment and RequeueEnrichment; the
+// can win the race between ClearMatchDetails and RequeueEnrichment; the
 // user can simply requeue again if that happens.
 func (s *Server) HandleEnrichmentRequeue(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
@@ -134,7 +158,7 @@ func (s *Server) HandleEnrichmentRequeue(w http.ResponseWriter, r *http.Request)
 		writeInternalError(w, err)
 		return
 	}
-	if err := s.Store.DeleteSeriesEnrichment(id); err != nil {
+	if err := s.Store.ClearMatchDetails(id); err != nil {
 		writeInternalError(w, err)
 		return
 	}
