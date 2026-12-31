@@ -144,6 +144,11 @@
 
 ### Fixed
 
+- **Series with common names can be matched.** ComicVine knows 72 series named
+  just "Batman", and LCS looked at 30 of what it found, so DC's of 2016 was
+  never offered. It now looks at 100, for the same one lookup. When you search
+  yourself, a year at the end works too: "Batman 2016". A series already in
+  the Inbox keeps its old choices until you search there.
 - **More issue numbers are read from file names.** `Wolverine 1 of 4.cbz` is
   issue 1, `Batman 024 Every Epilogue Part 2.cbz` is 24, and collected volumes
   (`Saga Vol 1`, `Saga v02`) have their number right after the scan. The list

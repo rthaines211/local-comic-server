@@ -1,7 +1,6 @@
 package enrichment
 
 import (
-	"sort"
 	"strings"
 
 	"github.com/rthaines211/gutter-server/store"
@@ -67,7 +66,7 @@ func (w Wanted) Fit(v Facts) int {
 
 // Order puts the likeliest first. Ones that fit alike keep their order.
 func Order[T any](w Wanted, list []T, facts func(T) Facts) {
-	sort.SliceStable(list, func(i, j int) bool { return w.Fit(facts(list[i])) > w.Fit(facts(list[j])) })
+	Likeliest([]Wanted{w}, list, facts)
 }
 
 // Clear is true when the first of an ordered list can be pointed out as the

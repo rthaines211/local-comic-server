@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -55,8 +56,9 @@ func hitFacts(h VolumeHit) enrichment.Facts {
 }
 
 // likeliestFirst orders a series' choices, and marks the first if it's clear.
-func likeliestFirst(want enrichment.Wanted, hits []VolumeHit) {
-	enrichment.Order(want, hits, hitFacts)
+// A search can have two meanings: see enrichment.Typed.
+func likeliestFirst(want []enrichment.Wanted, hits []VolumeHit) {
+	enrichment.Likeliest(want, hits, hitFacts)
 	if len(hits) == 0 {
 		return
 	}
@@ -67,7 +69,7 @@ func likeliestFirst(want enrichment.Wanted, hits []VolumeHit) {
 			same = append(same, hitFacts(h))
 		}
 	}
-	hits[0].Likely = enrichment.Clear(want, same)
+	hits[0].Likely = slices.ContainsFunc(want, func(w enrichment.Wanted) bool { return enrichment.Clear(w, same) })
 }
 
 // RegisterAPI mounts the iPad review deck's JSON routes; the global
@@ -238,7 +240,7 @@ func (a *Admin) apiReviewSearch(w http.ResponseWriter, r *http.Request) {
 			})
 		}
 		if want != nil {
-			likeliestFirst(*want, hits)
+			likeliestFirst([]enrichment.Wanted{*want}, hits)
 		}
 	}
 	apiJSON(w, hits)

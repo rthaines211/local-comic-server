@@ -17,7 +17,6 @@ import (
 // faked in tests.
 type VineClient interface {
 	SearchVolumes(name string) ([]comicvine.Volume, error)
-	FindVolumes(query string, limit int) ([]comicvine.Volume, error)
 	GetVolume(id int) (*comicvine.VolumeDetail, error)
 	ListVolumeIssues(volumeID int) ([]comicvine.Issue, error)
 	RefreshVolumeIssues(volumeID int) ([]comicvine.Issue, error)

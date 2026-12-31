@@ -98,7 +98,9 @@ func TestWorkerLeavesRequestsForPeople(t *testing.T) {
 	if s, _ := st.GetEnrichmentState("saga"); s.Attempts != 0 {
 		t.Errorf("counted as an attempt: %+v", s)
 	}
-	if _, err := w.Search("saga"); err != nil {
+	searched := false
+	w.Client = &slowVine{fakeVine: fake, left: peopleReserve - 1, during: func() { searched = true }}
+	if _, err := w.Search("saga"); err != nil || !searched {
 		t.Errorf("a person's search: %v", err)
 	}
 }

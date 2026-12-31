@@ -198,31 +198,49 @@ func (r rawVolume) toVolume() Volume {
 	return v
 }
 
-// SearchVolumes is the search behind automatic matching. It asks for as many as
-// a person's search: with 10, the right one of a common name could be missing,
-// and another then looked like the only one.
-func (c *Client) SearchVolumes(name string) ([]Volume, error) { return c.FindVolumes(name, 30) }
+const (
+	// searchPage is the most volumes ComicVine puts in one answer. All of them
+	// cost the same one request, and a common name needs them: 72 volumes are
+	// named just Batman, and with 30 the one of 2016 wasn't among them.
+	searchPage  = 100
+	searchPages = 3
+)
 
-// FindVolumes returns up to limit volumes for a person's search.
-func (c *Client) FindVolumes(query string, limit int) ([]Volume, error) {
-	params := url.Values{
-		"format":     {"json"},
-		"resources":  {"volume"},
-		"query":      {query},
-		"limit":      {strconv.Itoa(limit)},
-		"field_list": {"id,name,start_year,publisher,count_of_issues,image,description"},
-	}
-	env, err := c.get("/search/", params)
-	if err != nil {
-		return nil, err
-	}
-	var raws []rawVolume
-	if err := json.Unmarshal(env.Results, &raws); err != nil {
-		return nil, err
-	}
-	vols := make([]Volume, 0, len(raws))
-	for _, r := range raws {
-		vols = append(vols, r.toVolume())
+// SearchVolumes returns the volumes ComicVine finds for a name, in its order:
+// ones named just that come first. One request, or more when those alone fill
+// a page.
+func (c *Client) SearchVolumes(name string) ([]Volume, error) {
+	var vols []Volume
+	seen := map[int]bool{}
+	for page := 1; page <= searchPages; page++ {
+		params := url.Values{
+			"format":     {"json"},
+			"resources":  {"volume"},
+			"query":      {name},
+			"limit":      {strconv.Itoa(searchPage)},
+			"field_list": {"id,name,start_year,publisher,count_of_issues,image,description"},
+		}
+		if page > 1 {
+			// Not offset, which this one resource ignores.
+			params.Set("page", strconv.Itoa(page))
+		}
+		env, err := c.get("/search/", params)
+		if err != nil {
+			return nil, err
+		}
+		var raws []rawVolume
+		if err := json.Unmarshal(env.Results, &raws); err != nil {
+			return nil, err
+		}
+		for _, r := range raws {
+			if !seen[r.ID] {
+				seen[r.ID] = true
+				vols = append(vols, r.toVolume())
+			}
+		}
+		if len(raws) < searchPage || !strings.EqualFold(strings.TrimSpace(raws[len(raws)-1].Name), strings.TrimSpace(name)) {
+			break
+		}
 	}
 	return vols, nil
 }

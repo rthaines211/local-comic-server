@@ -1,0 +1,108 @@
+// Package testvine stands in for ComicVine in tests of names many volumes have.
+package testvine
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/rthaines211/gutter-server/comicvine"
+)
+
+// Site answers searches the way ComicVine was seen to on 2026-12-31: at most
+// 100 at a time, volumes named just what was asked for first, further pages by
+// page and not by offset. Any of the words is enough. That names with more of
+// the words come before others is a guess.
+type Site struct {
+	Vols  []comicvine.Volume
+	Asked []string // the searches
+}
+
+// Add makes a volume and returns its id.
+func (s *Site) Add(name string, year, issues int, publisher string) int {
+	id := len(s.Vols) + 1
+	s.Vols = append(s.Vols, comicvine.Volume{ID: id, Name: name, StartYear: year, CountOfIssues: issues, Publisher: publisher})
+	return id
+}
+
+// AddBatmen makes 72 volumes named Batman, DC's of 2016 38th as ComicVine had
+// it, and more with other names than fit on a page.
+func (s *Site) AddBatmen() (dc2016, dc2011 int) {
+	s.Add("Batman", 1940, 716, "DC Comics")
+	dc2011 = s.Add("Batman", 2011, 53, "DC Comics")
+	for i := range 35 {
+		s.Add("Batman", 1950+i, 3+i%9, "Elsewhere")
+	}
+	dc2016 = s.Add("Batman", 2016, 163, "DC Comics")
+	for i := range 34 {
+		s.Add("Batman", 1985+i%24, 2+i%7, "Elsewhere")
+	}
+	for i := range 150 {
+		s.Add(fmt.Sprintf("Batman: Tale %d", i), 1990+i%30, 1+i%6, "DC Comics")
+	}
+	for i := range 110 {
+		s.Add(fmt.Sprintf("Convention 2016 Guide %d", i), 2016, 1, "Elsewhere")
+	}
+	return dc2016, dc2011
+}
+
+// Client is a ComicVine client that asks the site.
+func (s *Site) Client(t *testing.T) *comicvine.Client {
+	t.Helper()
+	srv := httptest.NewServer(s)
+	t.Cleanup(srv.Close)
+	c := comicvine.New("k", t.TempDir())
+	c.BaseURL = srv.URL
+	return c
+}
+
+func (s *Site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	if id, ok := strings.CutPrefix(r.URL.Path, "/volume/4050-"); ok {
+		n, _ := strconv.Atoi(strings.Trim(id, "/"))
+		fmt.Fprintf(w, `{"status_code":1,"results":%s}`, volume(s.Vols[n-1]))
+		return
+	}
+	if r.URL.Path != "/search/" {
+		fmt.Fprint(w, `{"status_code":1,"results":[]}`)
+		return
+	}
+	s.Asked = append(s.Asked, q.Get("query"))
+	words := strings.Fields(strings.ToLower(q.Get("query")))
+	ranks := make([][]string, len(words)+2)
+	total := 0
+	for _, v := range s.Vols {
+		name, n := strings.ToLower(v.Name), 0
+		for _, word := range words {
+			if strings.Contains(name, word) {
+				n++
+			}
+		}
+		if n == 0 {
+			continue
+		}
+		if name == strings.Join(words, " ") {
+			n++
+		}
+		ranks[len(words)+1-n] = append(ranks[len(words)+1-n], volume(v))
+		total++
+	}
+	var hits []string
+	for _, r := range ranks {
+		hits = append(hits, r...)
+	}
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	limit = min(limit, 100)
+	page, _ := strconv.Atoi(q.Get("page"))
+	from := min(total, (max(page, 1)-1)*limit)
+	fmt.Fprintf(w, `{"status_code":1,"number_of_total_results":%d,"results":[%s]}`,
+		total, strings.Join(hits[from:min(total, from+limit)], ","))
+}
+
+func volume(v comicvine.Volume) string {
+	return fmt.Sprintf(`{"id":%d,"name":%q,"start_year":"%d","publisher":{"name":%q},"count_of_issues":%d}`,
+		v.ID, v.Name, v.StartYear, v.Publisher, v.CountOfIssues)
+}
