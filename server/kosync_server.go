@@ -253,6 +253,9 @@ func rawProgressResponse(p *store.KosyncProgress) kosync.ProgressResponse {
 // kosyncPageCount returns a comic's real page count (the archive's image
 // entries, which is what KOReader pages through), caching it.
 func (s *Server) kosyncPageCount(comicID string) int {
+	if n := s.Store.FilePages(comicID); n > 0 {
+		return n
+	}
 	if s.Cache != nil {
 		if v, ok := s.Cache.Get(s.opdsPageCountKey(comicID)); ok {
 			if n, ok := v.(int); ok && n > 0 {

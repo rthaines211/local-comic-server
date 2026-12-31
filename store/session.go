@@ -129,42 +129,47 @@ func (s *Store) SessionStats() (*SessionStats, error) {
 	return &stats, nil
 }
 
-func (s *Store) PagesPerDay(days int) ([]DailyPages, error) {
-	now := time.Now().UTC()
-	cutoff := now.AddDate(0, 0, -(days - 1)).Format(sqliteDatetimeFmt)
+// eachSession calls f with when each session began, by this computer's clock,
+// and its pages, the oldest one first. Days and hours are worked out from that
+// here, not in SQL: its days are London's.
+func (s *Store) eachSession(since time.Time, f func(began time.Time, pages int)) error {
+	rows, err := s.db.Query(`SELECT started_at, pages_read FROM reading_sessions WHERE started_at >= ? ORDER BY started_at`,
+		since.UTC().Format(sqliteDatetimeFmt))
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var began time.Time
+		var pages int
+		if err := rows.Scan(&began, &pages); err != nil {
+			return err
+		}
+		f(began.In(time.Local), pages)
+	}
+	return rows.Err()
+}
 
-	rows, err := s.db.Query(`
-		SELECT DATE(started_at) AS day, SUM(pages_read)
-		FROM reading_sessions
-		WHERE started_at >= ?
-		GROUP BY day
-		ORDER BY day ASC
-	`, cutoff)
+// PagesPerDay gives the pages read on each of the last days, today last.
+func (s *Store) PagesPerDay(days int) ([]DailyPages, error) {
+	return s.pagesPerDay(days, time.Now())
+}
+
+func (s *Store) pagesPerDay(days int, now time.Time) ([]DailyPages, error) {
+	// Noon, because a clock change can skip midnight.
+	y, m, d := now.In(time.Local).Date()
+	day := func(i int) time.Time { return time.Date(y, m, d-(days-1-i), 12, 0, 0, 0, time.Local) }
+	pages := map[string]int{}
+	err := s.eachSession(day(0).AddDate(0, 0, -1), func(began time.Time, n int) {
+		pages[began.Format(time.DateOnly)] += n
+	})
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-
-	// Collect DB results into a map
-	dayMap := make(map[string]int)
-	for rows.Next() {
-		var date string
-		var pages int
-		if err := rows.Scan(&date, &pages); err != nil {
-			return nil, err
-		}
-		dayMap[date] = pages
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-
-	// Zero-fill all days in range
 	result := make([]DailyPages, days)
-	for i := 0; i < days; i++ {
-		date := now.AddDate(0, 0, -(days - 1 - i)).Format("2006-01-02")
-		pages := dayMap[date]
-		result[i] = DailyPages{Date: date, Pages: pages}
+	for i := range result {
+		date := day(i).Format(time.DateOnly)
+		result[i] = DailyPages{Date: date, Pages: pages[date]}
 	}
 	return result, nil
 }
@@ -310,62 +315,30 @@ func (s *Store) TopSessionPublishers(limit int) ([]NameCount, error) {
 	return results, nil
 }
 
+// SessionDays lists the days with a session, oldest first, each as midnight UTC
+// of its date: a day by the local clock can have 23 or 25 hours.
 func (s *Store) SessionDays() ([]time.Time, error) {
-	rows, err := s.db.Query(`
-		SELECT DISTINCT DATE(started_at, 'localtime') AS day
-		FROM reading_sessions
-		ORDER BY day ASC
-	`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
 	var days []time.Time
-	for rows.Next() {
-		var dateStr string
-		if err := rows.Scan(&dateStr); err != nil {
-			return nil, err
+	err := s.eachSession(time.Time{}, func(began time.Time, _ int) {
+		y, m, d := began.Date()
+		day := time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+		if len(days) == 0 || day.After(days[len(days)-1]) {
+			days = append(days, day)
 		}
-		t, err := time.ParseInLocation("2006-01-02", dateStr, time.Local)
-		if err != nil {
-			return nil, err
-		}
-		days = append(days, t)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return days, nil
+	})
+	return days, err
 }
 
 func (s *Store) HourHistogram() ([]HourPages, error) {
-	rows, err := s.db.Query(`
-		SELECT CAST(strftime('%H', started_at, 'localtime') AS INTEGER) AS h,
-		       SUM(pages_read) AS pages
-		FROM reading_sessions
-		GROUP BY h
-	`)
+	result := make([]HourPages, 24)
+	for h := range result {
+		result[h].Hour = h
+	}
+	err := s.eachSession(time.Time{}, func(began time.Time, pages int) {
+		result[began.Hour()].Pages += pages
+	})
 	if err != nil {
 		return nil, err
-	}
-	defer rows.Close()
-
-	pagesByHour := make(map[int]int, 24)
-	for rows.Next() {
-		var h, pages int
-		if err := rows.Scan(&h, &pages); err != nil {
-			return nil, err
-		}
-		pagesByHour[h] = pages
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-
-	result := make([]HourPages, 24)
-	for h := 0; h < 24; h++ {
-		result[h] = HourPages{Hour: h, Pages: pagesByHour[h]}
 	}
 	return result, nil
 }

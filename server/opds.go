@@ -432,13 +432,16 @@ func (s *Server) opdsPageCountKey(id string) string {
 	return fmt.Sprintf("opds:pages:%s:%d:%d", id, f.Size, f.MTime)
 }
 
-// opdsPageCount returns an issue's page count without slow work: a cached
-// count, then (not for CBR) opening the file, which reads just its index, then
-// the reader's own total from reading progress. CBR, CB7 and CBT counts aren't computed
-// here because opening one may extract the whole archive; those issues get a
-// PSE link once they've been opened (progress or cache), and are always
-// downloadable.
+// opdsPageCount returns an issue's page count without slow work: the one kept
+// since the scan, a cached one, then (not for CBR) opening the file, which reads
+// just its index, then the reader's own total from reading progress. CBR, CB7
+// and CBT counts aren't computed here because opening one may extract the whole
+// archive; before the scan has counted those, they get a PSE link once they've
+// been opened (progress or cache), and are always downloadable.
 func (s *Server) opdsPageCount(id, filename string, p *store.Progress) int {
+	if n := s.Store.FilePages(id); n > 0 {
+		return n
+	}
 	if s.Cache != nil {
 		if v, ok := s.Cache.Get(s.opdsPageCountKey(id)); ok {
 			if n, ok := v.(int); ok {
