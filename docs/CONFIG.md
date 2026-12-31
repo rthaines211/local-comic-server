@@ -246,12 +246,20 @@ AVIF pages are sent as they
 are: iPads and iPhones show them, and so do Macs and today's browsers, but another
 reader app may not.
 
+The sizes of a comic's pages (`/comics/{id}/manifest`) are measured once and kept
+beside its page previews, so a thick book opens fast the next time too. A changed
+file is measured again.
+
 ## PDFs
 
 LCS draws each PDF page as a JPEG the first time it's asked for (2048 pixels
 wide, or 3072 high for a two-page spread) and keeps it in the disk cache. While
 you read, it draws the next two pages ahead, so that they are ready when you
 turn to them.
+
+`/comics/{id}/pages/{n}?zoom=2` gives a page drawn twice as large, for reading it
+up close. LCS for Mac asks for one when you zoom in. `/comics/{id}/manifest` says
+`"zoom": 2` for a comic that has them; every other comic's pages come as they are.
 
 - When a folder has `X 001.pdf` beside `X 001.cbz` or `X 001.cbr`, only the CBZ
   or CBR is listed: it has the original images.
@@ -260,7 +268,7 @@ turn to them.
 - A PDF has no ComicInfo.xml, so its series and number come from the folder
   and file name, and writeback leaves the file alone. The first-page match
   against a ComicVine dump doesn't work for PDFs either; matching by name does.
-- Drawing takes up to about 0.5 GB of memory. On the first PDF after an
+- Drawing takes up to about 0.5 GB of memory, 0.65 for a page twice as large. On the first PDF after an
   install, LCS prepares its PDF engine, which takes a few seconds.
 
 ## ePUBs
