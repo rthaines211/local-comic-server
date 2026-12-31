@@ -5,6 +5,7 @@ import (
 	"encoding/xml"
 	"io"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -12,6 +13,12 @@ import (
 type Chapter struct {
 	Page  int    `json:"page"`
 	Title string `json:"title"`
+}
+
+// Arc is a story a comic is part of. Number is its place in it, "" when unknown.
+type Arc struct {
+	Name   string `json:"name"`
+	Number string `json:"number,omitempty"`
 }
 
 type ComicInfo struct {
@@ -53,12 +60,19 @@ type ComicInfo struct {
 	// them (vineNumbers).
 	VineIssue  int `xml:"-" json:"-"`
 	VineVolume int `xml:"-" json:"-"`
+
+	// Arcs are the stories the comic is part of.
+	Arcs []Arc `xml:"-" json:"-"`
+
+	// FrontCover is the page that is marked as the front cover, when that isn't
+	// the first one: taggers mark that one without anyone asking.
+	FrontCover int `xml:"-" json:"-"`
 }
 
 // ParseComicInfo reads a ComicInfo.xml for showing. It takes what it can: a
 // field that makes no sense (a year of "2016?") is left out and the rest used.
 // An error means that nothing could be read. For writing, UpdateComicInfo is
-// stricter.
+// stricter. A MetronInfo.xml is understood as well.
 func ParseComicInfo(data []byte) (*ComicInfo, error) {
 	text, _, err := toUTF8(data)
 	if err != nil {
@@ -66,6 +80,9 @@ func ParseComicInfo(data []byte) (*ComicInfo, error) {
 	}
 	if len(bytes.TrimSpace(text)) == 0 {
 		return &ComicInfo{}, nil
+	}
+	if isMetronInfo(text) {
+		return parseMetronInfo(dropBadChars(text))
 	}
 	// Numbers are read as text: one bad one would end the whole read.
 	var doc struct {
@@ -77,9 +94,12 @@ func ParseComicInfo(data []byte) (*ComicInfo, error) {
 		Manga     string `xml:"Manga"`
 		Notes     string `xml:"Notes"`
 		Web       string `xml:"Web"`
+		Arc       string `xml:"StoryArc"`
+		ArcNumber string `xml:"StoryArcNumber"`
 		Pages     []struct {
 			Image    string `xml:"Image,attr"`
 			Bookmark string `xml:"Bookmark,attr"`
+			Type     string `xml:"Type,attr"`
 		} `xml:"Pages>Page"`
 	}
 	d := xml.NewDecoder(bytes.NewReader(dropBadChars(text)))
@@ -94,17 +114,50 @@ func ParseComicInfo(data []byte) (*ComicInfo, error) {
 	info.PageCount = number(doc.PageCount)
 	info.RightToLeft = strings.EqualFold(strings.TrimSpace(doc.Manga), "YesAndRightToLeft")
 	info.VineIssue, info.VineVolume = vineNumbers(doc.Notes, doc.Web)
+	info.Arcs = storyArcs(doc.Arc, doc.ArcNumber)
+	covers := false
 	for _, p := range doc.Pages {
-		if p.Bookmark == "" {
-			continue
-		}
 		page, err := strconv.Atoi(strings.TrimSpace(p.Image))
 		if err != nil && p.Image != "" || page < 0 {
+			continue
+		}
+		// Of more than one the first is.
+		if !covers && slices.ContainsFunc(strings.Fields(p.Type), func(t string) bool { return strings.EqualFold(t, "FrontCover") }) {
+			covers = true
+			info.FrontCover = page
+		}
+		if p.Bookmark == "" {
 			continue
 		}
 		info.Chapters = append(info.Chapters, Chapter{Page: page, Title: p.Bookmark})
 	}
 	return &info, nil
+}
+
+// storyArcs splits "Knightfall, Knightquest" with "3, 1". A comma can also be in
+// the name: one number is of one story.
+func storyArcs(names, numbers string) (out []Arc) {
+	split := func(s string) (out []string) {
+		for _, p := range strings.Split(s, ",") {
+			out = append(out, strings.TrimSpace(p))
+		}
+		return out
+	}
+	arcs, places := split(names), split(numbers)
+	if len(places) == 1 && places[0] != "" {
+		arcs = []string{strings.TrimSpace(names)}
+	}
+	for i, name := range arcs {
+		if name == "" {
+			continue
+		}
+		a := Arc{Name: name}
+		if len(places) == len(arcs) {
+			a.Number = places[i]
+		}
+		out = append(out, a)
+	}
+	return out
 }
 
 // number is 0 for what isn't one, and for the -1 that taggers write for unknown.

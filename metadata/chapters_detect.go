@@ -12,7 +12,7 @@ import (
 type Candidate struct {
 	Page       int    `json:"page"`
 	Title      string `json:"title"`
-	Source     string `json:"source"`     // comicinfo|folder|filename|ocr
+	Source     string `json:"source"`     // comicinfo|contents|folder|filename|ocr
 	Confidence string `json:"confidence"` // high|medium|low
 }
 
