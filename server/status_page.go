@@ -60,9 +60,12 @@ func (s *Server) HandleStatusPage(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	source, exact := admin.SourceURL()
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	statusPageTmpl.Execute(w, map[string]any{
 		"Version":    admin.Version,
+		"Source":     source,
+		"Exact":      exact,
 		"Scanning":   snap.IsScanning,
 		"Scanned":    snap.Scanned,
 		"Total":      snap.Total,
@@ -98,6 +101,9 @@ var inContainer = func() bool {
 	}
 	return false
 }
+
+// InContainer reports whether this runs in Docker or the like.
+func InContainer() bool { return inContainer() }
 
 // network is one of the computer's network connections with an address on it.
 type network struct {

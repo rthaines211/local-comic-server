@@ -88,6 +88,45 @@
         <div class="kv"><span class="kv-key">Tables</span><span class="kv-val">{{$d.Database.Tables}}</span></div>
       </div>
     </div>
+
+    <div class="card-sm">
+      <div class="stat-label">Disk space</div>
+      <div class="mt-10 flex-col" style="gap:4px">
+        <div class="kv"><span class="kv-key">Covers</span><span class="kv-val" id="st-covers">…</span></div>
+        <div class="kv"><span class="kv-key">Unpacked pages</span><span class="kv-val" id="st-pages">…</span></div>
+      </div>
+      <label style="display:flex;align-items:center;gap:8px;margin:10px 0;font-size:12.5px;color:var(--text-secondary)">
+        Pages take at most <select id="st-limit" class="config-input" style="width:auto" disabled></select>
+      </label>
+      <p id="st-note" style="font-size:12.5px;color:var(--text-secondary);margin-bottom:10px">LCS makes these pictures again when they are needed.</p>
+      <button type="button" class="btn btn-sm" id="st-clear" disabled>Clear</button>
+    </div>
   </div>
 </div>
+<script>
+(() => {
+  const at = (id) => document.getElementById('st-' + id);
+  const size = (n) => n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : Math.ceil(n / 1e6) + ' MB';
+  async function ask(method, body) {
+    at('clear').disabled = at('limit').disabled = true;
+    try {
+      const res = await fetch('/library/storage', { method, body: body && JSON.stringify(body) });
+      if (!res.ok) throw 0;
+      const r = await res.json();
+      at('covers').textContent = size(r.covers);
+      at('pages').textContent = size(r.pages);
+      const limits = [1, 2, 5, 10, 20, 50];
+      if (!limits.includes(r.limit_gb)) limits.push(r.limit_gb);
+      at('limit').replaceChildren(...limits.sort((a, b) => a - b).map((n) => new Option(n + ' GB', n, false, n === r.limit_gb)));
+      if (method === 'DELETE') at('note').textContent = 'Cleared. Comics that are open now keep their pages.';
+    } catch (e) {
+      at('note').textContent = 'LCS could not answer. Try again.';
+    }
+    at('clear').disabled = at('limit').disabled = false;
+  }
+  at('clear').onclick = () => ask('DELETE');
+  at('limit').onchange = () => ask('PUT', { limit_gb: Number(at('limit').value) });
+  ask('GET');
+})();
+</script>
 {{end}}

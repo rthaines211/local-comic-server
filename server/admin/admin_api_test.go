@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -331,5 +333,47 @@ func TestAPIRemoveLastDir(t *testing.T) {
 	last := e.a.Config.Snapshot().ComicDirs[0]
 	if w := e.do("DELETE", "/admin/dirs?dir="+last, ""); w.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d: %s", w.Code, w.Body)
+	}
+}
+
+func TestAPIQuietHours(t *testing.T) {
+	e, _, _ := wbEnv(t)
+	hours := func(w *httptest.ResponseRecorder) any { t.Helper(); return decodeMap(t, w.Body.Bytes())["quiet_hours"] }
+	if got := hours(e.do("GET", "/admin/scan/schedule", "")); got != "" {
+		t.Errorf("at first %v", got)
+	}
+	e.do("PUT", "/admin/scan/schedule", `{"interval":"6h0m0s"}`)
+	w := e.do("PUT", "/admin/scan/schedule", `{"quiet_hours":"01:00-07:00"}`)
+	if got := decodeMap(t, w.Body.Bytes()); w.Code != http.StatusOK || got["quiet_hours"] != "01:00-07:00" || got["interval"] != "6h0m0s" {
+		t.Errorf("%d %v", w.Code, got)
+	}
+	// An app from before the quiet hours changes the interval and leaves them.
+	if got := hours(e.do("PUT", "/admin/scan/schedule", `{"interval":"1h0m0s"}`)); got != "01:00-07:00" {
+		t.Errorf("after an interval %v", got)
+	}
+	if w := e.do("PUT", "/admin/scan/schedule", `{"quiet_hours":"whenever"}`); w.Code != http.StatusBadRequest {
+		t.Errorf("junk: %d", w.Code)
+	}
+	if got := hours(e.do("PUT", "/admin/scan/schedule", `{"quiet_hours":"off"}`)); got != "" {
+		t.Errorf("off: %v", got)
+	}
+
+	// The console's form.
+	form := func(from, to string) string {
+		t.Helper()
+		r := httptest.NewRequest("POST", "/_admin/scanner/quiet", strings.NewReader(url.Values{"from": {from}, "to": {to}}.Encode()))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		w := httptest.NewRecorder()
+		e.a.handleSetQuietHours(w, r)
+		return w.Header().Get("Location")
+	}
+	if to := form("23:00", "07:00"); to != "/_admin/scanner" || e.a.Config.Snapshot().QuietHours.String() != "23:00-07:00" {
+		t.Errorf("%s %v", to, e.a.Config.Snapshot().QuietHours)
+	}
+	if to := form("23:00", ""); to != "/_admin/scanner?quiet_problem" || e.a.Config.Snapshot().QuietHours.String() != "23:00-07:00" {
+		t.Errorf("half of it: %s %v", to, e.a.Config.Snapshot().QuietHours)
+	}
+	if form("", ""); e.a.Config.Snapshot().QuietHours.String() != "" {
+		t.Errorf("emptied: %v", e.a.Config.Snapshot().QuietHours)
 	}
 }

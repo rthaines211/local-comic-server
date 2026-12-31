@@ -23,6 +23,8 @@ services:
         read_only: true
     environment:
       TZ: $TZ
+      PUID: $PUID
+      PGID: $PGID
       GUTTER_PASSWORD: ""
       GUTTER_SCAN_INTERVAL: 30m
     x-casaos:
@@ -41,6 +43,12 @@ services:
         - container: TZ
           description:
             en_US: Time zone
+        - container: PUID
+          description:
+            en_US: The user LCS runs as. That user must be able to read your comics
+        - container: PGID
+          description:
+            en_US: The group LCS runs as
         - container: GUTTER_PASSWORD
           description:
             en_US: Required. Sign in with any username and this password

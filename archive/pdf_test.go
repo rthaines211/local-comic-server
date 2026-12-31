@@ -137,9 +137,9 @@ func TestPDFPageCache(t *testing.T) {
 	}
 
 	// The CBR limit and evictor cover these folders too.
-	oldMax := cbrCacheMaxBytes
-	defer func() { cbrCacheMaxBytes = oldMax }()
-	cbrCacheMaxBytes = 1
+	oldMax := cbrCacheMaxBytes.Load()
+	defer func() { cbrCacheMaxBytes.Store(oldMax) }()
+	cbrCacheMaxBytes.Store(1)
 	EvictCBRCache()
 	if left, _ := filepath.Glob(filepath.Join(cacheDir, "pdf_*")); len(left) != 0 {
 		t.Errorf("not evicted: %v", left)

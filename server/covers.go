@@ -353,14 +353,14 @@ func (k *CoverKeeper) makeSeries() {
 	}
 }
 
-// free waits until nobody is reading. It is false when a scan is on.
+// free waits until nobody is reading and the quiet hours are over. It is false when a scan is on.
 func (k *CoverKeeper) free() bool {
 	for {
 		k.makeAsked()
 		if k.scanning() {
 			return false
 		}
-		if !k.s.RecentlyActive() {
+		if !k.s.RecentlyActive() && !k.s.quiet() {
 			time.Sleep(coverPause)
 			return true
 		}

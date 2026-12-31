@@ -88,6 +88,10 @@ func main() {
 	if inApp {
 		admin.Stderr.KeepSmall(filepath.Join(cfg.Dir(), "helper.log")) // where the app puts what this says
 	}
+	if err := runAsChosen(cfg); err != nil {
+		log.Print(stopPrefix + "LCS can't run as the user you chose: " + err.Error() + ".")
+		os.Exit(1)
+	}
 	if *backup != "" || *restore != "" {
 		said, err := runBackup(cfg, *backup, *restore, *backupPlaces, time.Now())
 		if err != nil {
@@ -323,11 +327,20 @@ func main() {
 		log.Printf("push: enabled (key %s)", cfg.Push.KeyID)
 	}
 	log.Printf("pipeline: auto_pipeline=%v scan_interval=%s", cfg.AutoPipeline, cfg.ScanInterval)
+	if _, err := config.ReadQuietHours(cfg.ScanQuietHours); err != nil {
+		log.Printf("WARNING: scan_quiet_hours isn't used: %v", err)
+	}
+	inQuietHours := func() bool { return cfg.Snapshot().QuietHours.In(time.Now()) }
+	// Someone who scans by hand in the quiet hours has woken the drive, and wants
+	// what follows a scan too: details, covers, matches.
+	var askedAt atomic.Int64
+	asked := func() { askedAt.Store(time.Now().UnixNano()) }
+	srv.Quiet = func() bool { return inQuietHours() && time.Since(time.Unix(0, askedAt.Load())) > time.Hour }
 	// One guard for every caller: the scheduler, the first-run scan and
 	// POST /library/refresh (srv.Rescan) all route through scanFn.
 	var scanMu sync.Mutex
 	keepMatched := func() {}
-	details := server.StartDetailsReader(db, scanState.IsScanning, func() {
+	details := server.StartDetailsReader(db, scanState.IsScanning, srv.Quiet, func() {
 		if srv.Enrichment != nil {
 			srv.Enrichment.Kick() // it waited for these
 		}
@@ -410,12 +423,20 @@ func main() {
 			log.Printf("scan: already running, skipped")
 		}
 	}
-	again = server.NewFollowUp(scanFn)
-	srv.Rescan = scanFn
+	again = server.NewFollowUp(func() {
+		if srv.Quiet() {
+			log.Printf("scan: quiet hours, waiting until they are over")
+			again.After(1) // there may be no scan by the clock after them
+			return
+		}
+		scanFn()
+	})
+	srv.Rescan = func() { asked(); scanFn() }
 	srv.RescanSeries = func(id string) bool {
 		if scanState.IsOrganizeRunning() || !scanMu.TryLock() {
 			return false
 		}
+		asked()
 		scanState.SetSeriesScan(admin.SeriesScan{SeriesID: id, Running: true})
 		go func() {
 			defer scanMu.Unlock()
@@ -426,7 +447,7 @@ func main() {
 	srv.Changes = server.NewChangeWatch(
 		// A rename of whole folders tells of itself, and a scan then does nothing.
 		func() bool { return !scanState.IsOrganizeRunning() && tryScan() },
-		func() bool { return cfg.Snapshot().ScanInterval != "off" })
+		func() bool { return cfg.Snapshot().ScanInterval != "off" && !inQuietHours() })
 	if len(bookmarks)+len(offline) > 0 {
 		srv.AppKey = os.Getenv("LCS_APP_KEY")
 		srv.UseFolders = func(c server.FolderChange) error {
@@ -435,6 +456,7 @@ func main() {
 	}
 	scheduler := admin.NewScheduler(scanFn)
 	scheduler.LastScan = scanState.LastScan
+	scheduler.Quiet = func() config.QuietHours { return cfg.Snapshot().QuietHours }
 	scheduler.Start(cfg.ScanInterval)
 	adm.Scheduler = scheduler
 	adm.RouteCount = len(server.RouteRegistry)
@@ -450,6 +472,7 @@ func main() {
 	count, _ := db.SeriesCount()
 	if count == 0 {
 		log.Printf("first run: empty library, scanning now")
+		asked()
 		go scanFn()
 	} else {
 		log.Printf("serving %d series from database ", count)

@@ -3,6 +3,7 @@ package server
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"log"
 	"net"
 	"net/http"
 	"time"
@@ -46,8 +47,14 @@ func (s *Server) touchSeen(r *http.Request) {
 	s.seenWrites.Store(id, now)
 	d := store.SeenDevice{ID: id, Name: name, UserAgent: ua, IP: host, FirstSeen: now, LastSeen: now}
 	addr, key := clientAddr(r), deviceKey(r)
+	outside, called := fromOutside(r), deviceName(r)
 	s.aside(func() {
 		_ = s.Store.TouchDevice(d)
+		if outside != "" {
+			if err := s.Store.NoteOutside(outside, called, now); err != nil {
+				log.Printf("auth: noting a visit from %s: %v", outside, err)
+			}
+		}
 		if !s.AuthOff {
 			_ = s.Store.NoteRightPassword(addr, key, now)
 		}

@@ -59,6 +59,19 @@
       </form>
     </div>
 
+    <div class="card-sm">
+      <div class="stat-label">Quiet hours</div>
+      <form method="POST" action="/_admin/scanner/quiet" class="mt-10">
+        <p style="font-size:12.5px;color:var(--text-secondary);margin-bottom:10px">No scan starts by itself in these hours, so a drive that sleeps stays asleep. One runs right after.</p>
+        {{if $d.QuietProblem}}<p style="font-size:12.5px;color:var(--amber-text);margin-bottom:10px">{{$d.QuietProblem}}</p>{{end}}
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;font-size:12.5px">
+          <input type="time" name="from" value="{{$d.QuietFrom}}" aria-label="From"/> to
+          <input type="time" name="to" value="{{$d.QuietTo}}" aria-label="To"/>
+        </div>
+        <button type="submit" class="btn btn-sm">Save quiet hours</button>
+      </form>
+    </div>
+
     {{if not $s.LastScanAt.IsZero}}
     <div class="card-sm">
       <div class="stat-label">This run</div>

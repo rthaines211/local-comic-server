@@ -4,6 +4,22 @@
 
 ### New
 
+- **The Docker server runs as you, if you say who that is.** Set `PUID` and `PGID` and
+  LCS gives up its full rights at the start; its files are yours, and your comics keep
+  their owner. A setup from before goes on as it was until you set them
+  ([LCS in Docker](docs/DOCKER.md)).
+- **The Docker image stands on Alpine 3.25,** supported until November 2028. The one
+  before it gets no more security fixes. Each image now has to open real comics of
+  every kind, and update an older library, before it is published.
+- **Quiet hours for scans** (`scan_quiet_hours`): choose when a drive may sleep. No
+  scan starts then, a drive that is away isn't called broken, and a scan runs right
+  after.
+- **See and clear the disk space LCS takes** for covers and unpacked pages, and choose
+  the most it may be (`/_admin/` → Config, or `/library/storage`).
+- **A warning when a device connects over the open internet without https,** with what
+  is safer.
+- **A link to the code of the very version that runs,** on the status page, and the
+  license of everything in the Docker image in one file.
 - **Hide a series without touching its files**, for samples, magazines and books that
   aren't comics. It is gone from every shelf, list, search and device, and one list
   has them all to show them again, with their places and collections as they were.

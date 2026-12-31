@@ -160,7 +160,7 @@ func TestReadFileDetailsStopsAndGoesOn(t *testing.T) {
 	if err != nil || len(left) != 1 || len(left[0].Issues) < 3 {
 		t.Fatalf("left %+v, %v", left, err)
 	}
-	r := StartDetailsReader(srv.Store, func() bool { return false }, nil)
+	r := StartDetailsReader(srv.Store, func() bool { return false }, nil, nil)
 	defer close(r.wake)
 	for end := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
 		left, err := srv.Store.ListUnreadFiles()
@@ -298,7 +298,7 @@ func TestATaggedComicInAnOddFolderIsMatched(t *testing.T) {
 	client.NoPause()
 	client.BaseURL = vine.URL
 	worker := enrichment.NewWorker(srv.Store, client)
-	details := StartDetailsReader(srv.Store, func() bool { return false }, worker.Kick)
+	details := StartDetailsReader(srv.Store, func() bool { return false }, nil, worker.Kick)
 	var scanned atomic.Bool
 	scanned.Store(true)
 	worker.Reading = func() bool { return scanned.Load() || details.Busy() }

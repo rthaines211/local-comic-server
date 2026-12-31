@@ -164,11 +164,16 @@ func statStamp(path string) (f store.FileStamp) {
 	return f
 }
 
+// quietLook is how often work that waits for the quiet hours to end looks; a var
+// for tests.
+var quietLook = 5 * time.Second
+
 // DetailsReader reads in the background what scans leave, and at the start what
 // a library scanned by an older version lacks. It gives way to a scan.
 type DetailsReader struct {
 	st       *store.Store
 	scanning func() bool
+	quiet    func() bool // the drives are to be left alone; never nil
 	done     func()
 	wake     chan struct{}
 	mu       sync.Mutex // keeps a wake from getting lost between a pass and busy
@@ -176,14 +181,25 @@ type DetailsReader struct {
 }
 
 // StartDetailsReader starts one. done, which may be nil, is called each time it
-// has been through the library.
-func StartDetailsReader(st *store.Store, scanning func() bool, done func()) *DetailsReader {
-	r := &DetailsReader{st: st, scanning: scanning, done: done, wake: make(chan struct{}, 1)}
+// has been through the library. While quiet, which may be nil too, it waits.
+func StartDetailsReader(st *store.Store, scanning, quiet func() bool, done func()) *DetailsReader {
+	if quiet == nil {
+		quiet = func() bool { return false }
+	}
+	r := &DetailsReader{st: st, scanning: scanning, quiet: quiet, done: done, wake: make(chan struct{}, 1)}
 	r.Wake()
 	go func() {
 		for range r.wake {
-			if err := ReadFileDetails(r.st, r.scanning); err != nil {
-				log.Printf("details: %v", err)
+			for {
+				for r.quiet() {
+					time.Sleep(quietLook)
+				}
+				if err := ReadFileDetails(r.st, func() bool { return r.scanning() || r.quiet() }); err != nil {
+					log.Printf("details: %v", err)
+				}
+				if !r.quiet() {
+					break // else they began meanwhile, and cut it short
+				}
 			}
 			if n, err := r.st.RebuildFileArcs(); err != nil {
 				log.Printf("story arcs in the comics' details: %v", err)

@@ -112,7 +112,7 @@ func (a *Admin) apiActivity(w http.ResponseWriter, r *http.Request) {
 }
 
 // apiScheduleGet reports the stored interval in the canonical form the PUT
-// accepts; "" is manual.
+// accepts, "" for manual, and the hours in which no scan starts by itself.
 func (a *Admin) apiScheduleGet(w http.ResponseWriter, r *http.Request) {
 	interval := ""
 	if a.Config != nil {
@@ -120,16 +120,31 @@ func (a *Admin) apiScheduleGet(w http.ResponseWriter, r *http.Request) {
 			interval = d.String()
 		}
 	}
-	apiJSON(w, map[string]string{"interval": interval})
+	out := map[string]string{"interval": interval, "quiet_hours": ""}
+	if a.Config != nil {
+		out["quiet_hours"] = a.Config.Snapshot().QuietHours.String()
+	}
+	apiJSON(w, out)
 }
 
 func (a *Admin) apiScheduleSet(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Interval string `json:"interval"`
+		Interval   string  `json:"interval"`
+		QuietHours *string `json:"quiet_hours"` // absent: as they are
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		apiError(w, http.StatusBadRequest, "invalid json body")
 		return
+	}
+	if body.QuietHours != nil {
+		if err := a.setQuietHours(*body.QuietHours); err != nil {
+			apiError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if body.Interval == "" { // only these
+			a.apiScheduleGet(w, r)
+			return
+		}
 	}
 	if err := a.setSchedule(body.Interval); err != nil {
 		apiError(w, http.StatusBadRequest, err.Error())
