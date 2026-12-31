@@ -14,7 +14,7 @@ import (
 )
 
 func (a *Admin) organizer() *organize.Organizer {
-	return organize.New(a.Store, a.Match, a.Store.WithAliases(a.libraryDirs()), a.CoverDir)
+	return organize.New(a.Store, a.matcher(), a.Store.WithAliases(a.libraryDirs()), a.CoverDir)
 }
 
 // OrganizeData is the view model for organize.html.
@@ -72,8 +72,8 @@ func capOps(sp organize.SeriesPlan, showAll bool) OrganizeSeriesRow {
 func (a *Admin) handleOrganize(w http.ResponseWriter, r *http.Request) {
 	data := a.baseData("organize")
 	data.Title = "Organize Library"
-	content := OrganizeData{Enabled: a.Match != nil}
-	if a.Match != nil {
+	content := OrganizeData{Enabled: a.matcher() != nil}
+	if a.matcher() != nil {
 		plan, err := a.organizer().Plan()
 		if err != nil {
 			content.Error = err.Error()
@@ -155,7 +155,7 @@ func (a *Admin) handleOrganizeTemplates(w http.ResponseWriter, r *http.Request) 
 var ErrBusy = errors.New("another file operation is in progress")
 
 // applyOrganize applies one series' plan under the organize gate. Callers
-// check a.Match != nil first; ErrBusy means the guard refused.
+// check a.matcher() != nil first; ErrBusy means the guard refused.
 func (a *Admin) applyOrganize(seriesID string) (*organize.Report, error) {
 	if !a.canStartOrganize() {
 		return nil, ErrBusy
@@ -194,7 +194,7 @@ func (a *Admin) applyOrganize(seriesID string) (*organize.Report, error) {
 }
 
 func (a *Admin) handleOrganizeApply(w http.ResponseWriter, r *http.Request) {
-	if a.Match == nil {
+	if a.matcher() == nil {
 		http.Error(w, "matching is disabled: set localcv_db_path", http.StatusPreconditionFailed)
 		return
 	}

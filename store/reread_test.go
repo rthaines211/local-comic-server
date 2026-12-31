@@ -86,3 +86,41 @@ func TestRereadUnusualNumbers(t *testing.T) {
 		t.Errorf("order: %+v", got)
 	}
 }
+
+// "Vol. 3 Issue 12" was read as collected book 3.
+func TestRereadVolumeIssues(t *testing.T) {
+	st := newTestStore(t)
+	if err := st.UpsertSeries(Series{ID: "b", Name: "Batman", FolderPath: "/c/Batman"}); err != nil {
+		t.Fatal(err)
+	}
+	rows := []struct{ file, was, wasFormat, want, format string }{
+		{"Batman Vol. 3 Issue 12.cbz", "3", "tpb", "12", ""},
+		{"Batman Vol. 3 Issue 13.cbz", "99", "tpb", "99", ""},
+		{"Batman Vol. 3 Issue 14.cbz", "3", "tpb", "3", "tpb"}, // both typed
+		{"Batman Vol. 3.cbz", "3", "tpb", "3", "tpb"},
+	}
+	var issues []Issue
+	for i, r := range rows {
+		issues = append(issues, Issue{ID: r.file, Filename: r.file, Number: r.was, Position: i})
+	}
+	if err := st.ReplaceIssues("b", issues); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range rows {
+		if _, err := st.db.Exec(`UPDATE issues SET format = ? WHERE id = ?`, r.wasFormat, r.file); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := st.db.Exec(`INSERT INTO issue_enrichment (issue_id, comicvine_issue_id, enriched_at, manual_fields) VALUES (?, 3, 1, '["number","format"]')`, rows[2].file); err != nil {
+		t.Fatal(err)
+	}
+	if err := rereadVolumeIssues(st.db); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range rows {
+		var got, format string
+		if err := st.db.QueryRow(`SELECT number, format FROM issues WHERE id = ?`, r.file).Scan(&got, &format); err != nil || got != r.want || format != r.format {
+			t.Errorf("%s: %q %q, want %q %q (%v)", r.file, got, format, r.want, r.format, err)
+		}
+	}
+}

@@ -212,10 +212,10 @@ func (s *Store) SetSeriesMatchState(seriesID, state string, nowMs int64) error {
 // volume picker and the dump it came from. Source travels with the id:
 // ComicVine and GCD id spaces overlap. Penalties/state are recomputed
 // separately (match.Reverify).
-func (s *Store) SetSeriesMatchVolume(seriesID, source, volumeID string, nowMs int64) error {
+func (s *Store) SetSeriesMatchVolume(seriesID, source, volumeID, method string, nowMs int64) error {
 	res, err := s.db.Exec(`
-		UPDATE series_match SET source = ?, volume_id = ?, updated_at = ?
-		 WHERE series_id = ?`, source, volumeID, nowMs, seriesID)
+		UPDATE series_match SET source = ?, volume_id = ?, method = ?, updated_at = ?
+		 WHERE series_id = ?`, source, volumeID, method, nowMs, seriesID)
 	if err != nil {
 		return err
 	}
@@ -444,8 +444,9 @@ func (s *Store) ListChangedSince(at int64) (map[string]int64, error) {
 
 // TakeOverVineMatches gives the series matched with only a ComicVine key the same
 // match for a matching data file, and leaves alone those a person said have none:
-// choosing a file is no reason to ask again. Series that have a match from a data
-// file keep it.
+// choosing a file is no reason to ask again. A match from a data file stays, but for
+// a guess of the very same series, and for series the file has nothing for or only the
+// other database's guess.
 func (s *Store) TakeOverVineMatches(nowMs int64) error {
 	if _, err := s.db.Exec(`
 		INSERT INTO series_match (series_id, source, volume_id, state, method, candidates, penalties, confirmed_at, confirmed_by, updated_at)
@@ -453,6 +454,17 @@ func (s *Store) TakeOverVineMatches(nowMs int64) error {
 		FROM series_enrichment e
 		WHERE e.comicvine_volume_id > 0 AND NOT EXISTS (SELECT 1 FROM series_match m WHERE m.series_id = e.series_id)`,
 		SourceComicVine, MatchStateConfirmed, nowMs, nowMs); err != nil {
+		return err
+	}
+	if _, err := s.db.Exec(`
+		UPDATE series_match SET source = ?1, volume_id = CAST(e.comicvine_volume_id AS TEXT), state = ?2, method = '', penalties = '{}',
+			confirmed_at = ?3, confirmed_by = CASE e.status WHEN 'confirmed' THEN 'human' ELSE 'pipeline' END, updated_at = ?3
+		FROM series_enrichment e
+		WHERE e.series_id = series_match.series_id AND e.comicvine_volume_id > 0 AND e.status IN ('auto', 'confirmed')
+		  AND series_match.dont_match = 0 AND series_match.state NOT IN (?2, ?4)
+		  AND (series_match.volume_id = '' OR series_match.source = ?1 AND series_match.volume_id = CAST(e.comicvine_volume_id AS TEXT)
+		       OR series_match.source = ?5 AND series_match.method <> 'human_volume')`,
+		SourceComicVine, MatchStateConfirmed, nowMs, MatchStateCollection, SourceGCD); err != nil {
 		return err
 	}
 	_, err := s.db.Exec(`

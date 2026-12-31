@@ -1,12 +1,17 @@
 package tagger
 
 import (
+	"errors"
 	"log"
 	"sync"
 	"time"
 
 	"github.com/rthaines211/gutter-server/store"
 )
+
+// ErrAway is a Detector's error for a comic that can't be reached just now: its drive
+// is away. It says nothing about the comic, so it is tried again.
+var ErrAway = errors.New("the comic can't be reached")
 
 type DetectedChapter struct {
 	Page       int
@@ -35,6 +40,9 @@ type Worker struct {
 	opts     Options
 	stop     chan struct{}
 	stopOnce sync.Once
+	// after is the comic this round was at when it passed one by that is away. The
+	// next round begins with the first again.
+	after string
 }
 
 func NewWorker(st *store.Store, d Detector, opts Options) *Worker {
@@ -85,15 +93,16 @@ func (w *Worker) processOne() (bool, error) {
 		}
 	}
 
-	comicID, ok, err := w.st.NextTaggableComic()
+	comicID, ok, err := w.st.NextTaggableComic(w.after)
 	if err != nil || !ok {
+		w.after = ""
 		return false, err
 	}
 
 	// Cheap pre-check: central-directory metadata only, no image reads.
 	pageCount, pageNames, err := w.d.PageMeta(comicID)
 	if err != nil {
-		return true, w.st.MarkTagged(comicID, "failed")
+		return true, w.failed(comicID, err)
 	}
 	if !IsLikelyCollection(pageCount, pageNames, w.opts.MinPages) {
 		return true, w.st.MarkTagged(comicID, "skipped")
@@ -102,7 +111,7 @@ func (w *Worker) processOne() (bool, error) {
 	// Expensive: full OCR/structural detection (minutes).
 	chapters, err := w.d.Detect(comicID)
 	if err != nil {
-		return true, w.st.MarkTagged(comicID, "failed")
+		return true, w.failed(comicID, err)
 	}
 
 	chs := make([]store.Chapter, 0, len(chapters))
@@ -117,4 +126,13 @@ func (w *Worker) processOne() (bool, error) {
 		return true, err
 	}
 	return true, w.st.MarkTagged(comicID, "processed")
+}
+
+// failed gives a comic up that can't be read, and passes one by that is away.
+func (w *Worker) failed(comicID string, err error) error {
+	if errors.Is(err, ErrAway) {
+		w.after = comicID
+		return nil
+	}
+	return w.st.MarkTagged(comicID, "failed")
 }

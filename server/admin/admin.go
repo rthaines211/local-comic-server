@@ -44,6 +44,7 @@ type Admin struct {
 	Match      *match.Runner
 	DataFile   DataFile
 	Scheduler  *Scheduler
+	late       lateData
 	// OnRun, when set, is called (in its own goroutine) with every recorded
 	// pipeline run — the push-notification hook.
 	OnRun func(store.PipelineRun)
@@ -61,6 +62,12 @@ type Admin struct {
 	// Vine matches series with only a ComicVine API key; nil without one. Where
 	// Match is set too, Match decides and Vine only fills in.
 	Vine *enrichment.Worker
+
+	// again are series to match once more though no comic of theirs changed
+	// (MatchAgain); keepKick wakes what does it.
+	againMu  sync.Mutex
+	again    map[string]bool
+	keepKick func()
 
 	// matchRunning guards handleMatchRun. A full pass is ~4 minutes of I/O
 	// against an external drive, so a double-click or a second tab must not
@@ -383,7 +390,7 @@ func (a *Admin) baseData(activePage string) PageData {
 		SeriesCount:   len(allSeries),
 		EndpointCount: a.RouteCount,
 		ReviewCount:   a.reviewCount(),
-		MatchEnabled:  a.Match != nil,
+		MatchEnabled:  a.matcher() != nil,
 		Uptime:        formatDuration(time.Since(a.StartedAt)),
 		Version:       Version,
 	}
@@ -402,7 +409,7 @@ func (a *Admin) reviewCount() int {
 
 // InboxCount is how many series GET /review lists, 0 while matching is off.
 func (a *Admin) InboxCount() int {
-	if a.Match != nil {
+	if a.matcher() != nil {
 		return a.reviewCount()
 	}
 	if a.Vine == nil {

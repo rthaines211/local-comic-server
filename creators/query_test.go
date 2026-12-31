@@ -231,7 +231,7 @@ func TestVolumeInfo(t *testing.T) {
 		got.Publisher != "Image" || got.CoverURL != "https://example.com/saga.jpg" || got.TotalIssues != 60 {
 		t.Fatalf("VolumeInfo(1) = %+v", got)
 	}
-	if got.Description != "A space opera . & more" {
+	if got.Description != "A space opera .\n\n& more" {
 		t.Fatalf("VolumeInfo(1).Description = %q, want tags stripped and entities unescaped", got.Description)
 	}
 }

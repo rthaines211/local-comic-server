@@ -97,6 +97,9 @@ func (s *Server) HandleResetSeriesMetadata(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	s.Store.TouchSeries(id)
+	if s.Admin != nil && slices.Contains(fields, "year") {
+		s.Admin.MatchAgain(id)
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

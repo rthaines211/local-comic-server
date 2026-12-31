@@ -140,7 +140,7 @@ func apiFail(w http.ResponseWriter, err error) {
 		apiError(w, http.StatusBadGateway, "Couldn't reach ComicVine. Try again.")
 	case errors.Is(err, match.ErrDataFile):
 		log.Printf("review api: %v", err)
-		apiError(w, http.StatusPreconditionFailed, "LCS can't read the matching data file, so nothing was changed. If it's on a drive, connect the drive and restart LCS, or choose the file again.")
+		apiError(w, http.StatusPreconditionFailed, "LCS can't read the matching data file, so nothing was changed. If it's on a drive, connect the drive, or choose the file again.")
 	case errors.Is(err, match.ErrOffline):
 		apiError(w, http.StatusConflict, "The series' folder is offline.")
 	case errors.Is(err, ErrAlreadyConfirmed):
@@ -156,11 +156,11 @@ func apiFail(w http.ResponseWriter, err error) {
 
 // matchingOn writes the 412 and returns false when matching is disabled.
 func (a *Admin) matchingOn(w http.ResponseWriter) bool {
-	if a.Match == nil && a.Vine == nil && a.DataFile.Problem != "" {
-		apiError(w, http.StatusPreconditionFailed, a.DataFile.sentence())
+	if a.matcher() == nil && a.Vine == nil && a.dataFile().Problem != "" {
+		apiError(w, http.StatusPreconditionFailed, a.dataFile().sentence())
 		return false
 	}
-	if a.Match == nil && a.Vine == nil {
+	if a.matcher() == nil && a.Vine == nil {
 		apiError(w, http.StatusPreconditionFailed, "matching is disabled: add a ComicVine API key or set localcv_db_path")
 		return false
 	}
@@ -168,14 +168,14 @@ func (a *Admin) matchingOn(w http.ResponseWriter) bool {
 }
 
 // dataFileOn writes the 412 and returns false without a matching data file, for
-// what a ComicVine key alone can't do. There a.Match is nil, and using it in a
+// what a ComicVine key alone can't do. There a.matcher() is nil, and using it in a
 // goroutine ends the server.
 func (a *Admin) dataFileOn(w http.ResponseWriter) bool {
-	if a.Match != nil {
+	if a.matcher() != nil {
 		return true
 	}
-	if a.DataFile.Problem != "" {
-		apiError(w, http.StatusPreconditionFailed, a.DataFile.sentence())
+	if a.dataFile().Problem != "" {
+		apiError(w, http.StatusPreconditionFailed, a.dataFile().sentence())
 		return false
 	}
 	apiError(w, http.StatusPreconditionFailed, "This needs a matching data file (localcv_db_path). With a ComicVine key alone, LCS looks new series up by itself.")
@@ -186,7 +186,7 @@ func (a *Admin) apiReviewList(w http.ResponseWriter, r *http.Request) {
 	if !a.matchingOn(w) {
 		return
 	}
-	if a.Match == nil {
+	if a.matcher() == nil {
 		a.vineReviewList(w)
 		return
 	}
@@ -234,7 +234,7 @@ func (a *Admin) apiReviewList(w http.ResponseWriter, r *http.Request) {
 // empty rather than failing the whole list.
 func (a *Admin) fillGuess(it *ReviewItem, m store.SeriesMatch, fm store.FirstMatchedIssue) {
 	if fm.UpstreamID != "" {
-		if iss, err := a.Match.LookupIssue(fm.Source, fm.UpstreamID); err == nil {
+		if iss, err := a.matcher().LookupIssue(fm.Source, fm.UpstreamID); err == nil {
 			vid := strconv.FormatInt(iss.VolumeID, 10)
 			if m.VolumeID == "" || (m.VolumeID == vid && m.Source == fm.Source) {
 				it.GuessVolumeID, it.GuessSource = vid, fm.Source
@@ -249,7 +249,7 @@ func (a *Admin) fillGuess(it *ReviewItem, m store.SeriesMatch, fm store.FirstMat
 	if m.VolumeID == "" {
 		return
 	}
-	v, err := a.Match.LookupVolume(m.Source, m.VolumeID)
+	v, err := a.matcher().LookupVolume(m.Source, m.VolumeID)
 	if err != nil {
 		return
 	}
@@ -257,7 +257,7 @@ func (a *Admin) fillGuess(it *ReviewItem, m store.SeriesMatch, fm store.FirstMat
 	it.GuessName, it.GuessPublisher, it.GuessYear = v.Name, v.Publisher, v.StartYear
 	it.GuessIssueCount = v.IssueCount
 	it.GuessAlsoNamed = enrichment.Alias(parse.ParseFolder(it.Name).Series, v.Name, v.Aliases)
-	it.GuessCoverURL = a.Match.VolumeCoverURL(m.Source, m.VolumeID)
+	it.GuessCoverURL = a.matcher().VolumeCoverURL(m.Source, m.VolumeID)
 }
 
 func (a *Admin) apiReviewSearch(w http.ResponseWriter, r *http.Request) {
@@ -297,7 +297,7 @@ func (a *Admin) apiReviewSearch(w http.ResponseWriter, r *http.Request) {
 		apiJSON(w, append(hits, more...))
 		return
 	}
-	if a.Match == nil {
+	if a.matcher() == nil {
 		found, err := a.vineHits(q, want)
 		if err != nil {
 			apiFail(w, err)
@@ -307,13 +307,7 @@ func (a *Admin) apiReviewSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if q != "" {
-		var fit func(localcv.Volume) int
-		if want != nil {
-			fit = func(v localcv.Volume) int {
-				return want.Fit(hitFacts(VolumeHit{Name: v.Name, Year: v.StartYear, IssueCount: v.IssueCount, Publisher: v.Publisher, aliases: v.Aliases}))
-			}
-		}
-		found, err := a.Match.SearchVolumes(q, 25, fit)
+		found, meanings, err := a.dataSearch(q, want)
 		if err != nil {
 			apiFail(w, err)
 			return
@@ -321,11 +315,54 @@ func (a *Admin) apiReviewSearch(w http.ResponseWriter, r *http.Request) {
 		for _, h := range found {
 			hits = append(hits, a.dataHit(h.Source, h.Volume))
 		}
-		if want != nil {
-			likeliestFirst([]enrichment.Wanted{*want}, hits)
+		if len(meanings) > 0 {
+			likeliestFirst(meanings, hits)
 		}
 	}
 	apiJSON(w, hits)
+}
+
+// dataSearch looks volumes up in the matching data for a person, the likeliest first,
+// and says what the search can mean: also a name with a year or a publisher beside it.
+// want is the series it's for, or nil.
+func (a *Admin) dataSearch(q string, want *enrichment.Wanted) ([]match.SearchHit, []enrichment.Wanted, error) {
+	meanings := enrichment.Typed(q, want)
+	fit := func(v localcv.Volume) int {
+		m, _ := match.Meant(q, v)
+		w := enrichment.Wanted{}
+		if want != nil {
+			w = *want
+		}
+		w.Name = m.Name
+		if m.Year != 0 {
+			w.Year, w.YearNamed = m.Year, true
+		}
+		return w.Fit(enrichment.Facts{Name: v.Name, Year: atoiYear(v.StartYear), Issues: v.IssueCount, Publisher: v.Publisher, Aliases: v.Aliases})
+	}
+	found, err := a.matcher().SearchVolumes(q, 25, fit)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, h := range found {
+		m, _ := match.Meant(q, h.Volume)
+		if m.Name == q || slices.ContainsFunc(meanings, func(w enrichment.Wanted) bool { return w.Name == m.Name && (m.Year == 0 || w.Year == m.Year) }) {
+			continue
+		}
+		w := enrichment.Wanted{Name: m.Name, Year: m.Year, YearNamed: m.Year != 0}
+		if want != nil {
+			w.Issues = want.Issues
+			if w.Year == 0 {
+				w.Year, w.YearNamed = want.Year, want.YearNamed
+			}
+		}
+		meanings = append(meanings, w)
+	}
+	return found, meanings, nil
+}
+
+func atoiYear(s string) int {
+	y, _ := strconv.Atoi(s)
+	return y
 }
 
 func (a *Admin) apiReviewConfirm(w http.ResponseWriter, r *http.Request) {
@@ -333,7 +370,7 @@ func (a *Admin) apiReviewConfirm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	confirm := a.confirm
-	if a.Match == nil {
+	if a.matcher() == nil {
 		confirm = a.vineConfirm
 	}
 	if err := confirm(r.PathValue("id")); err != nil {
@@ -361,7 +398,7 @@ func (a *Admin) apiReviewVolume(w http.ResponseWriter, r *http.Request) {
 		body.Source = store.SourceComicVine
 	}
 	pick := a.pick
-	if a.Match == nil {
+	if a.matcher() == nil {
 		pick = a.vinePick
 	}
 	if err := pick(r.Context(), r.PathValue("id"), body.Source, body.VolumeID, body.Replace); err != nil {
@@ -405,7 +442,7 @@ func (a *Admin) takeOff(w http.ResponseWriter, r *http.Request, withData, withKe
 		return
 	}
 	do := withData
-	if a.Match == nil {
+	if a.matcher() == nil {
 		do = withKey
 	}
 	if err := do(r.PathValue("id")); err != nil {

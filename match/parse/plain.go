@@ -30,6 +30,10 @@ var (
 	downloadRe = regexp.MustCompile(`(?i)^\s*(?:digital|webrip|web-?dl|c2c|scan|retail|hybrid)\b.*$`)
 	joinedRe   = regexp.MustCompile(`(?i)\b(v\d{1,3})(c\d)`)
 	tagVolRe   = regexp.MustCompile(`(?i)[(\[]\s*(v(?:ol\.?\s*)?\d{1,3})\s*[)\]]`)
+	// "Issue 12", "Iss. 12" and, beside a volume, "No. 12" say what "#12" does.
+	issueWordRe = regexp.MustCompile(`(?i)\b(?:issue|iss\.?)\s*#?\s*(\d+)(\s*[-–]\s*#?\d)?`)
+	volNumberRe = regexp.MustCompile(`(?i)\b((?:v|vol\.?|volume)\s*\d{1,3})\b([\s,.–-]*)(?:no\.?|nr\.?|number)\s*#?\s*(\d)`)
+	issueTagRe  = regexp.MustCompile(`(?i)[(\[]\s*(#\d{1,4}(?:\.\d+)?)\s*[)\]]`)
 	// How an album's number is written in French, German, Dutch and Spanish.
 	albumRe = regexp.MustCompile(`(?i)(^|[\s-])(?:t(\d{2,3})|(tome|tomo|band|bd\.?|nr\.?|n[°º])\s*(\d{1,3}))\b`)
 )
@@ -51,7 +55,7 @@ func Reworded(filename string) bool {
 // plain is Plain for a comic of a series, whose title is left alone. year is one
 // that the name has outside of "(2012)".
 func plain(name, series string) (s string, year int) {
-	name = numerals(strings.ReplaceAll(name, "_", " "))
+	name = issueWords(numerals(strings.ReplaceAll(name, "_", " ")), series)
 	for _, tag := range tagRe.FindAllString(name, -1) {
 		if _, y := blankDates(tag); y != 0 && year == 0 {
 			year = y
@@ -112,6 +116,36 @@ func plain(name, series string) (s string, year int) {
 		}
 	}
 	return s, year
+}
+
+// issueWords writes "Batman Vol. 3 Issue 12" as "Batman Vol. 3 #12". It leaves
+// "Issue 1-6" and a series that has the word in its title alone.
+func issueWords(s, series string) string {
+	if strings.Contains(strings.ToLower(series), "issue") {
+		return s
+	}
+	s = issueWordRe.ReplaceAllStringFunc(s, func(all string) string {
+		if m := issueWordRe.FindStringSubmatch(all); m[2] == "" {
+			return "#" + m[1]
+		}
+		return all
+	})
+	s = volNumberRe.ReplaceAllString(s, "$1$2#$3")
+	if !strings.Contains(blank(s, tagRe), "#") {
+		s = issueTagRe.ReplaceAllString(s, " $1 ") // "Vol. 3 (Issue 12)"
+	}
+	return s
+}
+
+// WasTakenForBook is whether versions before issueWords read a file's name as
+// that of a volume: "Batman Vol. 3 Issue 12" as book 3. number is that volume's.
+func WasTakenForBook(filename string) (number string, was bool) {
+	name := strings.ReplaceAll(numExtRe.ReplaceAllString(filename, ""), "_", " ")
+	m := numVolRe.FindStringSubmatch(name)
+	if m == nil || issueWords(name, "") == name {
+		return "", false
+	}
+	return TrimNumber(m[1]), !ParseFile(filename).IsCollection
 }
 
 func blankDates(s string) (rest string, year int) {
