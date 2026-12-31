@@ -18,6 +18,28 @@
   256 MB isn't opened, and the other pages are. A picture that would take over
   640 MB to decode gets no cover or preview; the page itself is still sent. One
   picture 1 pixel wide and 60,000 tall could stop the server before.
+- **A damaged library file no longer stops LCS.** It checks the file at each
+  start. When it is damaged, LCS goes back to its newest good copy, brings over
+  the reading places it can still read from the damaged file, and scans again.
+  The damaged file is always kept, in `db-backups`. The status page and
+  `/library/refresh/status` (`notices`) say what happened.
+- **A damaged settings file no longer stops LCS.** It starts with the settings
+  it can still read and the normal ones for the rest, and keeps a copy of the
+  damaged file beside it.
+- **A failed scan says that it failed.** It counted as a scan without changes.
+  `/library/refresh/status` now has the reason in `last_scan_error`, and
+  `last_scan_at` is always a scan that went well, also after a restart.
+- **An overdue scan runs soon after a start.** The time was counted from each
+  start, so someone who opens LCS for an hour a day never got the daily scan.
+- **"Only when I ask" stays.** LCS went back to scanning every 30 minutes after
+  a restart.
+- **Password guessing is slowed down.** After ten different wrong passwords a
+  device has to wait 30 seconds, and longer after each one that follows, up to
+  15 minutes (status 429). Other devices, and ones already signed in, don't
+  notice. See [Auth](docs/CONFIG.md#auth).
+- **A late mark leaves a newer reading place alone.** `PUT` and `DELETE
+  /reading/batch` take a `read_at`, when the marks were made. One older than the
+  saved place is ignored. Without it they work as before.
 - **Exact matches from tagged comics.** ComicTagger, Mylar and similar apps leave
   ComicVine's number in a comic. With a ComicVine key LCS now matches by that
   number, whatever the folder is called. If the comics of a folder don't agree,
