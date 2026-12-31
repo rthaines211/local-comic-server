@@ -424,6 +424,7 @@ func migrate(db *sql.DB) error {
 
 	// Add columns if they don't exist (idempotent).
 	alters := []string{
+		"ALTER TABLE inner_mounts ADD COLUMN linked INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE series ADD COLUMN publisher TEXT",
 		"ALTER TABLE series ADD COLUMN year INTEGER",
 		"ALTER TABLE reader_settings ADD COLUMN page_animation TEXT NOT NULL DEFAULT 'slide'",
