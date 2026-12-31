@@ -52,6 +52,7 @@ func newTestClient(t *testing.T, handler http.Handler) (*Client, *httptest.Serve
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
 	c := New("test-key", t.TempDir())
+	c.NoPause()
 	c.BaseURL = srv.URL
 	return c, srv
 }
@@ -160,16 +161,6 @@ func TestAPIErrorEnvelopeNotCached(t *testing.T) {
 	}
 }
 
-func TestTokenBucketRefill(t *testing.T) {
-	b := newTokenBucket(2, 1000) // 2 capacity, fast refill for the test
-	b.wait()
-	b.wait()
-	b.wait() // would block forever without refill; perSec=1000 makes it instant
-	if got := b.available(); got < 0 {
-		t.Fatalf("available went negative: %d", got)
-	}
-}
-
 func TestOutageIsTold(t *testing.T) {
 	answer := func(status int, body string) http.HandlerFunc {
 		return func(w http.ResponseWriter, _ *http.Request) {
@@ -205,7 +196,7 @@ func TestOutageIsTold(t *testing.T) {
 	}
 }
 
-// A cached list of issues never expires, so looking a series up again has to
+// A cached list of issues is good for long, so looking a series up again has to
 // go past it, and leave the new list for the next ListVolumeIssues.
 func TestRefreshVolumeIssuesSkipsTheCache(t *testing.T) {
 	var asked atomic.Int32

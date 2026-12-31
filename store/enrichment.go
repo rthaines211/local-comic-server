@@ -3,7 +3,9 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"strings"
+	"time"
 )
 
 // Creator is one role-tagged creator from ComicVine person_credits.
@@ -73,20 +75,35 @@ func (s *Store) EnqueueMissingEnrichment() (int, error) {
 	return int(n), err
 }
 
+// A series ComicVine had nothing for is asked about again after askAgain, then
+// after twice that and so on up to eight times: a new series isn't on ComicVine
+// yet, and later it is.
+const askAgain = 21 * 24 * time.Hour
+
+// againAt is when, in unix ms. A person who took a match off, or said there is
+// none, leaves no last attempt: that series is theirs.
+var againAt = fmt.Sprintf(`(last_attempt_at + (%d << MIN(MAX(attempts - 1, 0), 3)))`, askAgain.Milliseconds())
+
+func againAfter(attempts int) time.Duration { return askAgain << min(max(attempts-1, 0), 3) }
+
 // NextQueuedEnrichment returns the oldest eligible queued row, honoring
-// exponential backoff (60s << 2*attempts) and a 5-attempt cap.
+// exponential backoff (60s << 2*attempts) and a 5-attempt cap, or else a series
+// that is to be asked about again. With onlyRead it passes over series with
+// comics whose files are still to be read: they may say what the series is.
 // Returns nil, nil when nothing is eligible.
-func (s *Store) NextQueuedEnrichment(nowMs int64) (*EnrichmentState, error) {
+func (s *Store) NextQueuedEnrichment(nowMs int64, onlyRead bool) (*EnrichmentState, error) {
 	var e EnrichmentState
 	err := s.db.QueryRow(`
 		SELECT series_id, status, candidates, chosen_volume_id, attempts, last_attempt_at
 		FROM enrichment_state
-		WHERE status = 'queued'
-		  AND attempts < 5
-		  AND last_attempt_at + (60000 << (2 * attempts)) <= ?
-		ORDER BY last_attempt_at ASC, series_id ASC
+		WHERE (status = 'queued' AND attempts < 5 AND last_attempt_at + (60000 << (2 * attempts)) <= ?1
+		       OR status = 'unmatched' AND last_attempt_at > 0 AND `+againAt+` <= ?1)
+		  AND (NOT ?2 OR chosen_volume_id <> 0 OR NOT EXISTS (
+		       SELECT 1 FROM issues i LEFT JOIN issue_file_dates f ON f.issue_id = i.id
+		       WHERE i.series_id = enrichment_state.series_id AND `+unreadFile+`))
+		ORDER BY status = 'unmatched', last_attempt_at ASC, series_id ASC
 		LIMIT 1
-	`, nowMs).Scan(&e.SeriesID, &e.Status, &e.Candidates, &e.ChosenVolumeID, &e.Attempts, &e.LastAttemptAt)
+	`, nowMs, onlyRead).Scan(&e.SeriesID, &e.Status, &e.Candidates, &e.ChosenVolumeID, &e.Attempts, &e.LastAttemptAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -132,9 +149,16 @@ const outageAttempts = 3
 
 // ForgiveEnrichmentAttempt is for an attempt that failed for a reason that isn't
 // the series' own: no connection, ComicVine down, the key or the hourly limit.
-func (s *Store) ForgiveEnrichmentAttempt(seriesID string) error {
-	_, err := s.db.Exec(`UPDATE enrichment_state SET attempts = ? WHERE series_id = ? AND attempts > ?`,
-		outageAttempts, seriesID, outageAttempts)
+// One that was asked about again is due in an hour, not in weeks.
+func (s *Store) ForgiveEnrichmentAttempt(was *EnrichmentState, nowMs int64) error {
+	_, err := s.db.Exec(`UPDATE enrichment_state SET attempts = ? WHERE series_id = ? AND status = 'queued' AND attempts > ?`,
+		outageAttempts, was.SeriesID, outageAttempts)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`UPDATE enrichment_state SET attempts = ?, last_attempt_at = ?
+		WHERE series_id = ? AND status = 'unmatched' AND last_attempt_at > 0`,
+		was.Attempts, max(1, nowMs+(time.Hour-againAfter(was.Attempts)).Milliseconds()), was.SeriesID)
 	return err
 }
 

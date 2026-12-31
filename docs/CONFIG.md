@@ -131,10 +131,15 @@ after the scan. To look up what each series is, LCS needs one of these:
 
 - **A ComicVine API key** (free, from your ComicVine account). LCS looks each
   series up on ComicVine, matches the clear ones, and lists the ones it isn't
-  sure of for you to decide. ComicVine allows about 200 lookups an hour, so a
-  large library takes a while. A comic that lands in a matched series is looked
-  up after the next scan, and again over two weeks if ComicVine doesn't have it
-  yet.
+  sure of for you to decide. ComicVine allows 200 requests an hour of each kind
+  (searches, series, lists of issues), and LCS stops at 180, so a large library
+  takes a while. When comics have ComicVine's number in their details, as
+  ComicTagger and Mylar leave it, LCS matches by that number and the folder's
+  name doesn't matter. If the numbers don't agree, it asks you. A comic that
+  lands in a matched series is looked up after the next scan, and again over
+  two weeks if ComicVine doesn't have it yet. A series ComicVine had nothing
+  for is looked up again after three weeks, then less and less often. One that
+  still comes out is looked up every month for titles and dates added since.
 - **Your own ComicVine dump** (`localcv_db_path`). It also knows many files by
   their contents. Metron, GCD and a key only add to it. LCS does not ship one.
 
