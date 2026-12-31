@@ -4,20 +4,24 @@ package enrichment
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/rthaines211/gutter-server/comicvine"
 	"github.com/rthaines211/gutter-server/match/parse"
+	"github.com/rthaines211/gutter-server/metadata"
 	"github.com/rthaines211/gutter-server/store"
 )
 
 var (
 	parenRe = regexp.MustCompile(`\([^)]*\)`)
-	volRe   = regexp.MustCompile(`\b(?:v|vol\.?|volume)\s*\d+\b`)
-	punctRe = regexp.MustCompile(`[^\p{L}\p{N}]+`)
-	spaceRe = regexp.MustCompile(`\s+`)
-	yearRe  = regexp.MustCompile(`\(((?:19|20)\d\d)\)`)
+	// "Flash, The" is The Flash.
+	theLastRe = regexp.MustCompile(`(?i)^(.*\S)\s*,\s*the\s*$`)
+	volRe     = regexp.MustCompile(`\b(?:v|vol\.?|volume)\s*\d+\b`)
+	punctRe   = regexp.MustCompile(`[^\p{L}\p{N}]+`)
+	spaceRe   = regexp.MustCompile(`\s+`)
+	yearRe    = regexp.MustCompile(`\(((?:19|20)\d\d)\)`)
 )
 
 // lookup is what to ask ComicVine about a series: its name without the year
@@ -32,6 +36,7 @@ func lookup(s *store.Series) (name string, year int, named bool) {
 		named = true
 	}
 	name = strings.TrimSpace(spaceRe.ReplaceAllString(parenRe.ReplaceAllString(s.Name, " "), " "))
+	name = theLastRe.ReplaceAllString(name, "The $1")
 	if name == "" {
 		name = s.Name
 	}
@@ -39,11 +44,22 @@ func lookup(s *store.Series) (name string, year int, named bool) {
 }
 
 // NormalizeName lowercases, drops parenthesized groups ("(2016)") and
-// volume suffixes ("Vol. 2", "v3"), and collapses punctuation/whitespace.
+// volume suffixes ("Vol. 2", "v3"), and collapses punctuation/whitespace. It
+// leaves out a leading The, as people do in the names of folders.
 func NormalizeName(s string) string {
+	s = spelled(s)
+	if rest := strings.TrimPrefix(s, "the "); rest != "" {
+		return rest
+	}
+	return s
+}
+
+// spelled is NormalizeName with the The.
+func spelled(s string) string {
 	s = strings.ToLower(s)
 	s = parenRe.ReplaceAllString(s, " ")
 	s = volRe.ReplaceAllString(s, " ")
+	s = theLastRe.ReplaceAllString(s, "the $1")
 	s = punctRe.ReplaceAllString(s, " ")
 	return spaceRe.ReplaceAllString(strings.TrimSpace(s), " ")
 }
@@ -113,7 +129,7 @@ func score(name string, year, issueCount int, v comicvine.Volume) int {
 }
 
 func volumeFacts(v comicvine.Volume) Facts {
-	return Facts{Name: v.Name, Year: v.StartYear, Issues: v.CountOfIssues}
+	return Facts{Name: v.Name, Year: v.StartYear, Issues: v.CountOfIssues, Publisher: v.Publisher}
 }
 
 // Match scores search results against the scanned series. Auto-apply only
@@ -127,8 +143,16 @@ func Match(w Wanted, results []comicvine.Volume) MatchDecision {
 	}
 	list := append([]comicvine.Volume(nil), results...)
 	Order(w, list, volumeFacts)
-	if sure(w, list) {
-		return MatchDecision{Auto: true, Volume: list[0]}
+	could := list
+	if w.Publisher != "" && !w.foreign() {
+		// The comics say who published them, which rules the foreign editions out.
+		could = slices.DeleteFunc(slices.Clone(list), func(v comicvine.Volume) bool { return metadata.ReprintPublisher(v.Publisher) })
+		if len(could) == 0 || !samePublisher(w.Publisher, could[0].Publisher) {
+			could = list
+		}
+	}
+	if sure(w, could) {
+		return MatchDecision{Auto: true, Volume: could[0]}
 	}
 	return MatchDecision{Candidates: list[:min(len(list), 5)]}
 }
@@ -144,6 +168,10 @@ func sure(w Wanted, list []comicvine.Volume) bool {
 	if w.Collected && !parse.ParseFile(list[0].Name).IsCollection {
 		return false
 	}
+	// A French Saga isn't Image's, whose titles it would be given.
+	if w.foreign() && !metadata.ReprintPublisher(list[0].Publisher) {
+		return false
+	}
 	threshold := autoThresholdWithYear
 	if w.Year == 0 {
 		threshold = autoThresholdNoYear
@@ -152,12 +180,19 @@ func sure(w Wanted, list []comicvine.Volume) bool {
 		if len(list) < 2 {
 			return false
 		}
+		// Boys can be The Boys, but then the year has to say so.
+		if spelled(w.Name) != spelled(list[0].Name) {
+			return false
+		}
 	}
 	first := score(w.Name, w.Year, w.Issues, list[0])
 	if first < threshold {
 		return false
 	}
 	for _, v := range list[1:] {
+		if w.onlyForeign(volumeFacts(list[0]), volumeFacts(v)) {
+			continue
+		}
 		ahead := first-score(w.Name, w.Year, w.Issues, v) >= autoMargin || yearTells(w, list[0], v)
 		if !ahead || rival(w, list[0], v) {
 			return false
@@ -172,14 +207,16 @@ func sure(w Wanted, list []comicvine.Volume) bool {
 // year off, though, and then first is the reprint: so first must also be the
 // one whose number of issues is nearer the series' own.
 func yearTells(w Wanted, first, v comicvine.Volume) bool {
+	if metadata.ReprintPublisher(first.Publisher) && !metadata.ReprintPublisher(v.Publisher) && !w.foreign() {
+		return false // "Saga (2013)" may well be the American one of 2012
+	}
 	return w.YearNamed && first.StartYear == w.Year && v.StartYear > 0 && v.StartYear != w.Year &&
 		first.CountOfIssues >= w.Issues && first.CountOfIssues < v.CountOfIssues
 }
 
 // rival is whether v could be the series though first scored well ahead of it.
 // The score alone let a volume win because the right one was a few issues
-// short: ComicVine is often behind, and an annual or a special in the folder
-// counts as an issue.
+// short: ComicVine is often behind.
 func rival(w Wanted, first, v comicvine.Volume) bool {
 	if nameScore(w.Name, v.Name) != scoreExactName {
 		return false

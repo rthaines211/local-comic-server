@@ -263,59 +263,68 @@ func TestStopTwiceDoesNotPanic(t *testing.T) {
 	w.Stop() // must not panic
 }
 
-// TestApplySkipsManualEnrichment verifies I2: when a series_enrichment row with
-// status='manual' exists (set by UpdateSeriesMetadata), the worker's apply path
-// must not overwrite it. The enrichment_state must be set to 'skipped_manual'
-// so the series does not loop back into the queue.
-func TestApplySkipsManualEnrichment(t *testing.T) {
-	st, fake, w := newWorkerTest(t)
-	seed(t, st, "manual-series", "Manual Series", 2020, 1)
+// One typed detail used to keep a series from ever being looked up.
+func TestATypedDetailStaysAndTheSeriesIsMatched(t *testing.T) {
+	text := func(s string) *string { return &s }
+	year := 2012
+	for _, c := range []struct {
+		what  string
+		typed store.SeriesMetadataPatch
+		check func(e *store.SeriesEnrichment) bool
+	}{
+		{"publisher", store.SeriesMetadataPatch{Publisher: text("My Press")},
+			func(e *store.SeriesEnrichment) bool { return e.Publisher == "My Press" && e.Description == "Epic." }},
+		{"writer", store.SeriesMetadataPatch{Writer: text("Me")},
+			func(e *store.SeriesEnrichment) bool {
+				return strings.Contains(e.Creators, `"Me"`) && !strings.Contains(e.Creators, "CV Author") && e.Publisher == "Image"
+			}},
+		{"description", store.SeriesMetadataPatch{Description: text("Mine")},
+			func(e *store.SeriesEnrichment) bool { return e.Description == "Mine" && e.Publisher == "Image" }},
+		{"year", store.SeriesMetadataPatch{Year: &year},
+			func(e *store.SeriesEnrichment) bool { return e.StartYear == 2012 }},
+	} {
+		for _, old := range []bool{false, true} { // given up on by an older version
+			st, fake, w := newWorkerTest(t)
+			seed(t, st, "saga", "Saga", 2012, 1)
+			if err := st.UpdateSeriesMetadata("saga", c.typed); err != nil {
+				t.Fatal(err)
+			}
+			if old {
+				if err := st.SetEnrichmentStatus("saga", "skipped_manual"); err != nil {
+					t.Fatal(err)
+				}
+				if err := st.RequeueTypedSeries(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			fake.searchResults["Saga"] = []comicvine.Volume{sagaVolume()}
+			fake.volumes[49019] = &comicvine.VolumeDetail{Volume: sagaVolume(), Creators: []comicvine.Creator{{Name: "CV Author", Role: "writer"}}}
+			fake.issues[49019] = []comicvine.Issue{{ID: 1, Number: "1", Title: "One"}}
+			drain(t, w)
+			e, err := st.GetSeriesEnrichment("saga")
+			if err != nil || e.VolumeID != 49019 || !c.check(e) {
+				t.Errorf("%s, old %v: %+v, %v", c.what, old, e, err)
+			}
+			if d := details(t, st)["saga-001"]; d.Title != "One" {
+				t.Errorf("%s, old %v: the issue got %+v", c.what, old, d)
+			}
+		}
+	}
+}
 
-	// Insert a manual enrichment row (as UpdateSeriesMetadata would create).
-	if _, err := st.DB().Exec(`
-		INSERT INTO series_enrichment(series_id, comicvine_volume_id, description, publisher, start_year, creators, status, enriched_at)
-		VALUES('manual-series', 0, 'user desc', 'User Publisher', 2020, '[]', 'manual', 0)
-	`); err != nil {
+// The year someone typed is when the series began, whatever its folder says.
+func TestATypedYearGoesBeforeTheFolders(t *testing.T) {
+	st, fake, w := newWorkerTest(t)
+	seed(t, st, "b", "Batman (2016)", 0, 1)
+	year := 2011
+	if err := st.UpdateSeriesMetadata("b", store.SeriesMetadataPatch{Year: &year}); err != nil {
 		t.Fatal(err)
 	}
-
-	// Provide a matching ComicVine result so the worker would normally auto-enrich.
-	vol := comicvine.Volume{ID: 9999, Name: "Manual Series", StartYear: 2020, Publisher: "CV Publisher", CountOfIssues: 1}
-	fake.searchResults["Manual Series"] = []comicvine.Volume{vol}
-	fake.volumes[9999] = &comicvine.VolumeDetail{
-		Volume:   vol,
-		Creators: []comicvine.Creator{{Name: "CV Author", Role: "writer"}},
-	}
-	fake.issues[9999] = []comicvine.Issue{}
-
-	// Run the worker once.
-	worked, err := w.processOne()
-	if err != nil {
-		t.Fatalf("processOne error: %v", err)
-	}
-	if !worked {
-		t.Fatal("expected processOne to return true (item was processed)")
-	}
-
-	// Manual enrichment row must be untouched.
-	var desc, publisher, status string
-	st.DB().QueryRow(`SELECT description, publisher, status FROM series_enrichment WHERE series_id='manual-series'`).
-		Scan(&desc, &publisher, &status)
-	if desc != "user desc" {
-		t.Errorf("description overwritten: got %q, want 'user desc'", desc)
-	}
-	if publisher != "User Publisher" {
-		t.Errorf("publisher overwritten: got %q, want 'User Publisher'", publisher)
-	}
-	if status != "manual" {
-		t.Errorf("enrichment status changed: got %q, want 'manual'", status)
-	}
-
-	// enrichment_state must be 'skipped_manual' so the worker stops retrying.
-	var stateStatus string
-	st.DB().QueryRow(`SELECT status FROM enrichment_state WHERE series_id='manual-series'`).Scan(&stateStatus)
-	if stateStatus != "skipped_manual" {
-		t.Errorf("enrichment_state status: got %q, want 'skipped_manual'", stateStatus)
+	fake.searchResults["Batman"] = []comicvine.Volume{vol(1, "Batman", 2016, 163), vol(2, "Batman", 2011, 53)}
+	fake.volumes[2] = &comicvine.VolumeDetail{Volume: vol(2, "Batman", 2011, 53)}
+	drain(t, w)
+	if e, err := st.GetSeriesEnrichment("b"); err != nil || e.VolumeID != 2 {
+		t.Errorf("matched to %+v, %v", e, err)
 	}
 }
 

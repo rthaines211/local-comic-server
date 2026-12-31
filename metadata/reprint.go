@@ -1,4 +1,4 @@
-package match
+package metadata
 
 import "strings"
 
@@ -22,6 +22,11 @@ var reprintPrefixes = []string{
 	"Ivrea",
 	"Editorial Televisa",
 	"Editorial Panini",
+	"ECC Ediciones",
+	"Cross Cult",
+	"Bao Publishing",
+	"SaldaPress",
+	"Vestron",
 }
 
 var reprintExact = map[string]bool{
@@ -37,12 +42,15 @@ var reprintExact = map[string]bool{
 	"Salvat":               true,
 }
 
-func isReprintPublisher(name string) bool {
+// ReprintPublisher reports whether a publisher mostly reprints US comics in
+// another language.
+func ReprintPublisher(name string) bool {
+	name = strings.TrimSpace(name)
 	if reprintExact[name] {
 		return true
 	}
 	for _, p := range reprintPrefixes {
-		if strings.HasPrefix(name, p) {
+		if len(name) >= len(p) && strings.EqualFold(name[:len(p)], p) {
 			return true
 		}
 	}
