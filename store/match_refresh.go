@@ -95,6 +95,28 @@ func (s *Store) NextMatchRefresh(now time.Time) (*MatchRefresh, error) {
 	return &r, nil
 }
 
+// RequeueBooks has folders of separate books, which have no volume to look up again,
+// looked through once more when a comic came to them.
+func (s *Store) RequeueBooks(nowMs int64) (int, error) {
+	res, err := s.db.Exec(`UPDATE enrichment_state SET status = 'queued', attempts = 0, last_attempt_at = 0, refresh_at = 0
+		WHERE status = 'enriched' AND refresh_at > 0 AND refresh_at <= ?
+		  AND series_id IN (SELECT series_id FROM series_enrichment WHERE comicvine_volume_id = 0 AND gcd_series_id = 0 AND status = 'auto')`, nowMs)
+	if err != nil {
+		return 0, err
+	}
+	n, err := res.RowsAffected()
+	return int(n), err
+}
+
+// askAboutBooks has folders without a match whose comics have no numbers, or are
+// books, looked up soon: LCS can now match those one by one.
+func askAboutBooks(db *sql.DB) error {
+	_, err := db.Exec(`UPDATE enrichment_state SET last_attempt_at = 1
+		WHERE status = 'unmatched' AND last_attempt_at > 0 AND NOT EXISTS (
+			SELECT 1 FROM issues i WHERE i.series_id = enrichment_state.series_id AND i.number <> '' AND i.format IN ('', 'single'))`)
+	return err
+}
+
 // MatchRefreshed ends a look-up. missing says that it left issues without
 // details, so it's worth another try later, unless this was the last; running
 // that the series still comes out.

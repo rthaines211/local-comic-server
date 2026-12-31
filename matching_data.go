@@ -26,6 +26,7 @@ type matchingData struct {
 	db   *store.Store
 	srv  *server.Server
 	vine *comicvine.Client
+	arcs *arcsync.CVRebuilder // works without the file too
 
 	mu     sync.Mutex
 	cv     *localcv.DB
@@ -53,12 +54,10 @@ func (d *matchingData) open() (*match.Runner, error) {
 	d.closed = append(d.closed, func() { cvDB.Close() })
 	d.openIndex()
 
-	cvRebuilder := arcsync.NewCVRebuilder(d.db, cvDB)
-	if d.vine != nil {
-		cvRebuilder.SetDescriptionSource(d.vine)
-	}
-	cvRebuilder.Start()
-	d.closed = append(d.closed, cvRebuilder.Stop)
+	// Stopped before the file closes, and it reads no more of it once it is.
+	d.arcs.SetData(cvDB)
+	d.arcs.Start()
+	d.closed = append(d.closed, d.arcs.Stop)
 	log.Printf("arcsync: comicvine arc rebuilder started")
 
 	runner := match.NewRunner(d.db, cvDB, d.cfg.Snapshot().ComicDirs, func() int64 { return time.Now().UnixMilli() })

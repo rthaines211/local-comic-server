@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/rthaines211/gutter-server/enrichment"
 	"github.com/rthaines211/gutter-server/match/localcv"
 	"github.com/rthaines211/gutter-server/match/pagehash"
 	"github.com/rthaines211/gutter-server/match/parse"
@@ -71,6 +72,10 @@ func (r *Runner) FillConfirmed(ctx context.Context, s store.Series) (FillResult,
 	}
 	title := seriesTitle(s, issues)
 	ownAnnuals := r.annualVolume(folder, m.Source, m.VolumeID)
+	other, err := enrichment.OtherRun(r.st, &s, issues)
+	if err != nil {
+		return res, err
+	}
 
 	// items is every unmatched issue; numbered is the subset the number
 	// passes may bind. Annuals bind only by first-page hash (spec §2), except
@@ -86,9 +91,9 @@ func (r *Runner) FillConfirmed(ctx context.Context, s store.Series) (FillResult,
 		if has[iss.ID] {
 			continue
 		}
-		items = append(items, unmatchedIssue{iss, f})
+		items = append(items, unmatchedIssue{iss, f, other})
 		if f.Format != "annual" || ownAnnuals {
-			numbered = append(numbered, unmatchedIssue{iss, f})
+			numbered = append(numbered, unmatchedIssue{iss, f, other})
 		}
 	}
 	if len(items) == 0 {

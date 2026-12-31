@@ -5,6 +5,13 @@ package enrichment
 // the new can't be had just now: then the worker gets them.
 func (w *Worker) Renumbered(seriesID, issueID string) error {
 	e, err := w.Store.GetSeriesEnrichment(seriesID)
+	if err == nil && e.VolumeID == 0 && e.Status == "auto" { // a folder of separate books
+		if err := w.Store.ClearIssueMatchDetails(issueID); err != nil {
+			return err
+		}
+		w.Kick()
+		return w.Store.RefreshSoon(seriesID)
+	}
 	if err != nil || e.VolumeID == 0 {
 		return ignoreGone(err)
 	}

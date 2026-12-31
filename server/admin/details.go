@@ -15,6 +15,13 @@ type MatchInfo struct {
 	VolumeID string `json:"volume_id,omitempty"`
 	URL      string `json:"url,omitempty"`     // the page about it
 	Missing  []int  `json:"missing,omitempty"` // issues between the ones someone has
+	// SameAs is the other series that have this match: someone may have it twice.
+	SameAs []store.NamedSeries `json:"same_as,omitempty"`
+	// Name is what the match calls the series, when that isn't its name here and
+	// nobody typed one or answered to this before (POST /series/{id}/match-name).
+	Name string `json:"name,omitempty"`
+	// CanPick says that someone can pick the issue of a comic (GET /comics/{id}/match).
+	CanPick bool `json:"can_pick,omitempty"`
 }
 
 // volumeOf is the volume a series has its details from, "" for none.
@@ -44,10 +51,17 @@ func (a *Admin) volumeOf(seriesID string) (source, volumeID string, err error) {
 // looking at the series.
 func (a *Admin) MatchInfo(seriesID string) (MatchInfo, error) {
 	source, vol, err := a.volumeOf(seriesID)
+	can := a.matcher() != nil || a.Vine != nil
 	if err != nil || vol == "" {
-		return MatchInfo{}, err
+		return MatchInfo{CanPick: can}, err
 	}
-	info := MatchInfo{Source: source, VolumeID: vol, URL: volumeURL(source, vol)}
+	info := MatchInfo{Source: source, VolumeID: vol, URL: volumeURL(source, vol), CanPick: can}
+	if info.SameAs, err = a.Store.OthersMatchedTo(seriesID, source, vol); err != nil {
+		return info, err
+	}
+	if info.Name, err = a.offeredName(seriesID); err != nil {
+		return info, err
+	}
 	var numbers []string
 	if a.matcher() != nil {
 		if numbers, err = a.matcher().NumbersIn(source, vol); err != nil {

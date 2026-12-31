@@ -44,7 +44,7 @@ func (s *Store) ListIssueDetails(seriesID string) (map[string]IssueEnrichment, e
 	rows, err := s.db.Query(`
 		SELECT i.id, COALESCE(e.comicvine_issue_id, 0), `+issueTitle+`, `+issueSummary+`,
 		       COALESCE(NULLIF(e.cover_date, ''), f.date, ''),
-		       COALESCE(e.page_count, 0), COALESCE(e.characters, '[]'), COALESCE(e.enriched_at, 0), COALESCE(f.pages, 0)
+		       COALESCE(e.page_count, 0), COALESCE(e.characters, '[]'), COALESCE(e.creators, ''), COALESCE(e.enriched_at, 0), COALESCE(f.pages, 0)
 		FROM issues i
 		LEFT JOIN issue_enrichment e ON e.issue_id = i.id
 		LEFT JOIN issue_file_dates f ON f.issue_id = i.id
@@ -56,7 +56,7 @@ func (s *Store) ListIssueDetails(seriesID string) (map[string]IssueEnrichment, e
 	m := map[string]IssueEnrichment{}
 	for rows.Next() {
 		var e IssueEnrichment
-		if err := rows.Scan(&e.IssueID, &e.VineID, &e.Title, &e.Summary, &e.CoverDate, &e.PageCount, &e.Characters, &e.EnrichedAt, &e.FilePages); err != nil {
+		if err := rows.Scan(&e.IssueID, &e.VineID, &e.Title, &e.Summary, &e.CoverDate, &e.PageCount, &e.Characters, &e.Creators, &e.EnrichedAt, &e.FilePages); err != nil {
 			return nil, err
 		}
 		m[e.IssueID] = e
@@ -67,7 +67,7 @@ func (s *Store) ListIssueDetails(seriesID string) (map[string]IssueEnrichment, e
 // ListFileDetails returns what a series' files say, by issue id. An issue
 // whose file hasn't been read is absent.
 func (s *Store) ListFileDetails(seriesID string) (map[string]FileDetails, error) {
-	rows, err := s.db.Query(`SELECT f.issue_id, f.title, f.summary, f.date
+	rows, err := s.db.Query(`SELECT f.issue_id, COALESCE(f.series, ''), f.title, f.summary, f.date
 		FROM issue_file_dates f JOIN issues i ON i.id = f.issue_id WHERE i.series_id = ?`, seriesID)
 	if err != nil {
 		return nil, err
@@ -77,7 +77,7 @@ func (s *Store) ListFileDetails(seriesID string) (map[string]FileDetails, error)
 	for rows.Next() {
 		var id string
 		var f FileDetails
-		if err := rows.Scan(&id, &f.Title, &f.Summary, &f.Date); err != nil {
+		if err := rows.Scan(&id, &f.Series, &f.Title, &f.Summary, &f.Date); err != nil {
 			return nil, err
 		}
 		m[id] = f

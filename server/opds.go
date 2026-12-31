@@ -24,6 +24,7 @@ package server
 // mounts Gutter under a sub-path is not supported.
 
 import (
+	"cmp"
 	"fmt"
 	"log"
 	"math"
@@ -428,6 +429,9 @@ func (s *Server) opdsIssueEntries(r *http.Request, ids []string) []opds.Entry {
 		if err != nil || sr == nil {
 			return nil
 		}
+		if e, err := s.Store.GetSeriesEnrichment(seriesID); err == nil {
+			*sr = mergeSeries(*sr, extrasOf(*e))
+		}
 		issues, err := s.Store.ListIssues(seriesID)
 		if err != nil {
 			return nil
@@ -534,7 +538,7 @@ func (s *Server) opdsIssueEntry(sr store.Series, iss store.Issue, ie *store.Issu
 		ID:      "urn:gutter:comic:" + iss.ID,
 		Title:   opdsIssueTitle(sr, iss),
 		Updated: sr.UpdatedAt,
-		Authors: []string{opdsFirstNonEmpty(iss.Writer, sr.Writer)},
+		Authors: splitCreators(cmp.Or(iss.Writer, matchedWriter(ie), sr.Writer)),
 		Links: []opds.Link{
 			{Rel: opds.RelAcquisition, Href: "/opds/download/" + iss.ID, Type: opds.MimeForExt(filepath.Ext(iss.Filename))},
 			{Rel: opds.RelImage, Href: "/comics/" + iss.ID + "/cover", Type: opds.TypeJPEG},
@@ -575,13 +579,12 @@ func (s *Server) opdsIssueEntry(sr store.Series, iss store.Issue, ie *store.Issu
 	return e
 }
 
-func opdsFirstNonEmpty(vals ...string) string {
-	for _, v := range vals {
-		if v != "" {
-			return v
-		}
+// matchedWriter is who wrote a comic by its match, "" when that names no one.
+func matchedWriter(ie *store.IssueEnrichment) string {
+	if ie == nil {
+		return ""
 	}
-	return ""
+	return creatorsByJob(readCreators(ie.Creators), store.WriterJob)
 }
 
 // opdsPageCountKey has the file's stamp: a complete copy can come in its place.

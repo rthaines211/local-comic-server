@@ -335,7 +335,7 @@ func matchFolder(folder, op, value string) bool {
 // by commas. A rule is about each person on it. It can also hold a whole line,
 // because that was once the only way to find a series by several.
 func matchPeople(op, value, line string) bool {
-	value = strings.TrimSpace(value)
+	value = strings.TrimSpace(store.PlainNames(value))
 	if op == "neq" {
 		return !matchPeople("eq", value, line)
 	}

@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/rthaines211/gutter-server/comicvine"
 	"github.com/rthaines211/gutter-server/creators"
 	"github.com/rthaines211/gutter-server/store"
 )
@@ -334,27 +335,48 @@ func (s *Server) HandleCreatorIssueCredits(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	if s.creators() == nil {
+	indexed := s.creators() != nil
+	if indexed {
+		credits, err := s.creators().IssueCredits(cvIssueID)
+		if err == nil && len(credits) > 0 {
+			writeJSON(w, credits)
+			return
+		}
+		// A CV issue id stored on the comic that's missing from localcv
+		// (newer than the file, stale sidecar, partial rebuild) surfaces as
+		// sql.ErrNoRows. ComicVine may know it.
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			writeInternalError(w, err)
+			return
+		}
+	}
+	// Who the match named, from a file that isn't there any more or an earlier answer.
+	if e, err := s.Store.GetIssueEnrichment(comicID); err == nil {
+		if credits := readCreators(e.Creators); len(credits) > 0 {
+			writeJSON(w, credits)
+			return
+		}
+	}
+	if s.Enrichment != nil {
+		credits, err := s.Enrichment.People(cvIssueID)
+		if err == nil {
+			writeJSON(w, append([]store.Creator{}, credits...))
+			return
+		}
+		if !comicvine.Outage(err) {
+			writeInternalError(w, err)
+			return
+		}
+		if !indexed {
+			writeJSONError(w, http.StatusServiceUnavailable, "ComicVine isn't answering just now.")
+			return
+		}
+	}
+	if !indexed {
 		writeJSONError(w, http.StatusServiceUnavailable, "creator index unavailable")
 		return
 	}
-
-	credits, err := s.creators().IssueCredits(cvIssueID)
-	if err != nil {
-		// A CV issue id stored on the comic that's missing from localcv
-		// (stale sidecar, partial rebuild) surfaces as sql.ErrNoRows — same
-		// "not found" outcome as a comic with no matched issue at all above.
-		if errors.Is(err, sql.ErrNoRows) {
-			writeJSONError(w, http.StatusNotFound, "comicvine issue not found")
-			return
-		}
-		writeInternalError(w, err)
-		return
-	}
-	if credits == nil {
-		credits = []store.Creator{}
-	}
-	writeJSON(w, credits)
+	writeJSONError(w, http.StatusNotFound, "comicvine issue not found")
 }
 
 // creators is the index of who made what, nil without a matching data file.

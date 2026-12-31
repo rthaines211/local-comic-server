@@ -69,6 +69,9 @@ type Admin struct {
 	again    map[string]bool
 	keepKick func()
 
+	numbersMu sync.Mutex
+	numbers   map[int]numbersOf // savedNumbers
+
 	// matchRunning guards handleMatchRun. A full pass is ~4 minutes of I/O
 	// against an external drive, so a double-click or a second tab must not
 	// start a concurrent one.

@@ -140,6 +140,9 @@ func Match(w Wanted, results []comicvine.Volume) MatchDecision {
 			could = list
 		}
 	}
+	if v, ok := booksOf(w, list); ok {
+		return MatchDecision{Auto: true, Volume: v}
+	}
 	if sure(w, could) {
 		return MatchDecision{Auto: true, Volume: could[0]}
 	}
@@ -150,7 +153,7 @@ func Match(w Wanted, results []comicvine.Volume) MatchDecision {
 func sure(w Wanted, list []comicvine.Volume) bool {
 	// When the name normalizes to empty (e.g. "Vol 1", "(2016)") every volume
 	// receives zero name signal, so a score threshold cannot be trusted.
-	if NormalizeName(w.Name) == "" {
+	if NormalizeName(w.Name) == "" || w.Mixed {
 		return false
 	}
 	// Vol. 2 of a series isn't its issue 2, whose title it would be given.

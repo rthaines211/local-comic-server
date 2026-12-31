@@ -50,6 +50,7 @@ func (a *Admin) ShareMatches(w *enrichment.Worker) {
 		return err == nil && m.VolumeID != "" && m.VolumeID != strconv.Itoa(volumeID) &&
 			(m.Source == store.SourceComicVine || m.Method == match.MethodHumanVolume)
 	}
+	w.FromFile = a.MatchesFromFile
 	w.Found = func(string) {
 		m := a.matcher()
 		if m == nil {

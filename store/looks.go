@@ -153,6 +153,7 @@ func (s *Store) TakeOverComics(list []ComicTakeover) error {
 			// The one with something typed in, else the one with a match, else New's.
 			const worth = `(CASE WHEN manual_fields NOT IN ('', '[]') THEN 2 ELSE 0 END + (comicvine_issue_id <> 0))`
 			do(`DELETE FROM issue_enrichment WHERE issue_id = ?2 AND `+worth+` < (SELECT `+worth+` FROM issue_enrichment WHERE issue_id = ?1)`, t.Old, t.New)
+			do(`DELETE FROM issue_pick WHERE issue_id = ?1 AND EXISTS (SELECT 1 FROM issue_enrichment WHERE issue_id = ?2 AND comicvine_issue_id <> 0)`, t.Old, t.New)
 			do(`DELETE FROM issue_match WHERE issue_id = ?1 AND EXISTS (SELECT 1 FROM issue_match WHERE issue_id = ?2)`, t.Old, t.New)
 		}
 		// How far, as a share: the files can differ by a page.

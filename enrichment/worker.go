@@ -25,6 +25,7 @@ type VineClient interface {
 	ListVolumeIssues(volumeID int) ([]comicvine.Issue, error)
 	RefreshVolumeIssues(volumeID int) ([]comicvine.Issue, error)
 	IssueVolume(issueID int) (int, error)
+	GetIssue(issueID int) (*comicvine.IssueDetail, error)
 	// These two only look at what was asked for before.
 	SavedVolume(id int) *comicvine.Volume
 	SavedIssues(volumeID int) []comicvine.Issue
@@ -62,9 +63,15 @@ type Worker struct {
 	Pages func(s *store.Series, i store.Issue) int
 	// Rival, when set, is whether a matching data file takes the series for another
 	// volume: then a person is asked. Found is called once a series has its details.
-	Rival    func(seriesID string, volumeID int) bool
-	Found    func(seriesID string)
-	writes   sync.Mutex // one match is saved at a time: the worker's or a person's
+	Rival func(seriesID string, volumeID int) bool
+	Found func(seriesID string)
+	// FromFile, when set, is whether a matching data file is in use. It says who made
+	// each issue, so then ComicVine isn't asked about the issues one by one. Stories
+	// is called when ComicVine said that comics are part of some.
+	FromFile func() bool
+	Stories  func()
+	inside   map[int]bool // the volumes lookInside asked about
+	writes   sync.Mutex   // one match is saved at a time: the worker's or a person's
 	problem  atomic.Pointer[error]
 	wakes    atomic.Int64 // unix ms of the next look for work; 0 while working
 	free     atomic.Int64 // unix ms when requests go again that LCS held back by its own count
@@ -200,13 +207,23 @@ func (w *Worker) processOne() (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		if added > 0 {
+		again, err := w.Store.RequeueBooks(now)
+		if err != nil {
+			return false, err
+		}
+		if added+again > 0 {
 			return true, nil
 		}
 		if did, err := w.lookAgain(); did || err != nil {
 			return did, err
 		}
-		return w.refreshOne(now)
+		if did, err := w.refreshOne(now); did || err != nil {
+			return did, err
+		}
+		if did, err := w.lookInside(); did || err != nil {
+			return did, err
+		}
+		return w.askAboutIssues()
 	}
 	if state.ChosenVolumeID == 0 && w.room(comicvine.Searches) != nil {
 		return false, nil
@@ -292,6 +309,11 @@ func (w *Worker) lookUp(state *store.EnrichmentState) error {
 	}
 	if tags.sure {
 		return w.applyFound(series, tags.volumes[0])
+	}
+	if w.FromFile == nil || !w.FromFile() { // the file tells books apart itself
+		if did, err := w.matchBooks(series); did || err != nil {
+			return err
+		}
 	}
 
 	want, err := WantedFor(w.Store, series)
@@ -403,7 +425,7 @@ func (w *Worker) areSingles(s *store.Series, want Wanted, found []comicvine.Volu
 
 // rules goes up when Match got better at being sure, so that what waits in the
 // Inbox is looked up once more.
-const rules = 3
+const rules = 4
 
 func knownOf(w Wanted) string { return fmt.Sprintf("%d %+v", rules, w) }
 
@@ -455,7 +477,7 @@ func NewCandidate(v comicvine.Volume) Candidate {
 		Publisher:  v.Publisher,
 		IssueCount: v.CountOfIssues,
 		CoverURL:   v.CoverURL,
-		Snippet:    snippet(v.Description, 200),
+		Snippet:    Snippet(v.Description, 200),
 		Aliases:    v.Aliases,
 	}
 }
@@ -535,6 +557,9 @@ func (w *Worker) save(seriesID string, vd *comicvine.VolumeDetail, vines []comic
 	if _, _, err := w.saveIssues(seriesID, vd.Name, vines, false); err != nil {
 		return err
 	}
+	if _, err := w.creditSeries(seriesID); err != nil {
+		return err
+	}
 
 	if err := w.Store.SetEnrichmentStatus(seriesID, "enriched"); err != nil {
 		return err
@@ -554,7 +579,8 @@ func (w *Worker) save(seriesID string, vd *comicvine.VolumeDetail, vines []comic
 	return w.Store.TouchSeries(seriesID)
 }
 
-func snippet(s string, max int) string {
+// Snippet is the beginning of a text, on one line.
+func Snippet(s string, max int) string {
 	s = strings.Join(strings.Fields(s), " ")
 	r := []rune(s)
 	if len(r) <= max {

@@ -3,12 +3,14 @@ package enrichment
 import (
 	"errors"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"time"
 
 	"github.com/rthaines211/gutter-server/comicvine"
 	"github.com/rthaines211/gutter-server/match/parse"
+	"github.com/rthaines211/gutter-server/store"
 )
 
 // What a person decides about a match. None of it touches a comic file or
@@ -145,6 +147,25 @@ func (w *Worker) Pick(seriesID string, volumeID int) error {
 		return err
 	}
 	return w.save(seriesID, vd, vines, "confirmed")
+}
+
+// Volume is a volume with its issues, for a person.
+func (w *Worker) Volume(id int) (*comicvine.VolumeDetail, []comicvine.Issue, error) {
+	return w.fetch(id)
+}
+
+// DetailsOf is what a comic gets that is this issue, one of volume's.
+func (w *Worker) DetailsOf(volume string, issues []comicvine.Issue, id int) (store.IssueEnrichment, error) {
+	at := slices.IndexFunc(issues, func(i comicvine.Issue) bool { return i.ID == id })
+	if at < 0 {
+		return store.IssueEnrichment{}, store.ErrNotFound
+	}
+	creators, err := w.knownPeople(id)
+	i := issues[at]
+	if len(issues) == 1 { // a book, which is called what its volume is
+		i.Title = volume
+	}
+	return store.IssueEnrichment{VineID: id, Title: i.Title, Summary: i.Summary, CoverDate: i.CoverDate, Creators: creators}, err
 }
 
 // NoMatch leaves the series without a match, and out of the Inbox.
