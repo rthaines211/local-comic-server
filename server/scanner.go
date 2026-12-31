@@ -303,7 +303,7 @@ func scanFolders(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		isRoot[filepath.Clean(r)] = true
 	}
 
-	news, err := newArrivals(st)
+	news, err := newArrivals(st, times)
 	if err != nil {
 		return abort("aborting: cannot read the database", err)
 	}
@@ -1249,20 +1249,21 @@ func folderYear(e seriesEntry) int {
 }
 
 // oldestMtime returns the earliest file-modification time among a series'
-// comic files, or the zero Time when nothing is stat-able.
-func oldestMtime(e seriesEntry) time.Time {
+// comic files, or the zero Time when none is known. times has what the scan saw
+// of them already: asking a network drive again takes a while for each.
+func oldestMtime(e seriesEntry, times map[string]int64) time.Time {
 	var oldest time.Time
 	for _, name := range e.comics {
-		fi, err := os.Stat(filepath.Join(e.comicsDir(), name))
-		if err != nil {
+		at, ok := times[comicKey(filepath.Join(e.comicsDir(), name))]
+		if !ok {
 			continue
 		}
-		if oldest.IsZero() || fi.ModTime().Before(oldest) {
-			oldest = fi.ModTime()
+		if t := time.UnixMilli(at); oldest.IsZero() || t.Before(oldest) {
+			oldest = t
 		}
 	}
 	for _, p := range e.parts {
-		if t := oldestMtime(p.seriesEntry); !t.IsZero() && (oldest.IsZero() || t.Before(oldest)) {
+		if t := oldestMtime(p.seriesEntry, times); !t.IsZero() && (oldest.IsZero() || t.Before(oldest)) {
 			oldest = t
 		}
 	}

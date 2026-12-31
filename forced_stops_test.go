@@ -184,26 +184,32 @@ func (s *realServer) scan() {
 			}
 		}
 	}
-	idle()
-	before := s.out.String()
-	count := func(log string) int { return strings.Count(log, "scheduled scan complete") }
-	if code, b := s.ask("POST", "/library/refresh", ""); code >= 300 {
-		s.t.Fatalf("refresh: %d %s", code, b)
-	}
-	asked := time.Now()
-	for end := asked.Add(time.Minute); count(s.out.String()) == count(before); time.Sleep(20 * time.Millisecond) {
-		if strings.Contains(strings.TrimPrefix(s.out.String(), before), "scan failed") {
-			s.t.Fatalf("a scan failed:\n%s", s.out)
-		}
-		if time.Since(asked) > time.Second { // one that was already on may have taken its place
-			asked = time.Now()
-			s.ask("POST", "/library/refresh", "")
-		}
+	end := time.Now().Add(time.Minute)
+	for ; ; time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(end) {
 			s.t.Fatalf("no scan ended:\n%s", s.out)
 		}
+		idle()
+		before := s.out.String()
+		if code, b := s.ask("POST", "/library/refresh", ""); code == http.StatusConflict {
+			continue
+		} else if code >= 300 {
+			s.t.Fatalf("refresh: %d %s", code, b)
+		}
+		since := ""
+		for !strings.Contains(since, "scheduled scan complete") && !strings.Contains(since, "already running, skipped") && time.Now().Before(end) {
+			time.Sleep(20 * time.Millisecond)
+			since = strings.TrimPrefix(s.out.String(), before)
+			if strings.Contains(since, "scan failed") {
+				s.t.Fatalf("a scan failed:\n%s", s.out)
+			}
+		}
+		idle()
+		// A scan of one series, or one on the clock, was on: that isn't this one.
+		if strings.Contains(since, "scheduled scan complete") && !strings.Contains(s.out.String()[len(before):], "already running, skipped") {
+			return
+		}
 	}
-	idle()
 }
 
 // comicPage is a page that is told from every other by its bytes.

@@ -4,6 +4,9 @@
 
 ### New
 
+- **A faster first scan of a network drive.** With 10,000 comics on a slow drive it
+  takes about a third less time: LCS asked the drive for the date of each comic
+  more than once.
 - **It says why it can't start.** When the server stops by itself, the last line
   of its log is the reason in plain words and what to do: the disk is full, the
   port is taken, a folder can't be opened.
