@@ -78,7 +78,7 @@ func LooseSeriesName(filename, fallback string) string {
 	} else if m := looseDashRe.FindStringSubmatch(name); m != nil {
 		name = m[1]
 	} else {
-		name = parse.ParseFile(name + ".cbz").Series
+		name = parse.EndTitle(name + ".cbz")
 	}
 	for _, re := range []*regexp.Regexp{looseVolumeRe, looseBookRe} {
 		name = re.ReplaceAllString(name, "")

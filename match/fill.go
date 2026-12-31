@@ -62,6 +62,7 @@ func (r *Runner) FillConfirmed(ctx context.Context, s store.Series) (FillResult,
 		has[im.IssueID] = true
 	}
 	folder := parse.ParseFolder(baseName(s.FolderPath, s.Name))
+	title := seriesTitle(s, issues)
 	ownAnnuals := r.annualVolume(folder, m.Source, m.VolumeID)
 
 	// items is every unmatched issue; numbered is the subset the number
@@ -71,7 +72,7 @@ func (r *Runner) FillConfirmed(ctx context.Context, s store.Series) (FillResult,
 	for _, iss := range issues {
 		// Every issue, matched or not (Ruling E): a touched series then
 		// renames consistently instead of mixing year/no-year templates.
-		f := parse.ParseFile(filepath.Base(iss.Filename))
+		f := parse.ParseFileIn(filepath.Base(iss.Filename), title)
 		if err := r.recordParsedFormat(iss.ID, f); err != nil {
 			return res, err
 		}

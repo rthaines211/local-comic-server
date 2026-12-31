@@ -34,6 +34,9 @@ type ScanSnapshot struct {
 	LogEntries      []ScanLogEntry `json:"log_entries"`
 	// File names of copy-locked ePUBs that can't be listed; set by the handler.
 	LockedEPUBs []string `json:"locked_epubs"`
+	// Folders of annuals that are shown inside another series. A scan counts
+	// each, the library doesn't; set by the handler.
+	TuckedAnnuals int `json:"tucked_annuals"`
 	// Folders the last scan couldn't read. Their series are kept as they were.
 	UnreadableFolders []string `json:"unreadable_folders"`
 }

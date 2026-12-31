@@ -85,6 +85,7 @@ func (r *Runner) Reverify(seriesID string) error {
 	}
 
 	folder := parse.ParseFolder(baseName(s.FolderPath, s.Name))
+	title := seriesTitle(*s, issues)
 	stateVote := map[string]int{}
 	volumeVotes := map[string]int{}
 	penalties := map[string]string{}
@@ -107,7 +108,7 @@ func (r *Runner) Reverify(seriesID string) error {
 			}
 			return err
 		}
-		file := parse.ParseFile(filepath.Base(iss.Filename))
+		file := parse.ParseFileIn(filepath.Base(iss.Filename), title)
 		v := Verify(folder, file, up)
 		stateVote[v.State]++
 		for k, msg := range v.Penalties {

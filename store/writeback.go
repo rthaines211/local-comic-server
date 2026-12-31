@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/rthaines211/gutter-server/match/parse"
 )
 
 var yearSuffixRe = regexp.MustCompile(`\s*\(\d{4}\)\s*$`)
@@ -117,6 +119,7 @@ type WritebackSource struct {
 func (s *Store) WritebackSource(comicID string) (*WritebackSource, error) {
 	var src WritebackSource
 	var creatorsJSON, coverDate, volumeName, root string
+	var startYear int
 	err := s.db.QueryRow(`
 		SELECT
 			s.id,
@@ -136,7 +139,8 @@ func (s *Store) WritebackSource(comicID string) (*WritebackSource, error) {
 			COALESCE(ie.summary, ''),
 			COALESCE(ie.cover_date, ''),
 			COALESCE(se.creators, '[]'),
-			i.root
+			i.root,
+			COALESCE(se.start_year, 0)
 		FROM issues i
 		JOIN series s ON s.id = i.series_id
 		LEFT JOIN issue_enrichment ie ON ie.issue_id = i.id
@@ -160,6 +164,7 @@ func (s *Store) WritebackSource(comicID string) (*WritebackSource, error) {
 		&coverDate,
 		&creatorsJSON,
 		&root,
+		&startYear,
 	)
 	if err != nil {
 		return nil, err
@@ -167,6 +172,11 @@ func (s *Store) WritebackSource(comicID string) (*WritebackSource, error) {
 	// Resolve the issue's own folder from the series' absolute folder_path.
 	src.InTwinFolder = InTwinFolder(src.FolderName, comicID, src.Filename, root)
 	src.Dir = IssueDir(src.FolderName, comicID, src.Filename, root)
+	// The year in the folder's name is the series', and nothing says it's this
+	// comic's too.
+	if startYear == 0 && src.Year == parse.ParseFolder(filepath.Base(src.FolderName)).Year {
+		src.Year = 0
+	}
 	src.FolderName = filepath.Base(src.Dir)
 	if root, ok := RootOf(src.Dir); ok {
 		if rel, err := filepath.Rel(root, src.Dir); err == nil {

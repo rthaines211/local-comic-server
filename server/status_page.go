@@ -31,9 +31,12 @@ func (s *Server) HandleStatusPage(w http.ResponseWriter, r *http.Request) {
 		}
 		match = s.Admin.Match != nil
 	}
-	count := 0
+	count, tucked := 0, 0
 	if s.Store != nil {
 		count, _ = s.Store.SeriesCount()
+		if in, err := s.Store.AnnualParents(); err == nil {
+			tucked = len(in)
+		}
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	statusPageTmpl.Execute(w, map[string]any{
@@ -42,6 +45,7 @@ func (s *Server) HandleStatusPage(w http.ResponseWriter, r *http.Request) {
 		"Scanned":  snap.Scanned,
 		"Total":    snap.Total,
 		"Count":    count,
+		"Tucked":   tucked,
 		"Dirs":     strings.Join(dirs, ", "),
 		"Match":    match,
 		"URL":      scheme + "://" + r.Host,

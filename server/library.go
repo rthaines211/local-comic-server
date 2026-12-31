@@ -641,6 +641,13 @@ func (s *Server) HandleScanStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	snap := s.Admin.ScanState.Snapshot()
 	snap.LockedEPUBs = lockedEPUBs(s.ComicDirs)
+	if s.Store != nil {
+		if in, err := s.Store.AnnualParents(); err != nil {
+			log.Printf("scan status: counting annuals: %v", err)
+		} else {
+			snap.TuckedAnnuals = len(in)
+		}
+	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(snap)
 }

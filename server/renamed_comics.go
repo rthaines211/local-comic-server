@@ -59,7 +59,7 @@ func followRenames(st *store.Store, ids scanIDs, sizes fileSizes, entries []seri
 		if rows[id] != nil || made[id] {
 			return true
 		}
-		if err := st.UpsertSeries(store.Series{ID: id, Name: e.name, FolderPath: e.dir, CreatedAt: oldestMtime(e)}); err != nil {
+		if err := st.UpsertSeries(store.Series{ID: id, Name: store.SeriesName(e.name), FolderPath: e.dir, CreatedAt: oldestMtime(e)}); err != nil {
 			log.Printf("scanner: making %s: %v", id, err)
 			return false
 		}

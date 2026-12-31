@@ -87,12 +87,20 @@ func (w *Worker) saveIssues(seriesID, volumeName string, vines []comicvine.Issue
 			annuals++
 		}
 	}
+	// Nor is a collected edition among single issues: "Saga v01" is no issue 1.
+	books := 0
+	for _, i := range issues {
+		if parse.ParseFile(i.Filename).IsCollection {
+			books++
+		}
+	}
+	skipBooks := books < len(issues)
 	skipAnnuals := annuals < len(issues) && !strings.Contains(strings.ToLower(volumeName), "annual")
 
 	now := time.Now().UnixMilli()
 	for _, i := range issues {
 		number := NormalizeIssueNumber(i.Number)
-		if number == "" || skipAnnuals && isAnnual(i) || onlyNew && have[i.ID].VineID != 0 {
+		if number == "" || skipAnnuals && isAnnual(i) || skipBooks && parse.ParseFile(i.Filename).IsCollection || onlyNew && have[i.ID].VineID != 0 {
 			continue
 		}
 		vi, ok := byNumber[number]

@@ -50,7 +50,7 @@ func mixedTitles(e seriesEntry, comics []string, split bool) (titles map[string]
 			if related(folder.Series, t) {
 				return false
 			}
-			if n, _ := parse.IssueNumber(c, ""); n != "" {
+			if n := parse.ReadNumber(c, ""); n.Value != "" && !n.Volume {
 				numbered[titleKey(t)] = true
 			}
 		}
@@ -159,6 +159,10 @@ func splitMixed(st *store.Store, ids scanIDs, entries []seriesEntry, isRoot map[
 	if err != nil {
 		return nil, nil, err
 	}
+	issues, err := st.ListIssueFiles()
+	if err != nil {
+		return nil, nil, err
+	}
 	apart := map[string][]*store.Series{} // comicKey of a folder -> the series it was split into
 	apartIDs := map[string]bool{}         // series ids of folders that are split, in any library folder
 	for i := range all {
@@ -167,6 +171,13 @@ func splitMixed(st *store.Store, ids scanIDs, entries []seriesEntry, isRoot map[
 			continue
 		}
 		dir := store.DiskFolder(s.FolderPath)
+		// One made of folders of one issue each (joinIssueFolders) says
+		// nothing of the comics beside them.
+		if !slices.ContainsFunc(issues[s.ID], func(i store.IssueFile) bool {
+			return comicKey(store.IssueDir(s.FolderPath, i.ID, i.Filename, i.Root)) == comicKey(dir)
+		}) {
+			continue
+		}
 		apart[comicKey(dir)] = append(apart[comicKey(dir)], s)
 		if root, ok := store.RootOf(dir); ok && root != dir {
 			rel, _ := filepath.Rel(root, dir)
@@ -287,7 +298,7 @@ func splitFolder(st *store.Store, ids scanIDs, e seriesEntry, rows []*store.Seri
 		if row == nil {
 			continue
 		}
-		p := store.SeriesPart{Series: store.Series{ID: ids.of(*g), Name: g.name, FolderPath: g.dir, CreatedAt: oldestMtime(*g)}}
+		p := store.SeriesPart{Series: store.Series{ID: ids.of(*g), Name: store.SeriesName(g.name), FolderPath: g.dir, CreatedAt: oldestMtime(*g)}}
 		for _, c := range g.comics {
 			p.Comics = append(p.Comics, comicFile{root: e.root, dir: e.dir, name: c}.id())
 		}
@@ -340,10 +351,7 @@ func settleRow(st *store.Store, ids scanIDs, e seriesEntry, row *store.Series, t
 		if taken, err := st.SeriesExists(id); err != nil || taken {
 			return true, err
 		}
-		name := title
-		if row.Name != filepath.Base(row.FolderPath) {
-			name = row.Name // typed in
-		}
+		name := store.NameAfterRename(row, title)
 		if err := st.MigrateSeriesFolder(row.ID, id, to.dir, name, nil); err != nil {
 			return false, err
 		}

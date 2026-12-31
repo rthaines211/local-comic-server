@@ -527,6 +527,19 @@ func migrate(db *sql.DB) error {
 		}
 	}
 
+	var tidied int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM migrations WHERE name = 'tidy_names'`).Scan(&tidied); err != nil {
+		return err
+	}
+	if tidied == 0 {
+		if err := tidyLibrary(db); err != nil {
+			return err
+		}
+		if _, err := db.Exec(`INSERT INTO migrations (name, done_at) VALUES ('tidy_names', ?)`, time.Now().Unix()); err != nil {
+			return err
+		}
+	}
+
 	// Seed default rename templates (idempotent).
 	_, _ = db.Exec(`INSERT OR IGNORE INTO rename_templates(format, template) VALUES
 		('single',  '{series} #{number:03} ({year})'),

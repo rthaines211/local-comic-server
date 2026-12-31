@@ -27,7 +27,7 @@
   {{else if not .Count}}
   <p id="scan">No series found in {{.Dirs}}. LCS expects one folder per series with CBZ, CBR, PDF or comic ePUB files inside.</p>
   {{else}}
-  <p id="scan">Ready · {{.Count}} series</p>
+  <p id="scan">Ready · {{.Count}} series{{if .Tucked}} ({{.Tucked}} of annuals, shown inside others){{end}}</p>
   {{end}}
   <p>Add this server in SpinRack: <code>{{.URL}}</code></p>
   <p class="muted">{{if .Match}}Matching: on{{else}}Matching: off{{end}}</p>

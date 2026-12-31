@@ -98,6 +98,21 @@
 
 ### Fixed
 
+- **More issue numbers are read from file names.** `Wolverine 1 of 4.cbz` is
+  issue 1, `Batman 024 Every Epilogue Part 2.cbz` is 24, and collected volumes
+  (`Saga Vol 1`, `Saga v02`) have their number right after the scan. The list
+  and the matcher now read names the same way. Numbers you have stay.
+- **A series has the year in its folder's name.** `Batman (2016)` had no year,
+  so the year filter missed it, unless its comics or a match gave one.
+- **Series names without download tags.** `Saga_(2012)_(Digital)_(Zone-Empire)`
+  shows as "Saga (2012)". Folders on disk and names you typed stay.
+- **One folder per issue is one series.** `Saga 001 (2012)` and
+  `Saga 002 (2012)` were two series. The next scan joins them, and reading
+  places, bookmarks, matches and typed details stay. Folders that you matched
+  to different books or edited stay apart.
+- **LCS says why it counts fewer series than folders.** The status page, the
+  log and `/library/refresh/status` (`tucked_annuals`) give the number of
+  annual folders that are shown inside other series.
 - **Fix only the capitals of a name.** Making `batman` into `Batman` was refused
   on a Mac, because its disk said that name was taken. It works now for a
   comic, a series' folder and a rename template.

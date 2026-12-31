@@ -208,10 +208,7 @@ func followMoves(st *store.Store, ids scanIDs, sizes fileSizes, entries []series
 			inTheWay = append(inTheWay, to.id) // its comics are gone
 		}
 		s := rows[m.from.id]
-		name := to.name
-		if s.Name != filepath.Base(s.FolderPath) {
-			name = s.Name // typed in
-		}
+		name := store.NameAfterRename(s, to.name)
 		first := to.files[0]
 		cover, _ := filepath.Rel(first.root, filepath.Join(first.dir, first.name))
 		moves = append(moves, store.SeriesMove{

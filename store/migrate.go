@@ -41,15 +41,6 @@ func idPath(id string) string {
 	return string(b)
 }
 
-// NameAfterRename is what a series is called once its folder has the name
-// folder: that, or the name someone typed in, which has nothing to do with it.
-func NameAfterRename(s *Series, folder string) string {
-	if s.Name != filepath.Base(s.FolderPath) {
-		return s.Name
-	}
-	return folder
-}
-
 // migrateComicIDTx remaps all comic-keyed rows within an existing transaction.
 // Caller must have already updated issues.id to newID before calling this.
 func migrateComicIDTx(tx *sql.Tx, oldID, newID string) error {

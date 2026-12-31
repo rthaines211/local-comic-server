@@ -154,14 +154,14 @@ func (s *Store) RebaseSeries() error {
 			continue
 		}
 		moves = append(moves, move{b, to})
-		if IsLoose(b.FolderPath) && DiskFolder(b.FolderPath) == b.root {
+		if IsLoose(b.FolderPath) && DiskFolder(b.FolderPath) == b.root && inFolderItself(b.issues) {
 			loose[b.root]++
 		}
 	}
 	for _, m := range moves {
 		id, folder := m.ID, m.FolderPath
 		switch {
-		case loose[DiskFolder(folder)] == 1 && IsLoose(folder):
+		case loose[DiskFolder(folder)] == 1 && IsLoose(folder) && inFolderItself(m.issues):
 			// The only series in what is a folder of comics now: that one's.
 			// Several stay as they are, a folder that mixes series.
 			folder = m.root
@@ -183,6 +183,15 @@ func (s *Store) RebaseSeries() error {
 		}
 	}
 	return nil
+}
+
+// inFolderItself reports whether any of the issues is in the library folder and
+// not in a folder inside it.
+func inFolderItself(issues []Issue) bool {
+	return slices.ContainsFunc(issues, func(i Issue) bool {
+		rel, ok := issuePath(i)
+		return i.Root == "" && (!ok || filepath.Dir(rel) == ".")
+	})
 }
 
 func seriesIDIn(root, folder string) string {

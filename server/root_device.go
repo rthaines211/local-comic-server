@@ -126,10 +126,10 @@ func holdsLibrary(st *store.Store, root string) bool {
 		}
 		total++
 		if store.IsLoose(s.FolderPath) {
-			dir, _ := filepath.Rel(root, store.DiskFolder(s.FolderPath))
 			issues, _ := st.ListIssues(s.ID)
 			if slices.ContainsFunc(issues, func(i store.Issue) bool {
-				return i.Root == "" && existsFold(root, filepath.Join(dir, i.Filename), listings)
+				dir, err := filepath.Rel(root, store.IssueDir(s.FolderPath, i.ID, i.Filename, i.Root))
+				return i.Root == "" && err == nil && existsFold(root, filepath.Join(dir, i.Filename), listings)
 			}) {
 				there++
 			}
