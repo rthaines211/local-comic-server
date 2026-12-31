@@ -3,7 +3,6 @@ package match
 import (
 	"encoding/json"
 	"log"
-	"path/filepath"
 	"strconv"
 
 	"github.com/rthaines211/gutter-server/match/localcv"
@@ -295,7 +294,7 @@ func (r *Runner) mergeSecondaryEnrichment(seriesID string) error {
 	if err != nil {
 		return nil
 	}
-	folder := parse.ParseFolder(filepath.Base(series.FolderPath))
+	folder := parse.ParseFolder(store.SeriesFolderName(series))
 	secID := r.pinByName(folder, nil, secondary) // "" unless exact-unique
 	if secID == "" {
 		return nil

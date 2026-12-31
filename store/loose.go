@@ -64,10 +64,7 @@ var (
 // fallback is for a name that has only a number.
 func LooseSeriesName(filename, fallback string) string {
 	name := strings.TrimSuffix(filename, filepath.Ext(filename))
-	if !strings.Contains(strings.TrimSpace(name), " ") { // "Saga_001", "Saga.001.2012"
-		name = strings.NewReplacer("_", " ", ".", " ").Replace(name)
-	}
-	name = strings.Join(strings.Fields(looseTagRe.ReplaceAllString(name, " ")), " ")
+	name = strings.Join(strings.Fields(parse.Plain(name)), " ")
 	name = looseOfRe.ReplaceAllString(name, "")
 	name = looseChapterRe.ReplaceAllString(name, "")
 	if looseNumberFirstRe.MatchString(name) {

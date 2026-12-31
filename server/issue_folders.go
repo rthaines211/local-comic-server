@@ -70,6 +70,9 @@ func joinIssueFolders(st *store.Store, ids scanIDs, entries []seriesEntry, isRoo
 	for i, e := range entries {
 		if !e.loose && len(e.parts) == 0 {
 			if f, ok := parse.ParseIssueFolder(e.name); ok {
+				if s := looseRow(st, e, filepath.Dir(e.dir)); s != nil {
+					f.Series = filepath.Base(s.FolderPath) // it is listed there
+				}
 				key := comicKey(filepath.Dir(e.dir)) + "\x00" + titleKey(f.Series)
 				if groups[key] == nil {
 					keys = append(keys, key)
@@ -220,7 +223,8 @@ func agreeing(st *store.Store, ids scanIDs, entries []seriesEntry, id string, gr
 // is false when that is no series of its own.
 func issueFoldersSeries(st *store.Store, ids scanIDs, entries []seriesEntry, first seriesEntry, title string, isRoot map[string]bool) (head seriesEntry, at int, ok bool) {
 	parent := filepath.Dir(first.dir)
-	if !isRoot[parent] && store.IssueFolderOf(first.name, parent) {
+	// One that is listed in a loose series stays in that.
+	if looseRow(st, first, parent) == nil && !isRoot[parent] && store.IssueFolderOf(first.name, parent) {
 		head = seriesEntry{name: filepath.Base(parent), dir: parent, root: first.root}
 		if _, _, part := partOf(head, isRoot); part {
 			return head, -1, false

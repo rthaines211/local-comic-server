@@ -62,7 +62,7 @@ func (r *Runner) FillConfirmed(ctx context.Context, s store.Series) (FillResult,
 	for _, im := range matches {
 		has[im.IssueID] = true
 	}
-	folder := parse.ParseFolder(baseName(s.FolderPath, s.Name))
+	folder := parse.ParseFolder(store.SeriesFolderName(&s))
 	title := seriesTitle(s, issues)
 	ownAnnuals := r.annualVolume(folder, m.Source, m.VolumeID)
 
@@ -73,7 +73,7 @@ func (r *Runner) FillConfirmed(ctx context.Context, s store.Series) (FillResult,
 	for _, iss := range issues {
 		// Every issue, matched or not (Ruling E): a touched series then
 		// renames consistently instead of mixing year/no-year templates.
-		f := parse.ParseFileIn(filepath.Base(iss.Filename), title)
+		f := fileOf(&s, iss, title)
 		if err := r.recordParsedFormat(iss.ID, f); err != nil {
 			return res, err
 		}
@@ -177,7 +177,7 @@ func (r *Runner) fillByHash(s store.Series, u unmatchedIssue, vid int64) (bool, 
 		return false, &Misfiled{IssueID: u.iss.ID, Filename: u.iss.Filename,
 			VolumeID: strconv.FormatInt(up.VolumeID, 10)}, nil
 	}
-	folder := parse.ParseFolder(baseName(s.FolderPath, s.Name))
+	folder := parse.ParseFolder(store.SeriesFolderName(&s))
 	v := Verify(folder, u.file, up)
 	return true, nil, r.st.UpsertIssueMatch(store.IssueMatch{
 		IssueID:    u.iss.ID,

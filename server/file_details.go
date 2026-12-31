@@ -180,7 +180,7 @@ func (r *DetailsReader) Wake() {
 func readIssueDetails(folder, id, path string) (store.FileDetails, bool) {
 	d, ok := readFileDetails(path)
 	name := filepath.Base(path)
-	_, sure := parse.IssueNumber(name, filepath.Base(folder))
+	_, sure := parse.IssueNumber(name, store.FolderTitle(folder))
 	// "" for the root: where it would be if it weren't in another library folder.
 	if sure || inSpecials(folder, store.IssueDir(folder, id, name, "")) {
 		d.Number = ""

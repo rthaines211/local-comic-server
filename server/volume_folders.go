@@ -23,7 +23,10 @@ import (
 // A folder that is a volume of the series above it. A year is not a volume
 // number, so "v2016" doesn't match, and folderKind turns away any name with
 // a year in it.
-var volumeFolderRe = regexp.MustCompile(`(?i)^(?:volume|vol|v|tome|season)[.\s_-]*(\d{1,3}(?:\.\d+)?)(?:\D.*)?$`)
+var volumeFolderRe = regexp.MustCompile(`(?i)^(?:(?:volumen?|vol|v|tome|tomo|season|staffel|book|buch|libro|band|bd|deel)[.\s_-]*(\d{1,3}(?:\.\d+)?)|t(\d{2,3}))(?:\D.*)?$`)
+
+// A chapter, which has a number of its own beside the volumes'.
+var chapterFolderRe = regexp.MustCompile(`(?i)^(?:(?:chapter|chapitre|kapitel|cap[ií]tulo|capitolo|hoofdstuk|ch)[.\s_-]*|c)(\d{1,4}(?:\.\d+)?)(?:\D.*)?$`)
 
 // A year outside parentheses: "Batman Vol. 2 2011".
 var bareYearRe = regexp.MustCompile(`\b(?:19|20)\d{2}\b`)
@@ -41,6 +44,8 @@ const (
 	plainFolder
 	specialsFolder
 	issueFolder // see issue_folders.go
+	chapterFolder
+	singlesFolder // "Issues", "Digital": a part only when its comics are the series' (ofSeriesAbove)
 )
 
 // classifyFolder says what a folder is to the folder above it, from the two
@@ -64,8 +69,15 @@ func classifyFolder(name, parent string) (folderKind, float64) {
 		return ownSeries, 0
 	}
 	if m := volumeFolderRe.FindStringSubmatch(rest); m != nil {
-		n, _ := strconv.ParseFloat(m[1], 64)
+		n, _ := strconv.ParseFloat(m[1]+m[2], 64)
 		return volumeFolder, n
+	}
+	if m := chapterFolderRe.FindStringSubmatch(rest); m != nil {
+		n, _ := strconv.ParseFloat(m[1], 64)
+		return chapterFolder, n
+	}
+	if store.SinglesFolder(rest) {
+		return singlesFolder, 0
 	}
 	if plainFolderRe.MatchString(rest) {
 		return plainFolder, 0
@@ -94,7 +106,9 @@ type seriesPart struct {
 	seriesEntry
 	kind   folderKind // specialsFolder wins over the volume it is in
 	volume float64    // volumeFolder only
-	number string     // issueFolder only
+	// The chapter whose folder it is, 0 for none.
+	chapter float64
+	number  string // issueFolder only
 }
 
 // partOf returns the series folder that dir belongs to, and dir as a part of
@@ -112,8 +126,16 @@ func partOf(e seriesEntry, isRoot map[string]bool) (dir string, part seriesPart,
 			break
 		}
 		kind, volume := classifyFolder(filepath.Base(dir), filepath.Base(parent))
-		if kind == ownSeries {
+		if kind == ownSeries || kind == singlesFolder && !ofSeriesAbove(e.comics, parent) {
 			break
+		}
+		if kind == chapterFolder {
+			if part.kind == plainFolder {
+				part.kind = kind
+			}
+			if part.chapter == 0 {
+				part.chapter = volume
+			}
 		}
 		if kind == specialsFolder || (kind == volumeFolder && part.kind != specialsFolder) {
 			part.kind, part.volume = kind, volume
@@ -121,6 +143,55 @@ func partOf(e seriesEntry, isRoot map[string]bool) (dir string, part seriesPart,
 		dir = parent
 	}
 	return dir, part, dir != e.dir
+}
+
+// ofSeriesAbove reports whether the comics in a folder called "Issues" or
+// "Digital" are those of the series in parent, and not of another in what is a
+// publisher's folder. Comics whose names have only a number are.
+func ofSeriesAbove(comics []string, parent string) bool {
+	above := parse.ParseFolder(store.FolderTitle(parent)).Series
+	titled := false
+	for _, c := range comics {
+		t := store.LooseSeriesName(c, "")
+		if t != "" && related(above, t) {
+			return true
+		}
+		titled = titled || t != ""
+	}
+	return !titled
+}
+
+// seriesAbove is partOf for a library that is there already. A folder that
+// became a part only with this version can be a series with parts of its own, or
+// in one: with a match or something typed it stays that. within are the folders
+// between it and the series that have rows, which go into the series too.
+func seriesAbove(st *store.Store, ids scanIDs, e seriesEntry, isRoot map[string]bool, protected func(*store.Series) bool) (dir string, part seriesPart, within []string, ok bool) {
+	dir, part, ok = partOf(e, isRoot)
+	if !ok {
+		return dir, part, nil, false
+	}
+	if looseRow(st, e, filepath.Dir(e.dir)) != nil {
+		return e.dir, part, nil, false // a folder of one issue
+	}
+	for d := e.dir; d != dir; d = filepath.Dir(d) {
+		row, err := st.GetSeries(ids.of(seriesEntry{dir: d, root: e.root}))
+		if err != nil {
+			continue
+		}
+		joined, err := st.JoinedSeries(row.ID)
+		if err != nil || joined && protected(row) {
+			return d, part, nil, d != e.dir
+		}
+		if joined {
+			if decided, err := st.Decided(row); err != nil || decided {
+				return d, part, nil, d != e.dir
+			}
+		}
+		if d != e.dir {
+			within = append(within, d)
+		}
+	}
+	return dir, part, within, true
 }
 
 // joinVolumeFolders turns the volume and Specials folders among entries into
@@ -134,9 +205,13 @@ func joinVolumeFolders(st *store.Store, ids scanIDs, entries []seriesEntry, isRo
 		parts []seriesPart
 	}
 	groups := map[string]*group{}
+	listed := map[string]bool{} // folders that are a part, or have comics
+	for _, e := range entries {
+		listed[e.dir] = true
+	}
 	target := make([]string, len(entries)) // the series folder each entry goes to
 	for i, e := range entries {
-		dir, part, ok := partOf(e, isRoot)
+		dir, part, within, ok := seriesAbove(st, ids, e, isRoot, protected)
 		target[i] = dir
 		if !ok {
 			continue
@@ -147,6 +222,12 @@ func joinVolumeFolders(st *store.Store, ids scanIDs, entries []seriesEntry, isRo
 			groups[dir] = g
 		}
 		g.parts = append(g.parts, part)
+		for _, d := range within {
+			if !listed[d] {
+				listed[d] = true
+				g.parts = append(g.parts, seriesPart{seriesEntry: seriesEntry{name: filepath.Base(d), dir: d, root: e.root}, kind: plainFolder})
+			}
+		}
 	}
 	if len(groups) == 0 {
 		return entries
@@ -159,7 +240,7 @@ func joinVolumeFolders(st *store.Store, ids scanIDs, entries []seriesEntry, isRo
 		if e, ok := byDir[g.dir]; ok {
 			return e
 		}
-		return seriesEntry{name: filepath.Base(g.dir), dir: g.dir, root: g.root}
+		return seriesEntry{name: store.FolderTitle(g.dir), dir: g.dir, root: g.root}
 	}
 
 	// The same series folder in two library folders is one series: each has a
@@ -169,7 +250,7 @@ func joinVolumeFolders(st *store.Store, ids scanIDs, entries []seriesEntry, isRo
 		id := ids.of(head(g))
 		only := len(head(g).comics) == 0
 		for _, p := range g.parts {
-			only = only && p.kind == specialsFolder
+			only = only && (p.kind == specialsFolder || len(p.comics) == 0)
 		}
 		if was, ok := onlySpecials[id]; ok {
 			only = only && was
@@ -193,6 +274,9 @@ func joinVolumeFolders(st *store.Store, ids scanIDs, entries []seriesEntry, isRo
 			continue
 		}
 		for _, p := range adoptParts(st, ids, id, head(g), g.parts, coverDir, protected, note) {
+			if len(p.comics) == 0 {
+				continue // only its row had to move
+			}
 			joined[dir] = append(joined[dir], p)
 			moved[p.dir] = true
 		}
@@ -255,7 +339,16 @@ func adoptParts(st *store.Store, ids scanIDs, id string, head seriesEntry, parts
 		if err == nil {
 			c, err = st.SeriesClaims(pid)
 		}
-		if err != nil || protected(s) {
+		typed := false
+		if err == nil {
+			if typed, err = st.AnnualChosen(pid); err == nil && !typed {
+				typed = store.NameTyped(s)
+			}
+		}
+		if typed {
+			note(fmt.Sprintf("keeping %s as its own series: it has its own name or choices", p.dir))
+		}
+		if err != nil || typed || protected(s) {
 			apart[pid] = true
 			continue
 		}
@@ -326,9 +419,10 @@ func (e seriesEntry) hasParts() bool {
 func (e seriesEntry) joinedFiles(skip func(string)) []comicFile {
 	type placed struct {
 		comicFile
-		rank   int
-		volume float64
-		twin   int
+		rank    int
+		volume  float64
+		chapter float64
+		twin    int
 	}
 	var out []placed
 	volumes := false
@@ -344,7 +438,7 @@ func (e seriesEntry) joinedFiles(skip func(string)) []comicFile {
 			dir, comics, volume := p.dir, p.comics, p.volume
 			rel, _ := filepath.Rel(s.comicsDir(), dir)
 			for _, c := range comics {
-				f := placed{comicFile: comicFile{root: s.root, dir: dir, name: c}, rank: 1, twin: i}
+				f := placed{comicFile: comicFile{root: s.root, dir: dir, name: c}, rank: 1, chapter: p.chapter, twin: i}
 				where := "folder:" + store.FoldName(rel)
 				switch p.kind {
 				case volumeFolder:
@@ -352,6 +446,10 @@ func (e seriesEntry) joinedFiles(skip func(string)) []comicFile {
 					where = fmt.Sprintf("volume:%g", volume)
 					if len(comics) == 1 {
 						f.volumeNumber = strconv.FormatFloat(volume, 'f', -1, 64)
+					}
+				case chapterFolder:
+					if len(comics) == 1 {
+						f.volumeNumber = strconv.FormatFloat(p.chapter, 'f', -1, 64)
 					}
 				case specialsFolder:
 					f.rank, f.special = 2, true
@@ -406,6 +504,9 @@ func (e seriesEntry) joinedFiles(skip func(string)) []comicFile {
 		}
 		if a.volume != b.volume {
 			return a.volume < b.volume
+		}
+		if a.chapter != b.chapter {
+			return a.chapter < b.chapter
 		}
 		if a.name != b.name {
 			return naturalLess(a.name, b.name)
