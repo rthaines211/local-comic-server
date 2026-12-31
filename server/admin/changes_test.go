@@ -63,7 +63,7 @@ func TestEachChangeOfAMatchCanBeTakenBack(t *testing.T) {
 	e.undo(t, l[2].ID, 409)
 	e.undo(t, 999, 404)
 
-	asked := len(e.site.asked)
+	asked := e.site.quiet()
 	e.undo(t, l[0].ID, 200)
 	if m := e.match(t, "nc"); m.State != matchMatched || m.Match.VolumeID != "12" || m.Match.Publisher != "New Press" {
 		t.Fatalf("no match taken back: %+v", m)
@@ -85,8 +85,8 @@ func TestEachChangeOfAMatchCanBeTakenBack(t *testing.T) {
 	if m := e.match(t, "nc"); m.State != matchUnsure || e.titles(t) != "Mine|" || e.list(t).Count != 1 {
 		t.Errorf("back in the Inbox: %+v, %s", m, e.titles(t))
 	}
-	if len(e.site.asked) != asked {
-		t.Errorf("undoing asked ComicVine: %q", e.site.asked[asked:])
+	if len(e.site.asked()) != asked {
+		t.Errorf("undoing asked ComicVine: %q", e.site.asked()[asked:])
 	}
 	for _, c := range e.changes(t) {
 		if !c.Undone || c.CanUndo {
