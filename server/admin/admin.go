@@ -332,6 +332,7 @@ func (a *Admin) Register(root *http.ServeMux) {
 	mux.HandleFunc("POST /_admin/match/repin", a.handleMatchRepin)
 	mux.HandleFunc("GET /_admin/organize", a.handleOrganize)
 	mux.HandleFunc("POST /_admin/organize/apply", a.handleOrganizeApply)
+	mux.HandleFunc("POST /_admin/organize/undo", a.handleOrganizeUndo)
 	mux.HandleFunc("POST /_admin/organize/templates", a.handleOrganizeTemplates)
 	mux.HandleFunc("GET /_admin/{$}", a.handleOverview)
 }

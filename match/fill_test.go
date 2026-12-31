@@ -118,6 +118,7 @@ func failingLiveCV(t *testing.T) *comicvine.Client {
 	}))
 	t.Cleanup(srv.Close)
 	c := comicvine.New("test-key", t.TempDir())
+	c.NoPause()
 	c.BaseURL = srv.URL
 	return c
 }

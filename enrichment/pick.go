@@ -60,14 +60,14 @@ func Likeliest[T any](meanings []Wanted, list []T, facts func(T) Facts) {
 // end is only one more word to ComicVine, so the name is looked up without it
 // too.
 func (w *Worker) Search(query string) ([]Candidate, error) {
-	if w.Client.Available() < 1 {
+	if w.Client.Available(comicvine.Searches) < 1 {
 		return nil, comicvine.ErrLimit
 	}
 	vols, err := w.Client.SearchVolumes(query)
 	if w.note(err) != nil {
 		return nil, err
 	}
-	if m := Typed(query, nil); len(m) > 0 && w.Client.Available() > 0 {
+	if m := Typed(query, nil); len(m) > 0 && w.Client.Available(comicvine.Searches) > 0 {
 		more, err := w.Client.SearchVolumes(m[0].Name)
 		if w.note(err) != nil {
 			return nil, err
@@ -95,7 +95,7 @@ func (w *Worker) Pick(seriesID string, volumeID int) error {
 	if _, err := w.Store.GetSeries(seriesID); err != nil {
 		return err
 	}
-	if w.Client.Available() < 2 {
+	if w.Client.Available(comicvine.Volumes) < 1 || w.Client.Available(comicvine.Lists) < 1 {
 		return comicvine.ErrLimit
 	}
 	vd, vines, err := w.fetch(volumeID)

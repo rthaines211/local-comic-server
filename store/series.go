@@ -83,12 +83,13 @@ func scanSeriesRow(row interface{ Scan(...any) error }) (Series, error) {
 // otherwise stay empty forever — preserving "the user's value" over a blank
 // preserves nothing, and the file identity checks in the scanner mean such a
 // row is never reconsidered. Only genuinely empty columns are filled, so a real
-// in-app edit is still never overwritten. Name is excluded: it is derived from
+// in-app edit is still never overwritten; nor is a credit someone emptied. Name is excluded: it is derived from
 // the folder, not the file, and is renameable in-app.
 func (s *Store) UpsertSeries(series Series) error {
 	// created_at is set once at insert and never touched on conflict — it's the
-	// series' add date. The scanner supplies the folder's oldest file mtime;
-	// when absent (zero), fall back to now via COALESCE.
+	// series' add date. The scanner says when it first saw the series, or in a
+	// library's first scan how old its files are (see Tracking); when absent
+	// (zero), fall back to now via COALESCE.
 	var createdAt interface{}
 	if !series.CreatedAt.IsZero() {
 		createdAt = series.CreatedAt.UTC()
@@ -100,21 +101,28 @@ func (s *Store) UpsertSeries(series Series) error {
 			folder_path = excluded.folder_path,
 			issue_count = excluded.issue_count,
 			cover_path = excluded.cover_path,
-			writer     = COALESCE(NULLIF(series.writer, ''), excluded.writer),
-			penciller  = COALESCE(NULLIF(series.penciller, ''), excluded.penciller),
+			writer     = CASE WHEN `+typedBlank("writer")+` THEN '' ELSE COALESCE(NULLIF(series.writer, ''), excluded.writer) END,
+			penciller  = CASE WHEN `+typedBlank("penciller")+` THEN '' ELSE COALESCE(NULLIF(series.penciller, ''), excluded.penciller) END,
 			publisher  = COALESCE(NULLIF(series.publisher, ''), excluded.publisher),
 			year       = COALESCE(NULLIF(series.year, 0), excluded.year),
 			updated_at = CURRENT_TIMESTAMP
 		WHERE excluded.folder_path IS NOT series.folder_path
 		   OR excluded.issue_count IS NOT series.issue_count
 		   OR excluded.cover_path IS NOT series.cover_path
-		   OR (COALESCE(series.writer, '') = '' AND COALESCE(excluded.writer, '') <> '')
-		   OR (COALESCE(series.penciller, '') = '' AND COALESCE(excluded.penciller, '') <> '')
+		   OR (COALESCE(series.writer, '') = '' AND COALESCE(excluded.writer, '') <> '' AND NOT `+typedBlank("writer")+`)
+		   OR (COALESCE(series.penciller, '') = '' AND COALESCE(excluded.penciller, '') <> '' AND NOT `+typedBlank("penciller")+`)
 		   OR (COALESCE(series.publisher, '') = '' AND COALESCE(excluded.publisher, '') <> '')
 		   OR (COALESCE(series.year, 0) = 0 AND COALESCE(excluded.year, 0) <> 0)
 	`, series.ID, series.Name, series.FolderPath, series.IssueCount, series.CoverPath,
 		series.Writer, series.Penciller, series.Publisher, series.Year, createdAt)
 	return err
+}
+
+// typedBlank is whether someone typed nothing as a series' writer or penciller,
+// for the ON CONFLICT of an insert into series.
+func typedBlank(col string) string {
+	return `(COALESCE(series.` + col + `, '') = '' AND EXISTS (SELECT 1 FROM series_enrichment se WHERE se.series_id = series.id
+		AND (se.manual_fields LIKE '%"` + col + `"%' OR se.manual_fields LIKE '%"creators"%')))`
 }
 
 func (s *Store) GetSeries(id string) (*Series, error) {
@@ -174,12 +182,16 @@ type Issue struct {
 	// Root is the library folder the file is in, "" for the one that holds the
 	// series' own folder: a series can go on in another library folder.
 	Root string
+	// AddedAt is when LCS first saw the comic, zero for one that was there
+	// before it kept track: see Tracking.
+	AddedAt time.Time
 }
 
 // ReplaceIssues performs a differential sync of issues for a series inside one
 // transaction. Existing rows keep their number, format, writer, and penciller
 // (preserving in-app edits); only filename, position and root are
-// updated on conflict.
+// updated on conflict. A comic in the place of one that left, with its number,
+// is a better copy of it and no news: it is as old as that one.
 // Rows for files that are no longer present on disk are deleted, and kept for a
 // while in case the file comes back: see removed_issues.go.
 func (s *Store) ReplaceIssues(seriesID string, issues []Issue) error {
@@ -191,17 +203,23 @@ func (s *Store) ReplaceIssues(seriesID string, issues []Issue) error {
 
 	// A comic that is new to a matched series has to be looked up.
 	known := map[string]bool{}
-	rows, err := tx.Query(`SELECT id FROM issues WHERE series_id = ?`, seriesID)
+	type copyOf struct {
+		id, number string
+		added      int64
+	}
+	var had []copyOf
+	rows, err := tx.Query(`SELECT id, number, added_at FROM issues WHERE series_id = ?`, seriesID)
 	if err != nil {
 		return err
 	}
 	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
+		var c copyOf
+		if err := rows.Scan(&c.id, &c.number, &c.added); err != nil {
 			rows.Close()
 			return err
 		}
-		known[id] = true
+		known[c.id] = true
+		had = append(had, c)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
@@ -225,19 +243,33 @@ func (s *Store) ReplaceIssues(seriesID string, issues []Issue) error {
 		}
 	}
 
+	replaced := map[string]int64{} // the number of a comic that left -> its date
+	for _, c := range had {
+		if known[c.id] && c.number != "" {
+			replaced[c.number] = c.added
+		}
+	}
+
 	// UPSERT each scanned issue. On conflict only update filename, position and
 	// the owning series (a volume folder can leave a joined series), so that
 	// editable fields (number, format, writer, penciller) survive rescans.
 	for _, iss := range issues {
+		var added int64
+		if !iss.AddedAt.IsZero() {
+			added = iss.AddedAt.Unix()
+		}
+		if was, ok := replaced[iss.Number]; ok {
+			added = was
+		}
 		if _, err := tx.Exec(`
-			INSERT INTO issues (id, series_id, filename, number, position, root)
-			VALUES (?, ?, ?, ?, ?, ?)
+			INSERT INTO issues (id, series_id, filename, number, position, root, added_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT(id) DO UPDATE SET
 				series_id = excluded.series_id,
 				filename = excluded.filename,
 				position = excluded.position,
 				root = excluded.root
-		`, iss.ID, seriesID, iss.Filename, iss.Number, iss.Position, iss.Root); err != nil {
+		`, iss.ID, seriesID, iss.Filename, iss.Number, iss.Position, iss.Root, added); err != nil {
 			return err
 		}
 	}
@@ -295,7 +327,7 @@ func (s *Store) SetIssueNumberIfBlank(issueID, number string) error {
 func (s *Store) ListIssues(seriesID string) ([]Issue, error) {
 	rows, err := s.db.Query(
 		`SELECT id, series_id, filename, number, position,
-		        COALESCE(format,''), COALESCE(writer,''), COALESCE(penciller,''), root
+		        COALESCE(format,''), COALESCE(writer,''), COALESCE(penciller,''), root, added_at
 		 FROM issues WHERE series_id = ? ORDER BY position ASC`,
 		seriesID,
 	)
@@ -307,9 +339,13 @@ func (s *Store) ListIssues(seriesID string) ([]Issue, error) {
 	var list []Issue
 	for rows.Next() {
 		var iss Issue
+		var added int64
 		if err := rows.Scan(&iss.ID, &iss.SeriesID, &iss.Filename, &iss.Number, &iss.Position,
-			&iss.Format, &iss.Writer, &iss.Penciller, &iss.Root); err != nil {
+			&iss.Format, &iss.Writer, &iss.Penciller, &iss.Root, &added); err != nil {
 			return nil, err
+		}
+		if added > 0 {
+			iss.AddedAt = time.Unix(added, 0).UTC()
 		}
 		list = append(list, iss)
 	}

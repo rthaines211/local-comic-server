@@ -92,19 +92,26 @@ func kosyncPublic(r *http.Request) bool {
 // kosyncAuth gates /kosync/ requests. KOReader sends x-auth-user/x-auth-key
 // instead of Authorization; Basic and Bearer are also accepted. Failures get
 // kosync's JSON error shape rather than a Basic challenge.
-func kosyncAuth(w http.ResponseWriter, r *http.Request, next http.Handler, password, apiKey string) {
+func kosyncAuth(w http.ResponseWriter, r *http.Request, next http.Handler, password, apiKey string, guard *guessGuard) {
 	if kosyncPublic(r) {
 		next.ServeHTTP(w, r)
 		return
 	}
 	eq := func(a, b string) bool { return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }
-	ok := false
+	ok, secret := false, ""
 	if key := r.Header.Get("x-auth-key"); key != "" {
-		ok = kosyncKeyOK(key, password, apiKey)
+		ok, secret = kosyncKeyOK(key, password, apiKey), key
 	} else if _, pass, has := r.BasicAuth(); has {
-		ok = password != "" && eq(pass, password)
+		ok, secret = password != "" && eq(pass, password), pass
 	} else if tok, found := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); found {
-		ok = apiKey != "" && eq(tok, apiKey)
+		ok, secret = apiKey != "" && eq(tok, apiKey), tok
+	}
+	if secret != "" {
+		var wait time.Duration
+		if ok, wait = guard.check(r, secret, ok); wait > 0 {
+			writeKosyncError(w, http.StatusTooManyRequests, kosync.CodeUnauthorized, tooMany(w, wait))
+			return
+		}
 	}
 	if !ok {
 		writeKosyncError(w, http.StatusUnauthorized, kosync.CodeUnauthorized, "Unauthorized")
@@ -131,7 +138,15 @@ func (s *Server) HandleKosyncCreateUser(w http.ResponseWriter, r *http.Request) 
 		writeKosyncError(w, http.StatusForbidden, kosync.CodeInvalidFields, "Invalid request")
 		return
 	}
-	if !s.AuthOff && !kosyncKeyOK(req.Password, s.Password, s.APIKey) {
+	ok := s.AuthOff
+	if !ok {
+		var wait time.Duration
+		if ok, wait = s.guesses.check(r, req.Password, kosyncKeyOK(req.Password, s.Password, s.APIKey)); wait > 0 {
+			writeKosyncError(w, http.StatusTooManyRequests, kosync.CodeUnauthorized, tooMany(w, wait))
+			return
+		}
+	}
+	if !ok {
 		writeKosyncError(w, http.StatusPaymentRequired, kosync.CodeUserExists,
 			"Registration is closed; log in with your Gutter password")
 		return

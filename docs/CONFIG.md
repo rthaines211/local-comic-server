@@ -16,6 +16,29 @@ still wins at the next start.
 Every endpoint needs an `Authorization` header: Basic (any username plus the
 password) or `Bearer <GUTTER_API_KEY>`. Only `GET /healthz` is open.
 
+After ten different wrong passwords a device gets 429 with `Retry-After` for 30
+seconds, then longer after each wrong one, up to 15 minutes. An hour without a
+wrong one clears it. Trying the same wrong password again doesn't count. A
+device is its address; behind a proxy on the same computer, the last address in
+`X-Forwarded-For`. Behind a proxy on another computer or in another container,
+all devices share one address, and those that signed in before keep working if
+they send `X-Device-ID`, as SpinRack does.
+
+## Damaged files
+
+LCS checks its library file at each start. When it is damaged, the newest good
+copy in `db-backups` (beside the library) takes its place, with the reading
+places that could still be read. Without a good copy LCS makes a new library.
+The damaged file is kept as `gutter-damaged-<date>.db` in `db-backups`, and LCS
+never removes it.
+
+A `config.yaml` that can't be read is copied to `config-damaged-<date>.yaml`.
+LCS starts with the settings it can still read and the defaults for the rest.
+The next change to a setting writes a good file.
+
+Both are told on the status page and in `notices` of `GET
+/library/refresh/status` for 30 days, or until `DELETE /admin/notices/{id}`.
+
 ## Environment variables
 
 | Variable | Default | Meaning |
@@ -71,6 +94,11 @@ See [`config.example.yaml`](../config.example.yaml).
 
 An empty library scans on first start. `http://<host>:8081/` shows a status
 page with progress until the scan finishes.
+
+Scheduled scans are counted from the last scan that went well. One that came due
+while LCS was off starts about 20 seconds after LCS does. A failed scan is tried
+again after the same time, and `last_scan_error` in `GET
+/library/refresh/status` says why it failed.
 
 Every folder with comics in it is looked at, at any depth, except:
 
@@ -162,10 +190,15 @@ after the scan. To look up what each series is, LCS needs one of these:
 
 - **A ComicVine API key** (free, from your ComicVine account). LCS looks each
   series up on ComicVine, matches the clear ones, and lists the ones it isn't
-  sure of for you to decide. ComicVine allows about 200 lookups an hour, so a
-  large library takes a while. A comic that lands in a matched series is looked
-  up after the next scan, and again over two weeks if ComicVine doesn't have it
-  yet.
+  sure of for you to decide. ComicVine allows 200 requests an hour of each kind
+  (searches, series, lists of issues), and LCS stops at 180, so a large library
+  takes a while. When comics have ComicVine's number in their details, as
+  ComicTagger and Mylar leave it, LCS matches by that number and the folder's
+  name doesn't matter. If the numbers don't agree, it asks you. A comic that
+  lands in a matched series is looked up after the next scan, and again over
+  two weeks if ComicVine doesn't have it yet. A series ComicVine had nothing
+  for is looked up again after three weeks, then less and less often. One that
+  still comes out is looked up every month for titles and dates added since.
 - **Your own ComicVine dump** (`localcv_db_path`). It also knows many files by
   their contents. Metron, GCD and a key only add to it. LCS does not ship one.
 

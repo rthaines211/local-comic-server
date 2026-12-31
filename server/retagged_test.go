@@ -147,3 +147,41 @@ func TestFilesTaggedBeforeTheUpdate(t *testing.T) {
 	wantSays(t, srv, "saga", "Right Writer | B | Image Comics | 2012 | Crime | 4")
 	wantSays(t, srv, "old", "Wrong Writer | A | Marvel | 1999 | Crime | 4")
 }
+
+func TestTypedGenresSurviveNewAndRemovedComics(t *testing.T) {
+	root, srv := t.TempDir(), newTestServer(t)
+	info(t, root, "Saga/Saga 002.cbz", wrong)
+	mustScan(t, srv, root)
+	if err := srv.Store.UpdateSeriesMetadata("saga", store.SeriesMetadataPatch{Genres: &[]string{"Mine", "Space opera"}}); err != nil {
+		t.Fatal(err)
+	}
+	genres := func(when string) {
+		t.Helper()
+		mustScan(t, srv, root)
+		if got := strings.Split(says(t, srv, "saga"), " | ")[4]; got != "Mine+Space opera" {
+			t.Errorf("%s: %s", when, got)
+		}
+	}
+	info(t, root, "Saga/Saga 003.cbz", right)
+	genres("a new comic")
+	info(t, root, "Saga/Saga 001.cbz", right)
+	genres("a new first comic")
+	os.Remove(filepath.Join(root, "Saga/Saga 001.cbz"))
+	os.Remove(filepath.Join(root, "Saga/Saga 002.cbz"))
+	genres("the first ones gone")
+
+	// GCD's genre is shown beside the file's, not beside typed ones.
+	if err := srv.Store.UpsertSeriesEnrichment(store.SeriesEnrichment{SeriesID: "saga", GCDSeriesID: 4, Genre: "humor", Creators: "[]", Status: "confirmed"}); err != nil {
+		t.Fatal(err)
+	}
+	genres("a match")
+
+	if err := srv.Store.UpdateSeriesMetadata("saga", store.SeriesMetadataPatch{Genres: &[]string{}}); err != nil {
+		t.Fatal(err)
+	}
+	info(t, root, "Saga/Saga 004.cbz", right)
+	mustScan(t, srv, root)
+	if got := says(t, srv, "saga"); !strings.Contains(got, "|  |") {
+		t.Errorf("typed as none: %s", got)
+	}
+}

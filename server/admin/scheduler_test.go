@@ -1,9 +1,12 @@
 package admin
 
 import (
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/rthaines211/gutter-server/config"
 )
 
 func TestSchedulerStartStop(t *testing.T) {
@@ -11,6 +14,7 @@ func TestSchedulerStartStop(t *testing.T) {
 	scanFn := func() { atomic.AddInt64(&count, 1) }
 
 	sched := NewScheduler(scanFn)
+	sched.Settle = 0
 	sched.Start("100ms")
 	time.Sleep(350 * time.Millisecond)
 	sched.Stop()
@@ -53,5 +57,90 @@ func TestSchedulerUpdateInterval(t *testing.T) {
 	got := atomic.LoadInt64(&count)
 	if got < 2 {
 		t.Errorf("after switching to 100ms interval, got %d scans, expected >= 2", got)
+	}
+}
+
+// scansIn starts a scheduler whose last good scan was at last, and tells how
+// often it scans in the time given.
+func scansIn(t *testing.T, interval string, last time.Time, good bool, wait time.Duration) int64 {
+	t.Helper()
+	var count, at atomic.Int64
+	at.Store(last.UnixMilli())
+	s := NewScheduler(func() {
+		count.Add(1)
+		if good {
+			at.Store(time.Now().UnixMilli())
+		}
+	})
+	s.Settle = 0
+	s.LastScan = func() time.Time {
+		if ms := at.Load(); ms > 0 {
+			return time.UnixMilli(ms)
+		}
+		return time.Time{}
+	}
+	s.Start(interval)
+	time.Sleep(wait)
+	s.Stop()
+	return count.Load()
+}
+
+func TestSchedulerScansAtStartWhenOverdue(t *testing.T) {
+	day := 24 * time.Hour
+	for _, c := range []struct {
+		name     string
+		interval string
+		last     time.Time
+		good     bool
+		want     int64
+	}{
+		{"25 hours ago, daily", "24h", time.Now().Add(-25 * time.Hour), true, 1},
+		{"an hour ago, daily", "24h", time.Now().Add(-time.Hour), true, 0},
+		{"never", "24h", time.UnixMilli(0), true, 1},
+		{"25 hours ago, by hand", "off", time.Now().Add(-25 * time.Hour), true, 0},
+		{"overdue and it fails: not over and over", "24h", time.Now().Add(-25 * time.Hour), false, 1},
+		{"in the future, the clock was wrong", "24h", time.Now().Add(300 * day), true, 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			if got := scansIn(t, c.interval, c.last, c.good, 300*time.Millisecond); got != c.want {
+				t.Errorf("scans = %d, want %d", got, c.want)
+			}
+		})
+	}
+}
+
+func TestSchedulerWaitsToSettle(t *testing.T) {
+	var count atomic.Int64
+	s := NewScheduler(func() { count.Add(1) })
+	s.LastScan = func() time.Time { return time.Time{} }
+	if s.Settle <= 0 || s.Settle+lookEvery >= time.Minute {
+		t.Errorf("an overdue scan starts after %v, want within a minute", s.Settle)
+	}
+	s.Settle = 200 * time.Millisecond
+	s.Start("1h")
+	time.Sleep(80 * time.Millisecond)
+	if count.Load() != 0 {
+		t.Error("scanned before the start had settled")
+	}
+	time.Sleep(300 * time.Millisecond)
+	s.Stop()
+	if count.Load() != 1 {
+		t.Errorf("scans = %d, want 1", count.Load())
+	}
+}
+
+func TestScanByHandIsStoredAsOff(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	cfg, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &Admin{Config: cfg}
+	if err := a.setSchedule("off"); err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := config.Load(path); again.ScanInterval != "off" {
+		t.Errorf("after a restart: %q, want off", again.ScanInterval)
 	}
 }

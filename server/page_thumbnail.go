@@ -1,14 +1,14 @@
 package server
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"io"
 	"log"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
+
+	"github.com/rthaines211/gutter-server/moves"
 )
 
 // pageThumbDir is where a comic's page thumbnails are kept.
@@ -27,10 +27,7 @@ func pageThumbsRoot(coverDir string) string {
 	return filepath.Join(coverDir, "page_thumbs")
 }
 
-func pageThumbName(id string) string {
-	sum := sha256.Sum256([]byte(id))
-	return hex.EncodeToString(sum[:])
-}
+func pageThumbName(id string) string { return moves.PageThumbName(id) }
 
 // HandlePageThumbnail serves a 300px-wide JPEG of one page, cached on disk
 // under CoverDir/page_thumbs/<hex(sha256(id))>/<num>.jpg. The id is hashed
