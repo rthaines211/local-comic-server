@@ -125,9 +125,11 @@ type SearchHit struct {
 }
 
 // SearchVolumes finds volumes in both dumps whose canonical name contains
-// every word of q, ComicVine first, for the console's manual pin. A linear
-// scan over ~250k names is a few milliseconds.
-func (r *Runner) SearchVolumes(q string, limit int) ([]SearchHit, error) {
+// every word of q, up to limit from each, ComicVine first, for the console's
+// manual pin. fit says how well one fits what's looked for, and the best are
+// kept; without it (nil) the newest are. A linear scan over ~250k names is a few
+// milliseconds.
+func (r *Runner) SearchVolumes(q string, limit int, fit func(localcv.Volume) int) ([]SearchHit, error) {
 	var words []string
 	for _, w := range strings.Fields(q) {
 		if k := parse.CanonicalKey(w); k != "" {
@@ -163,6 +165,13 @@ func (r *Runner) SearchVolumes(q string, limit int) ([]SearchHit, error) {
 			}
 			return hits[i].Name < hits[j].Name
 		})
+		if fit != nil {
+			fits := make(map[int64]int, len(hits))
+			for _, v := range hits {
+				fits[v.VolumeID] = fit(v)
+			}
+			sort.SliceStable(hits, func(i, j int) bool { return fits[hits[i].VolumeID] > fits[hits[j].VolumeID] })
+		}
 		if len(hits) > limit {
 			hits = hits[:limit]
 		}

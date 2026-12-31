@@ -4,7 +4,6 @@ package enrichment
 
 import (
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -95,20 +94,7 @@ const (
 )
 
 func score(name string, year, issueCount int, v comicvine.Volume) int {
-	s := 0
-	n := NormalizeName(name)
-	vn := NormalizeName(v.Name)
-	switch {
-	case n == "" || vn == "":
-		// no name signal — award nothing (empty normalized name matches everything
-		// via HasPrefix and would produce spurious auto-matches)
-	case vn == n:
-		s += scoreExactName
-	case strings.HasPrefix(vn, n) || strings.HasPrefix(n, vn):
-		s += scorePrefixName
-	case strings.Contains(vn, n) || strings.Contains(n, vn):
-		s += scoreWithinName
-	}
+	s := nameScore(name, v.Name)
 	if year > 0 && v.StartYear > 0 {
 		diff := year - v.StartYear
 		if diff >= -1 && diff <= 1 {
@@ -123,58 +109,50 @@ func score(name string, year, issueCount int, v comicvine.Volume) int {
 	return s
 }
 
+func volumeFacts(v comicvine.Volume) Facts {
+	return Facts{Name: v.Name, Year: v.StartYear, Issues: v.CountOfIssues}
+}
+
 // Match scores search results against the scanned series. Auto-apply only
-// when the top candidate hits the full-agreement threshold AND clearly
-// beats the runner-up; otherwise return the top 5 as review candidates.
+// when the top candidate hits the full-agreement threshold, clearly beats the
+// runner-up AND is the one a person would be shown first (see Fit); otherwise
+// return the likeliest 5 as review candidates.
 func Match(name string, year, issueCount int, results []comicvine.Volume) MatchDecision {
 	if len(results) == 0 {
 		return MatchDecision{}
 	}
-	type scored struct {
-		v comicvine.Volume
-		s int
+	list := append([]comicvine.Volume(nil), results...)
+	Order(Wanted{Name: name, Year: year, Issues: issueCount}, list, volumeFacts)
+	if sure(name, year, issueCount, list) {
+		return MatchDecision{Auto: true, Volume: list[0]}
 	}
-	list := make([]scored, 0, len(results))
-	for _, v := range results {
-		list = append(list, scored{v: v, s: score(name, year, issueCount, v)})
-	}
-	sort.SliceStable(list, func(i, j int) bool { return list[i].s > list[j].s })
+	return MatchDecision{Candidates: list[:min(len(list), 5)]}
+}
 
+// sure is whether the first of the ordered list can be applied without asking.
+func sure(name string, year, issueCount int, list []comicvine.Volume) bool {
 	// When the name normalizes to empty (e.g. "Vol 1", "(2016)") every volume
 	// receives zero name signal, so a score threshold cannot be trusted.
-	// Skip auto-apply entirely and fall through to the review candidates path.
 	if NormalizeName(name) == "" {
-		goto review
+		return false
 	}
-
-	{
-		threshold := autoThresholdWithYear
-		if year == 0 {
-			threshold = autoThresholdNoYear
-		}
-		margin := autoMargin + 1 // satisfied when there is no runner-up
-		if len(list) > 1 {
-			margin = list[0].s - list[1].s
-		}
+	threshold := autoThresholdWithYear
+	if year == 0 {
+		threshold = autoThresholdNoYear
 		// Year-less auto requires at least two results so the margin test is
 		// meaningful — a single result trivially "wins" with no real comparison.
-		if year == 0 && len(list) < 2 {
-			goto review
-		}
-		if list[0].s >= threshold && margin >= autoMargin {
-			return MatchDecision{Auto: true, Volume: list[0].v}
+		if len(list) < 2 {
+			return false
 		}
 	}
-
-review:
-
-	n := len(list)
-	if n > 5 {
-		n = 5
+	first := score(name, year, issueCount, list[0])
+	if first < threshold {
+		return false
 	}
-	candidates := make([]comicvine.Volume, 0, n)
-	for _, sc := range list[:n] {
-		candidates = append(candidates, sc.v)
+	for _, v := range list[1:] {
+		if first-score(name, year, issueCount, v) < autoMargin {
+			return false
+		}
 	}
-	return MatchDecision{Candidates: candidates}
+	return true
 }
