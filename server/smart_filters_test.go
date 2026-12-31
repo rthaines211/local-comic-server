@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/http/httptest"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -341,5 +342,93 @@ func TestSmartFilterStartedSeries(t *testing.T) {
 	}
 	if s := got[0]; !s.Started || s.EnrichmentStatus != "confirmed" || s.StartYear != 2016 || s.CreatedAt != "2025-03-04T05:06:07Z" {
 		t.Errorf("got %+v", s)
+	}
+}
+
+func TestSmartListAnyOf(t *testing.T) {
+	srv := newTestServer(t)
+	seedLibraryData(t, srv)
+	checkSmartLists(t, srv, []smartListCase{
+		{"publisher", "any_of", "DC Comics | Marvel", smartList(t, srv, "publisher", "eq", "DC Comics") + " " + smartList(t, srv, "publisher", "eq", "Marvel")},
+		{"publisher", "any_of", "dc comics", "batman"},
+		{"genre", "any_of", "Sci-Fi|Action", "batman saga xmen"},
+		{"publisher", "any_of", " | ", ""},
+		{"publisher", "any_of", "", ""},
+	})
+}
+
+func TestSmartListPreview(t *testing.T) {
+	srv := newTestServer(t)
+	seedLibraryData(t, srv)
+	h := srv.NewRouter()
+	for body, want := range map[string]string{
+		`{"conditions":[{"field":"genre","op":"eq","value":"Sci-Fi"}]}`:                                                 `{"count":2}`,
+		`{"conditions":[{"field":"genre","op":"eq","value":"Sci-Fi"},{"field":"publisher","op":"eq","value":"DC"}]}`:    `{"count":0}`,
+		`{"conditions":[{"field":"genre","op":"eq","value":"Sci-Fi"},{"field":"issue_count","op":"gte","value":"10"}]}`: `{"count":1}`,
+		`{"conditions":[]}`: `{"count":3}`,
+	} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("POST", "/smart-filters/preview", strings.NewReader(body)))
+		if got := strings.TrimSpace(w.Body.String()); w.Code != 200 || got != want {
+			t.Errorf("%s: got %d %s, want %s", body, w.Code, got, want)
+		}
+	}
+	if lists, err := srv.Store.ListSmartFilters(); err != nil || len(lists) != 0 {
+		t.Errorf("a preview saved something: %v, %v", lists, err)
+	}
+}
+
+// A delete's answer, sent back, restores everything: id, name, color, place,
+// rules and series in their order.
+func TestDeletedListsComeBack(t *testing.T) {
+	srv := newTestServer(t)
+	seedLibraryData(t, srv)
+	h := srv.NewRouter()
+	do := func(method, path, body string) (int, string) {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(method, path, strings.NewReader(body)))
+		return w.Code, w.Body.String()
+	}
+	for _, kind := range []string{"/collections", "/smart-filters"} {
+		for _, name := range []string{"A", "B", "C"} {
+			do("POST", kind, `{"name":"`+name+`","color":"#4DB6AC","conditions":[{"field":"genre","op":"eq","value":"Sci-Fi"}]}`)
+		}
+		if kind == "/collections" {
+			for _, id := range []string{"xmen", "batman", "saga"} {
+				do("POST", kind+"/2/series", `{"series_id":"`+id+`"}`)
+			}
+		}
+		_, before := do("GET", kind, "")
+		code, gone := do("DELETE", kind+"/2", "")
+		if code != 200 {
+			t.Fatalf("%s: delete: %d %s", kind, code, gone)
+		}
+		if _, now := do("GET", kind, ""); now == before {
+			t.Fatalf("%s: nothing was deleted", kind)
+		}
+		var answer struct{ Deleted json.RawMessage }
+		if err := json.Unmarshal([]byte(gone), &answer); err != nil {
+			t.Fatal(err)
+		}
+		// Something new came in between.
+		do("POST", kind, `{"name":"D"}`)
+		do("DELETE", kind+"/4", "")
+		if code, got := do("POST", kind+"/restore", string(answer.Deleted)); code != 200 {
+			t.Fatalf("%s: restore: %d %s", kind, code, got)
+		}
+		_, after := do("GET", kind, "")
+		cut := regexp.MustCompile(`"updated_at":"[^"]*"`)
+		if b, a := cut.ReplaceAllString(before, ""), cut.ReplaceAllString(after, ""); a != b {
+			t.Errorf("%s:\n got %s\nwant %s", kind, a, b)
+		}
+		if code, _ := do("POST", kind+"/restore", string(answer.Deleted)); code != 409 {
+			t.Errorf("%s: a second restore: %d, want 409", kind, code)
+		}
+		if code, _ := do("POST", kind+"/restore", `{}`); code != 400 {
+			t.Errorf("%s: an empty restore: %d, want 400", kind, code)
+		}
+		if code, got := do("DELETE", kind+"/99", ""); code != 200 {
+			t.Errorf("%s: deleting what isn't there: %d %s", kind, code, got)
+		}
 	}
 }

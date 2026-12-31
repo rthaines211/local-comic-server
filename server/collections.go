@@ -2,8 +2,11 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
+
+	"github.com/rthaines211/gutter-server/store"
 )
 
 type CreateCollectionRequest struct {
@@ -126,12 +129,51 @@ func (s *Server) HandleDeleteCollection(w http.ResponseWriter, r *http.Request) 
 		writeJSONError(w, http.StatusBadRequest, "invalid id")
 		return
 	}
+	// The answer holds what is gone, for Undo.
+	answer := map[string]any{"status": "ok"}
+	if c, err := s.Store.GetCollection(id); err == nil {
+		ids, err := s.Store.ListCollectionSeriesIDs(id)
+		if err != nil {
+			writeInternalError(w, err)
+			return
+		}
+		answer["deleted"] = deletedCollection{Collection: *c, SeriesIDs: ids}
+	}
 	if err := s.Store.DeleteCollection(id); err != nil {
 		writeInternalError(w, err)
 		return
 	}
-	w.WriteHeader(http.StatusOK)
-	json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(answer)
+}
+
+// deletedCollection is all there was of a collection. Its series are the stored
+// ones, annuals by their own id, unlike in CollectionResponse.
+type deletedCollection struct {
+	store.Collection
+	SeriesIDs []string `json:"series_ids"`
+}
+
+// HandleRestoreCollection takes back a delete: the body is what it answered.
+func (s *Server) HandleRestoreCollection(w http.ResponseWriter, r *http.Request) {
+	var c deletedCollection
+	if err := json.NewDecoder(r.Body).Decode(&c); err != nil || c.ID <= 0 || c.Name == "" {
+		writeJSONError(w, http.StatusBadRequest, "invalid collection")
+		return
+	}
+	writeRestored(w, s.Store.RestoreCollection(c.Collection, c.SeriesIDs))
+}
+
+func writeRestored(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, store.ErrExists):
+		writeJSONError(w, http.StatusConflict, "it is there already")
+	case err != nil:
+		writeInternalError(w, err)
+	default:
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
+	}
 }
 
 func (s *Server) HandleAddSeriesToCollection(w http.ResponseWriter, r *http.Request) {
