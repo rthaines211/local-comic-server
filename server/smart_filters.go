@@ -143,38 +143,24 @@ func (s *Server) HandleSmartFilterSeries(w http.ResponseWriter, r *http.Request)
 	var result []LibrarySeriesResponse
 	for _, series := range allSeries {
 		// What the Library shows and filters by.
-		if e, ok := extras[series.ID]; ok {
-			series = mergeSeries(series, e)
+		extra, ok := extras[series.ID]
+		if ok {
+			series = mergeSeries(series, extra)
 		}
-		readCount := s.countReadIssues(series)
+		readCount, started := s.readingState(series)
 		genres, err := s.Store.ListSeriesGenres(series.ID)
 		if err != nil || genres == nil {
 			genres = []string{}
 		}
 
-		if !matchesConditions(series, readCount, genres, conditions) {
+		if !matchesConditions(series, computeStatus(series.IssueCount, readCount, started), genres, conditions) {
 			continue
 		}
 
-		coverURL := ""
-		if series.CoverPath != "" {
-			coverURL = "/library/" + series.ID + "/cover"
-		}
-
-		result = append(result, LibrarySeriesResponse{
-			ID:         series.ID,
-			Name:       series.Name,
-			FolderPath: store.DiskFolder(series.FolderPath),
-			IssueCount: series.IssueCount,
-			ReadCount:  readCount,
-			CoverURL:   coverURL,
-			Writer:     series.Writer,
-			Penciller:  series.Penciller,
-			Publisher:  series.Publisher,
-			Genres:     genres,
-			Year:       series.Year,
-			UpdatedAt:  series.UpdatedAt.Format("2006-01-02T15:04:05Z"),
-		})
+		entry := libraryEntry(series, extra, genres, readCount)
+		entry.CreatedAt = series.CreatedAt.UTC().Format(time.RFC3339)
+		entry.Started = started
+		result = append(result, entry)
 	}
 
 	sort.Slice(result, func(i, j int) bool {
@@ -206,7 +192,7 @@ func (s *Server) smartListSeries(lists []store.SmartFilter) (map[int][]string, e
 	if err != nil {
 		return nil, err
 	}
-	read, err := s.Store.ReadCounts()
+	read, err := s.Store.SeriesReadings()
 	if err != nil {
 		return nil, err
 	}
@@ -232,7 +218,8 @@ func (s *Server) smartListSeries(lists []store.SmartFilter) (map[int][]string, e
 			continue
 		}
 		for _, sr := range series {
-			if matchesConditions(sr, read[sr.ID], genres[sr.ID], rules) {
+			r := read[sr.ID]
+			if matchesConditions(sr, computeStatus(sr.IssueCount, r.Read, r.Started), genres[sr.ID], rules) {
 				out[l.ID] = append(out[l.ID], sr.ID)
 			}
 		}
@@ -240,20 +227,20 @@ func (s *Server) smartListSeries(lists []store.SmartFilter) (map[int][]string, e
 	return out, nil
 }
 
-func matchesConditions(series store.Series, readCount int, genres []string, conditions []smartFilterCondition) bool {
+func matchesConditions(series store.Series, status string, genres []string, conditions []smartFilterCondition) bool {
 	for _, c := range conditions {
-		if !matchCondition(series, readCount, genres, c) {
+		if !matchCondition(series, status, genres, c) {
 			return false
 		}
 	}
 	return true
 }
 
-// matchCondition tests one rule. series is as the Library shows it (mergeSeries).
-func matchCondition(series store.Series, readCount int, genres []string, c smartFilterCondition) bool {
+// matchCondition tests one rule. series is as the Library shows it
+// (mergeSeries), status its computeStatus.
+func matchCondition(series store.Series, status string, genres []string, c smartFilterCondition) bool {
 	switch c.Field {
 	case "status":
-		status := computeStatus(series.IssueCount, readCount)
 		return matchString(status, c.Op, statusValue(c.Value))
 	case "issue_count":
 		return matchInt(series.IssueCount, c.Op, c.Value)
@@ -267,6 +254,10 @@ func matchCondition(series store.Series, readCount int, genres []string, c smart
 	case "penciller":
 		return matchPeople(c.Op, c.Value, series.Penciller)
 	case "year":
+		// 0 is a year nobody knows, not one long ago.
+		if series.Year == 0 {
+			return false
+		}
 		return matchInt(series.Year, c.Op, c.Value)
 	case "date_added":
 		return matchDateAdded(series, c.Op, c.Value)
@@ -275,8 +266,10 @@ func matchCondition(series store.Series, readCount int, genres []string, c smart
 	}
 }
 
-func computeStatus(issueCount, readCount int) string {
-	if readCount == 0 {
+// computeStatus says what the app's sidebar says: a series with only a half
+// read comic is in progress.
+func computeStatus(issueCount, readCount int, started bool) string {
+	if readCount == 0 && !started {
 		return "unread"
 	}
 	if readCount >= issueCount && issueCount > 0 {
