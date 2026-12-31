@@ -132,7 +132,7 @@ func (c *Client) fetch(k Kind, path string, params url.Values, maxAge time.Durat
 	if at, ok := savedAt(cachePath); ok && maxAge > 0 && c.limits.now().Sub(at) <= maxAge {
 		var err error
 		body, err = os.ReadFile(cachePath)
-		cached = err == nil && json.Valid(body) // else it was cut short: ask again
+		cached = err == nil && usable(body) // else ask again
 	}
 	if !cached {
 		if !c.limits.take(k) {
@@ -186,9 +186,35 @@ func (c *Client) fetch(k Kind, path string, params url.Values, maxAge time.Durat
 		return nil, fmt.Errorf("comicvine: API error %d: %s", env.StatusCode, env.Error)
 	}
 	if !cached {
-		os.WriteFile(cachePath, body, 0o644) // best-effort cache write
+		save(cachePath, body)
 	}
 	return &env, nil
+}
+
+// usable is whether a saved answer can be read. One that was cut short, by a full
+// disk or a power cut, can't.
+func usable(body []byte) bool {
+	var env envelope
+	return json.Unmarshal(body, &env) == nil && env.StatusCode == 1 && len(env.Results) > 0
+}
+
+// save puts an answer on disk, in one step so that it's never there by half. Best
+// effort: without it ComicVine is asked again.
+func save(path string, body []byte) {
+	f, err := os.CreateTemp(filepath.Dir(path), "saving-*")
+	if err != nil {
+		return
+	}
+	_, err = f.Write(body)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(f.Name(), path)
+	}
+	if err != nil {
+		os.Remove(f.Name())
+	}
 }
 
 func savedAt(file string) (time.Time, bool) {

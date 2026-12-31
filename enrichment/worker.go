@@ -226,6 +226,11 @@ func (w *Worker) processOne() (bool, error) {
 		}
 		return false, err
 	}
+	if err != nil {
+		if gerr := w.Store.GiveUpEnrichment(state.SeriesID, err.Error()); gerr != nil {
+			log.Printf("enrichment: %v", gerr)
+		}
+	}
 	return true, err
 }
 
@@ -301,7 +306,7 @@ func (w *Worker) lookUp(state *store.EnrichmentState) error {
 	case d.Auto:
 		return w.applyFound(series, d.Volume.ID)
 	case len(d.Candidates) == 0 && state.Status == "pending_review":
-		return nil // what was found before is still worth a look
+		return w.Store.SetEnrichmentStatus(series.ID, "pending_review") // what was found before is still worth a look
 	case len(d.Candidates) == 0:
 		return w.Store.SetEnrichmentStatus(series.ID, "unmatched")
 	default:
