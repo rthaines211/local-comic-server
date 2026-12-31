@@ -27,7 +27,7 @@ func refuseCrossSite(next http.Handler) http.Handler {
 	})
 }
 
-// RequireAuth gates every request except GET /healthz and OPTIONS. It accepts
+// RequireAuth gates every request except GET /healthz. It accepts
 // HTTP Basic (any username, password must match) or, when apiKey is set,
 // "Authorization: Bearer <apiKey>". /kosync/ paths use kosyncAuth instead. A
 // device that keeps guessing is made to wait (guessGuard).
@@ -39,7 +39,7 @@ func requireAuth(next http.Handler, password, apiKey string, guard *guessGuard) 
 	eq := func(a, b string) bool { return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }
 	guarded := refuseCrossSite(next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodOptions || (r.Method == http.MethodGet && r.URL.Path == "/healthz") {
+		if r.Method == http.MethodGet && r.URL.Path == "/healthz" {
 			next.ServeHTTP(w, r)
 			return
 		}

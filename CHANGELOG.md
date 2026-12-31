@@ -4,6 +4,20 @@
 
 ### New
 
+- **Downloads are comics and nothing else.** With the password, the download
+  address gave any file in a comics folder: a note, a spreadsheet, a zip that was
+  never listed. Now those are not found.
+- **Downloads keep their name.** A name with quote marks was cut off, and other
+  apps can now read accents and Japanese in it for certain.
+- **The open health page keeps your folders to itself.** Without a password it
+  told where a comics folder was when its drive was missing. The log says which.
+- **Other websites can't read the server's answers.** A header let any site do so.
+  No part of LCS or SpinRack needs it. If you made a web page of your own that
+  reads LCS from another address, it stops working.
+- **A reading list that names a series twice is saved,** with that series once. It
+  failed with a server error.
+- **The Logs page shows what the server says,** with the reason a scan failed, and
+  not only what it was asked.
 - **A faster first scan of a network drive.** With 10,000 comics on a slow drive it
   takes about a third less time: LCS asked the drive for the date of each comic
   more than once.

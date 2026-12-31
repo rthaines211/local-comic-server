@@ -59,6 +59,7 @@ type Server struct {
 	servedComics sync.Map
 
 	// seenWrites throttles recordDevice; deviceGo runs the DB write (nil = go).
+	healthTold sync.Map // the folders HandleHealthz has logged as unreadable
 	seenWrites sync.Map
 	deviceGo   func(func())
 }
@@ -255,7 +256,7 @@ func (s *Server) NewRouter() http.Handler {
 		// With no password it's the only thing between a web page and the library.
 		handler = refuseCrossSite(handler)
 	}
-	handler = squeeze(protectPages(corsMiddleware(handler)))
+	handler = squeeze(protectPages(handler))
 	if s.Admin != nil && s.Admin.RequestLog != nil {
 		handler = s.Admin.RequestLog.Middleware(handler)
 	}
@@ -272,19 +273,6 @@ func protectPages(next http.Handler) http.Handler {
 		h.Set("X-Frame-Options", "DENY") // the same for old browsers
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "same-origin")
-		next.ServeHTTP(w, r)
-	})
-}
-
-func corsMiddleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Methods", "GET, PUT, POST, DELETE, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-Device-ID, X-Device-Name, Authorization")
-		if r.Method == "OPTIONS" {
-			w.WriteHeader(http.StatusOK)
-			return
-		}
 		next.ServeHTTP(w, r)
 	})
 }

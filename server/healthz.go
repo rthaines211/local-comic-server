@@ -2,6 +2,7 @@ package server
 
 import (
 	"fmt"
+	"log"
 	"net/http"
 	"os"
 	"time"
@@ -20,17 +21,23 @@ func (s *Server) HandleHealthz(w http.ResponseWriter, r *http.Request) {
 			continue // known to be away: restarting the server won't bring it back
 		}
 		if _, err := os.ReadDir(dir); err != nil {
+			// Anyone can ask this page, so which folder and why are for the log.
+			if _, told := s.healthTold.Swap(dir, true); !told {
+				log.Printf("healthz: can't read the comics folder %s: %v", dir, err)
+			}
 			w.WriteHeader(http.StatusServiceUnavailable)
-			fmt.Fprintf(w, "media root unreadable: %s: %v\n", dir, err)
+			fmt.Fprintln(w, "media root unreadable: one of the comics folders can't be read, see the log")
 			s.writeServerID(w)
 			return
 		}
+		s.healthTold.Delete(dir)
 	}
 	if s.Store != nil {
 		var one int
 		if err := s.Store.DB().QueryRow("SELECT 1").Scan(&one); err != nil {
+			log.Printf("healthz: the library can't be read: %v", err)
 			w.WriteHeader(http.StatusServiceUnavailable)
-			fmt.Fprintf(w, "db unavailable: %v", err)
+			fmt.Fprintln(w, "db unavailable: the library can't be read, see the log")
 			return
 		}
 	}
