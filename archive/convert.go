@@ -49,7 +49,11 @@ func ConvertToCbz(srcPath string) (string, error) {
 	if err := keepMode(tmp, srcPath); err != nil {
 		return "", err
 	}
-	pages, err := copyToZip(tmp, srcPath)
+	note, err := noteOf(srcPath)
+	if err != nil {
+		return "", err
+	}
+	pages, err := copyToZip(tmp, srcPath, note)
 	if err != nil {
 		return "", err
 	}
@@ -60,7 +64,7 @@ func ConvertToCbz(srcPath string) (string, error) {
 	if err := tmp.Close(); err != nil {
 		return "", err
 	}
-	if err := checkConverted(tmp.Name(), pages); err != nil {
+	if err := errors.Join(checkConverted(tmp.Name(), pages), checkNote(tmp.Name(), note)); err != nil {
 		return "", fmt.Errorf("validate converted cbz: %w", err)
 	}
 
@@ -83,13 +87,16 @@ func ConvertToCbz(srcPath string) (string, error) {
 	return destPath, nil
 }
 
-// copyToZip writes everything in the comic at srcPath to w as a zip, and returns
+// copyToZip writes everything in the comic at srcPath to w as a zip with a note, and returns
 // the names its pages have there, in reading order.
-func copyToZip(w io.Writer, srcPath string) (pages []string, err error) {
+func copyToZip(w io.Writer, srcPath, note string) (pages []string, err error) {
 	type page struct{ was, is string }
 	var found []page
 	var info []byte
 	zw := zip.NewWriter(w)
+	if err := zw.SetComment(note); err != nil {
+		return nil, err
+	}
 	err = walkWholeCBR(srcPath, func(name string, write func(io.Writer) error) error {
 		if isMacJunk(name) {
 			return nil

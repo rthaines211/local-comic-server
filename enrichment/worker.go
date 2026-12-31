@@ -542,6 +542,12 @@ func (w *Worker) save(seriesID string, vd *comicvine.VolumeDetail, vines []comic
 	if err := w.Store.RenewMatch(seriesID, comicvine.Running(vines, time.UnixMilli(now)), time.UnixMilli(now)); err != nil {
 		return err
 	}
+	// All of them: the series' name, publisher and start year are in each file.
+	ids, err := w.Store.IssueIDsForSeries(seriesID)
+	if err != nil {
+		return err
+	}
+	w.toFiles(ids)
 	if w.Found != nil {
 		w.Found(seriesID)
 	}

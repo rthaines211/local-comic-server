@@ -98,6 +98,17 @@ func (s *Server) HandlePatchSeriesMetadata(w http.ResponseWriter, r *http.Reques
 		writeJSONError(w, http.StatusBadRequest, "empty patch")
 		return
 	}
+	if req.Name != nil {
+		if *req.Name = strings.TrimSpace(*req.Name); *req.Name == "" {
+			writeJSONError(w, http.StatusBadRequest, "A series needs a name.")
+			return
+		}
+	}
+	// 0 is no year.
+	if req.Year != nil && *req.Year != 0 && (*req.Year < 1800 || *req.Year > 2200) {
+		writeJSONError(w, http.StatusBadRequest, "Type the year with four digits, or leave it empty.")
+		return
+	}
 	issueIDs, err := s.Store.IssueIDsForSeries(id)
 	if err != nil || len(issueIDs) == 0 {
 		writeJSONError(w, http.StatusNotFound, "series not found")

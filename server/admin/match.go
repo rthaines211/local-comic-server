@@ -804,6 +804,10 @@ func (a *Admin) enqueueWriteback() (int, error) {
 			}
 		}
 	}
+	// What was left out when writing was turned on comes back too.
+	if _, err := a.Store.BringBackLeftOut(); err != nil {
+		return 0, err
+	}
 	return a.Store.EnqueueWritebackForConfirmed()
 }
 
