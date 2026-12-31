@@ -4,6 +4,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
+	"strings"
 )
 
 // Annuals kept in a folder of their own are a series of their own on disk, in
@@ -135,6 +138,11 @@ func (s *Store) SetAnnualParent(annualID, parentID string) error {
 	if annualID == parentID {
 		return ErrBadAnnualParent
 	}
+	if hidden, err := s.HiddenSeriesIDs(); err != nil {
+		return err
+	} else if parentID != "" && (hidden[annualID] || hidden[parentID]) {
+		return ErrBadAnnualParent
+	}
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -221,11 +229,18 @@ func (s *Store) foldAnnuals(list []Series) ([]Series, error) {
 }
 
 // ListShownSeries is ListSeries as readers see it: annuals that are shown
-// inside a series are part of it.
+// inside a series are part of it, and hidden series aren't there.
 func (s *Store) ListShownSeries() ([]Series, error) {
 	list, err := s.ListSeries()
 	if err != nil {
 		return nil, err
+	}
+	hidden, err := s.HiddenSeriesIDs()
+	if err != nil {
+		return nil, err
+	}
+	if len(hidden) > 0 {
+		list = slices.DeleteFunc(list, func(sr Series) bool { return hidden[sr.ID] })
 	}
 	return s.foldAnnuals(list)
 }
@@ -269,6 +284,13 @@ func (s *Store) ListShownSeriesUpdatedSince(sinceUnixSec int64) ([]Series, error
 	if err != nil {
 		return nil, err
 	}
+	hidden, err := s.HiddenSeriesIDs()
+	if err != nil {
+		return nil, err
+	}
+	if len(hidden) > 0 {
+		list = slices.DeleteFunc(list, func(sr Series) bool { return hidden[sr.ID] })
+	}
 	parents, err := s.AnnualParents()
 	if err != nil || len(parents) == 0 {
 		return list, err
@@ -295,7 +317,7 @@ func (s *Store) ListShownSeriesUpdatedSince(sinceUnixSec int64) ([]Series, error
 
 // ListShownSeriesIDs lists the ids of the series readers see.
 func (s *Store) ListShownSeriesIDs() ([]string, error) {
-	return s.listIDs(`SELECT id FROM series WHERE id NOT IN (SELECT annual_id FROM series_annuals WHERE parent_id IS NOT NULL)`)
+	return s.listIDs(`SELECT id FROM series WHERE id NOT IN (SELECT annual_id FROM series_annuals WHERE parent_id IS NOT NULL) AND hidden = 0`)
 }
 
 // ShownIssueIDs lists a series' issue ids, its annuals' included.
@@ -383,6 +405,7 @@ func annualParentsTx(tx *sql.Tx) (map[string]string, error) {
 type SeriesReading struct {
 	Read    int
 	Started bool
+	LastAt  int64 // when a page of it was last read, unix ms; 0 = never
 }
 
 // SeriesReadings gives it for each series, its annuals included; a series that
@@ -390,7 +413,8 @@ type SeriesReading struct {
 func (s *Store) SeriesReadings() (map[string]SeriesReading, error) {
 	rows, err := s.db.Query(`SELECT COALESCE(NULLIF(a.parent_id, ''), i.series_id) AS shown,
 			SUM(p.current_page >= p.total_pages),
-			MAX(p.current_page > 0 AND p.current_page < p.total_pages)
+			MAX(p.current_page > 0 AND p.current_page < p.total_pages),
+			MAX(CASE WHEN p.current_page > 0 THEN ` + strings.ReplaceAll(placeTime, "reading_progress.", "p.") + ` ELSE 0 END)
 		FROM reading_progress p JOIN issues i ON i.id = p.comic_id
 		LEFT JOIN series_annuals a ON a.annual_id = i.series_id
 		GROUP BY shown`)
@@ -402,7 +426,7 @@ func (s *Store) SeriesReadings() (map[string]SeriesReading, error) {
 	for rows.Next() {
 		var id string
 		var r SeriesReading
-		if err := rows.Scan(&id, &r.Read, &r.Started); err != nil {
+		if err := rows.Scan(&id, &r.Read, &r.Started, &r.LastAt); err != nil {
 			return nil, err
 		}
 		out[id] = r
@@ -426,6 +450,39 @@ func (s *Store) ComicPaths() ([]string, error) {
 		}
 		if p := idPath(id); p != "" && !FolderOffline(folder) {
 			out = append(out, p)
+		}
+	}
+	return out, rows.Err()
+}
+
+// FileKinds are the kinds of comic files a smart list knows, and the endings each
+// goes by.
+var FileKinds = map[string][]string{
+	"cbz": {"cbz", "zip"}, "cbr": {"cbr", "rar"}, "cb7": {"cb7"}, "cbt": {"cbt"}, "pdf": {"pdf"}, "epub": {"epub"},
+}
+
+// SeriesFileKinds gives which FileKinds each series has, its annuals included.
+func (s *Store) SeriesFileKinds() (map[string][]string, error) {
+	var kind strings.Builder
+	for _, k := range slices.Sorted(maps.Keys(FileKinds)) {
+		for _, ending := range FileKinds[k] {
+			fmt.Fprintf(&kind, " WHEN i.filename LIKE '%%.%s' THEN '%s'", ending, k)
+		}
+	}
+	rows, err := s.db.Query(`SELECT DISTINCT COALESCE(NULLIF(a.parent_id, ''), i.series_id), CASE` + kind.String() + ` ELSE '' END
+		FROM issues i LEFT JOIN series_annuals a ON a.annual_id = i.series_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string][]string{}
+	for rows.Next() {
+		var id, k string
+		if err := rows.Scan(&id, &k); err != nil {
+			return nil, err
+		}
+		if k != "" {
+			out[id] = append(out[id], k)
 		}
 	}
 	return out, rows.Err()

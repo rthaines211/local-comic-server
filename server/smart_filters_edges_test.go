@@ -3,8 +3,6 @@ package server
 import (
 	"testing"
 	"time"
-
-	"github.com/rthaines211/gutter-server/store"
 )
 
 func TestReadingStateAtItsEdges(t *testing.T) {
@@ -52,17 +50,16 @@ func TestDateAddedAtItsEdges(t *testing.T) {
 		// Longer than Go's longest Duration: once this listed nothing.
 		{"as good as always", 3000 * day, "200000", true},
 	} {
-		s := store.Series{CreatedAt: time.Now().Add(-c.ago)}
-		if got := matchDateAdded(s, "within_days", c.value); got != c.want {
+		if got := matchDays(time.Now().Add(-c.ago), "within_days", c.value); got != c.want {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
 	}
 	for _, unknown := range []time.Time{{}, time.Unix(0, 0)} {
-		if matchDateAdded(store.Series{CreatedAt: unknown}, "within_days", "200000") {
+		if matchDays(unknown, "within_days", "200000") || matchDays(unknown, "not_within_days", "7") {
 			t.Errorf("%v counts as known", unknown)
 		}
 	}
-	if matchDateAdded(store.Series{CreatedAt: time.Now()}, "eq", "7") {
+	if matchDays(time.Now(), "eq", "7") {
 		t.Error("an unknown rule matched")
 	}
 }

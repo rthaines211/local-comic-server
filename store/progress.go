@@ -220,7 +220,7 @@ func (s *Store) ListInProgress() ([]Progress, error) {
 	rows, err := s.db.Query(`
 		SELECT comic_id, current_page, total_pages, updated_at
 		FROM reading_progress
-		WHERE current_page < total_pages
+		WHERE current_page < total_pages AND ` + notHiddenComic + `
 		ORDER BY updated_at DESC
 	`)
 	if err != nil {
@@ -364,7 +364,7 @@ type SeriesPlace struct {
 // one read last first.
 func (s *Store) PlacesBySeries() ([]SeriesPlace, error) {
 	rows, err := s.db.Query(`SELECT comic_id, i.series_id, current_page, total_pages, ` + placeTime + ` AS at
-		FROM reading_progress JOIN issues i ON i.id = comic_id ORDER BY at DESC, comic_id`)
+		FROM reading_progress JOIN issues i ON i.id = comic_id WHERE i.series_id NOT IN ` + hiddenSeries + ` ORDER BY at DESC, comic_id`)
 	if err != nil {
 		return nil, err
 	}

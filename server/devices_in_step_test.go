@@ -556,7 +556,7 @@ func BenchmarkSyncWithLists(b *testing.B) {
 		b.Fatal(err)
 	}
 	for range 5 {
-		st.CreateSmartFilter("x", "", "", `[{"field":"status","op":"eq","value":"in_progress"}]`)
+		st.CreateSmartFilter("x", "", "", `[{"field":"status","op":"eq","value":"in_progress"}]`, "")
 	}
 	srv := &Server{Store: st, AuthOff: true}
 	for _, with := range []string{"", newApp} {

@@ -251,14 +251,14 @@ func (s *Server) HandleStatsSummary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	allSeries, err := s.Store.ListShownSeries()
+	library, err := s.libraryRows()
 	if err != nil {
 		writeInternalError(w, err)
 		return
 	}
 	seriesCompleted := 0
-	for _, series := range allSeries {
-		if series.IssueCount > 0 && s.countReadIssues(series) >= series.IssueCount {
+	for _, series := range library {
+		if series.status() == "completed" {
 			seriesCompleted++
 		}
 	}

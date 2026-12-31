@@ -103,15 +103,6 @@ func onlyReads(mux *http.ServeMux) http.Handler {
 	})
 }
 
-// readBy is how many issues of a series whoever asks has read, as far as LCS
-// knows.
-func (s *Server) readBy(r *http.Request, series store.Series) int {
-	if isGuest(r) {
-		return 0
-	}
-	return s.countReadIssues(series)
-}
-
 // issuesFor is buildIssueList without the owner's places for a guest.
 func (s *Server) issuesFor(r *http.Request, series *store.Series) []IssueResponse {
 	issues := s.buildIssueList(series)
