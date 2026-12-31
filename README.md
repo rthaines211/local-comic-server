@@ -1,7 +1,7 @@
 # LCS: Local Comic Server
 
-**Read the comics on your own computer on your iPad and iPhone.** LCS is free
-and open source. Point it at your comics folders and read them in SpinRack, a
+**Read the comics on your own computer on your iPad and iPhone.** LCS is free,
+and this server is open source. Point it at your comics folders and read them in SpinRack, a
 free app from the App Store, or in any app that reads OPDS. No account, and
 nothing is uploaded.
 
