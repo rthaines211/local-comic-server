@@ -42,7 +42,7 @@ func checkUntil(t *testing.T, srv *Server, state string) PageCheckStatus {
 	return PageCheckStatus{}
 }
 
-func scanFor(t *testing.T, srv *Server, dirs ...string) {
+func scanInto(t *testing.T, srv *Server, dirs ...string) {
 	t.Helper()
 	if err := ScanLibrary(dirs, srv.Store, srv.CoverDir, srv.Admin.ScanState); err != nil {
 		t.Fatal(err)
@@ -62,7 +62,7 @@ func TestCheckEveryPage(t *testing.T) {
 	realPages(t, filepath.Join(root, "Bone", "Bone 001.cbz"), 6)
 	spoilPage(t, bad, 4)
 	spoilPage(t, bad, 5)
-	scanFor(t, srv, root)
+	scanInto(t, srv, root)
 	if s := scanStatus(t, srv); s.UnreadableComicCount != 0 {
 		t.Fatalf("the scan found it already: %+v", s.UnreadableComics)
 	}
@@ -103,7 +103,7 @@ func TestCheckEveryPage(t *testing.T) {
 
 	// A good copy takes it off the list, and only that one is new to a check.
 	realPages(t, bad, 7)
-	scanFor(t, srv, root)
+	scanInto(t, srv, root)
 	if s := scanStatus(t, srv); s.UnreadableComicCount != 0 {
 		t.Errorf("%+v", s.UnreadableComics)
 	}
@@ -113,7 +113,7 @@ func TestCheckEveryPage(t *testing.T) {
 	// The next check reads everything again.
 	time.Sleep(5 * time.Millisecond)
 	spoilPage(t, good, 1)
-	scanFor(t, srv, root)
+	scanInto(t, srv, root)
 	askCheck(t, srv, "POST")
 	checkUntil(t, srv, "done")
 	if s := scanStatus(t, srv); s.UnreadableComicCount != 1 || s.UnreadableComics[0].Path != good || s.UnreadableComics[0].Text == "" {
@@ -128,7 +128,7 @@ func TestPageCheckGoesOn(t *testing.T) {
 	for _, n := range []string{"1", "2", "3"} {
 		realPages(t, filepath.Join(root, "Saga", "Saga 00"+n+".cbz"), 2)
 	}
-	scanFor(t, srv, root)
+	scanInto(t, srv, root)
 	if err := srv.Store.StartPageCheck(); err != nil {
 		t.Fatal(err)
 	}

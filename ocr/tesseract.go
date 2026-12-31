@@ -5,8 +5,6 @@ import (
 	"bytes"
 	"context"
 	"image"
-	_ "image/gif"  // register GIF decoder
-	_ "image/jpeg" // register JPEG decoder
 	"image/png"
 	"io"
 	"os"
@@ -15,7 +13,8 @@ import (
 	"sync"
 
 	"golang.org/x/image/draw"
-	_ "golang.org/x/image/webp" // register WebP decoder
+
+	"github.com/rthaines211/gutter-server/archive" // registers the picture decoders
 )
 
 type PageOCR func(index int, img io.Reader) (string, error)
@@ -132,7 +131,7 @@ func downscaleForOCR(r io.Reader) io.Reader {
 	if err != nil || cfg.Width <= ocrMaxWidth {
 		return bytes.NewReader(raw) // unknown format or already small → raw
 	}
-	src, _, err := image.Decode(bytes.NewReader(raw))
+	src, err := archive.DecodePicture(raw)
 	if err != nil {
 		return bytes.NewReader(raw)
 	}

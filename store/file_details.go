@@ -13,6 +13,8 @@ type FileDetails struct {
 	Title, Summary string
 	Date           string // YYYY-MM-DD, YYYY-MM or YYYY
 	Number         string // only when the file's name has none
+	VineIssue      int    // ComicVine's number of the issue, left by a tagging app, 0 for none
+	VineVolume     int    // and of its series
 	Problem        string // why the comic can't be read: archive.Problem and the like, "" when it can
 
 	// What a series takes from its first comic.
@@ -94,12 +96,40 @@ type UnreadSeries struct {
 	Issues     []IssueFile
 }
 
+// unreadFile is whether an issue's file (issues as i, issue_file_dates as f, if
+// any) has to be read for details, or again.
+const unreadFile = `(f.issue_id IS NULL OR f.size < 0 OR f.problem IS NULL OR f.vine_issue IS NULL OR f.problem IN ('slow', 'no_access')
+	OR (i.size > 0 AND f.size <> i.size) OR (i.mtime > 0 AND f.mtime <> i.mtime))`
+
+// VineTag is ComicVine's numbers in a comic's own details, 0 for none.
+type VineTag struct{ Issue, Volume int }
+
+// ListVineTags returns them by issue id, for the comics of a series that have any.
+func (s *Store) ListVineTags(seriesID string) (map[string]VineTag, error) {
+	rows, err := s.db.Query(`SELECT f.issue_id, f.vine_issue, f.vine_volume FROM issue_file_dates f JOIN issues i ON i.id = f.issue_id
+		WHERE i.series_id = ? AND (f.vine_issue > 0 OR f.vine_volume > 0)`, seriesID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	m := map[string]VineTag{}
+	for rows.Next() {
+		var id string
+		var v VineTag
+		if err := rows.Scan(&id, &v.Issue, &v.Volume); err != nil {
+			return nil, err
+		}
+		m[id] = v
+	}
+	return m, rows.Err()
+}
+
 // ListUnreadFiles lists the comics to read for details, by series.
 func (s *Store) ListUnreadFiles() ([]UnreadSeries, error) {
 	rows, err := s.db.Query(`SELECT s.id, s.folder_path, COALESCE(s.cover_path, ''), i.id, i.filename, i.size, i.root
 		FROM issues i JOIN series s ON s.id = i.series_id
 		LEFT JOIN issue_file_dates f ON f.issue_id = i.id
-		WHERE f.issue_id IS NULL OR f.size < 0 OR f.problem IS NULL OR f.problem IN ('slow', 'no_access') OR (i.size > 0 AND f.size <> i.size) OR (i.mtime > 0 AND f.mtime <> i.mtime)
+		WHERE ` + unreadFile + `
 		ORDER BY s.name COLLATE NOCASE, s.id, i.position`)
 	if err != nil {
 		return nil, err
@@ -131,7 +161,7 @@ func (s *Store) SaveFileDetails(seriesID, first string, details map[string]FileD
 		return err
 	}
 	defer tx.Rollback()
-	changed, renumbered := false, false
+	changed, renumbered, tagged := false, false, false
 	rest := map[string]FileDetails{} // of the comics after the first
 	for id, d := range details {
 		genre := strings.Join(d.Genres, ", ")
@@ -139,10 +169,11 @@ func (s *Store) SaveFileDetails(seriesID, first string, details map[string]FileD
 		var number, wasGenre string
 		var typed bool
 		err := tx.QueryRow(`SELECT i.number, COALESCE(e.manual_fields, '') LIKE '%"number"%', COALESCE(f.title, ''),
-				COALESCE(f.summary, ''), COALESCE(f.date, ''), COALESCE(f.number, ''), COALESCE(f.genre, '')
+				COALESCE(f.summary, ''), COALESCE(f.date, ''), COALESCE(f.number, ''), COALESCE(f.genre, ''),
+				COALESCE(f.vine_issue, 0), COALESCE(f.vine_volume, 0)
 			FROM issues i LEFT JOIN issue_file_dates f ON f.issue_id = i.id
 			LEFT JOIN issue_enrichment e ON e.issue_id = i.id WHERE i.id = ?`, id).
-			Scan(&number, &typed, &was.Title, &was.Summary, &was.Date, &was.Number, &wasGenre)
+			Scan(&number, &typed, &was.Title, &was.Summary, &was.Date, &was.Number, &wasGenre, &was.VineIssue, &was.VineVolume)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
@@ -150,6 +181,7 @@ func (s *Store) SaveFileDetails(seriesID, first string, details map[string]FileD
 			return err
 		}
 		changed = changed || was.Title != d.Title || was.Summary != d.Summary || was.Date != d.Date
+		tagged = tagged || d.VineIssue > 0 && d.VineIssue != was.VineIssue || d.VineVolume > 0 && d.VineVolume != was.VineVolume
 		// One that isn't the file's old number was typed before that was noted.
 		if d.Number != "" && d.Number != number && !typed && (number == "" || number == was.Number) {
 			if _, err := tx.Exec(`UPDATE issues SET number = ? WHERE id = ?`, d.Number, id); err != nil {
@@ -166,11 +198,20 @@ func (s *Store) SaveFileDetails(seriesID, first string, details map[string]FileD
 		} else if d.Writer != "" || d.Penciller != "" || d.Publisher != "" {
 			rest[id] = d
 		}
-		if _, err := tx.Exec(`INSERT INTO issue_file_dates (issue_id, title, summary, date, number, genre, problem, size, mtime)
-			SELECT id, ?, ?, ?, ?, ?, ?, size, mtime FROM issues WHERE id = ?
+		if _, err := tx.Exec(`INSERT INTO issue_file_dates (issue_id, title, summary, date, number, genre, vine_issue, vine_volume, problem, size, mtime)
+			SELECT id, ?, ?, ?, ?, ?, ?, ?, ?, size, mtime FROM issues WHERE id = ?
 			ON CONFLICT(issue_id) DO UPDATE SET title = excluded.title, summary = excluded.summary, date = excluded.date,
-				number = excluded.number, genre = excluded.genre, problem = excluded.problem, size = excluded.size, mtime = excluded.mtime`,
-			d.Title, d.Summary, d.Date, d.Number, genre, d.Problem, id); err != nil {
+				number = excluded.number, genre = excluded.genre,
+				vine_issue = excluded.vine_issue, vine_volume = excluded.vine_volume, problem = excluded.problem, size = excluded.size, mtime = excluded.mtime`,
+			d.Title, d.Summary, d.Date, d.Number, genre, d.VineIssue, d.VineVolume, d.Problem, id); err != nil {
+			return err
+		}
+	}
+	if tagged {
+		// It says what LCS had to ask a person. What a person decided has no
+		// last attempt.
+		if _, err := tx.Exec(`UPDATE enrichment_state SET status = 'queued', attempts = 0, last_attempt_at = 0
+			WHERE series_id = ? AND status IN ('pending_review', 'unmatched') AND last_attempt_at > 0`, seriesID); err != nil {
 			return err
 		}
 	}
@@ -227,8 +268,8 @@ func fillFromNextTx(tx *sql.Tx, seriesID string, details map[string]FileDetails)
 			return false, err
 		}
 		if d, ok := details[id]; ok {
-			fill(&writer, d.Writer, "creators")
-			fill(&penciller, d.Penciller, "creators")
+			fill(&writer, d.Writer, "writer")
+			fill(&penciller, d.Penciller, "penciller")
 			fill(&publisher, d.Publisher, "publisher")
 		}
 	}
@@ -253,8 +294,8 @@ func takeFileDetailsTx(tx *sql.Tx, seriesID string, d FileDetails, wasGenre stri
 		value        any
 		empty        bool
 	}{
-		{"writer", "creators", d.Writer, d.Writer == ""},
-		{"penciller", "creators", d.Penciller, d.Penciller == ""},
+		{"writer", "writer", d.Writer, d.Writer == ""},
+		{"penciller", "penciller", d.Penciller, d.Penciller == ""},
 		{"publisher", "publisher", d.Publisher, d.Publisher == ""},
 		{"year", "start_year", d.Year, d.Year == 0},
 	} {

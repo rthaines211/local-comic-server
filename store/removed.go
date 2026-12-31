@@ -60,8 +60,10 @@ var removedTables = []keptTable{
 	{"series_enrichment", "series_id = ?"},
 	{"enrichment_state", "series_id = ?"},
 	{"series_match", "series_id = ?"},
+	{"series_match_before", "series_id = ?"},
 	{"issue_enrichment", "issue_id IN (SELECT id FROM issues WHERE series_id = ?)"},
 	{"issue_match", "issue_id IN (SELECT id FROM issues WHERE series_id = ?)"},
+	{"issue_match_before", "issue_id IN (SELECT id FROM issues WHERE series_id = ?)"},
 	{"issue_file_dates", "issue_id IN (SELECT id FROM issues WHERE series_id = ?)"},
 	{"page_checks", "issue_id IN (SELECT id FROM issues WHERE series_id = ?)"},
 }

@@ -122,7 +122,7 @@ func TestConvertBringsEverythingAlong(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer r.Close()
-	if names := strings.Join(r.PageNames(), " "); names != "B/2.jpg B/10.jpg" {
+	if names := strings.Join(r.PageNames(), " "); names != "B/2.jpg B/3.jxl B/4.JXL B/10.jpg" {
 		t.Errorf("pages %s", names)
 	}
 }
@@ -178,7 +178,7 @@ func TestConvertRefusesWhatItCantReadInFull(t *testing.T) {
 		"cut in a header":           whole[:len(whole)-7-11-20],
 		"wrong byte in page 1":      flipped(500),
 		"wrong byte in page 2":      flipped(len(whole) - 7 - 3),
-		"only pages LCS can't show": rar4([2]string{"1.jxl", "one"}, [2]string{"2.jxl", "two"}),
+		"only pages LCS can't show": rar4([2]string{"1.jp2", "one"}, [2]string{"2.jp2", "two"}),
 		"RAR 5 cut":                 rar5[:len(rar5)*2/3],
 		"RAR 5 with a password":     read("rar5-locked.cbr"),
 		"RAR 5 page kept as a link": read("rar5-copies.cbr"), // rar a -oi1:1000, page 4 is page 1

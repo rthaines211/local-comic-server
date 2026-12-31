@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"os"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/klippa-app/go-pdfium"
@@ -29,9 +28,11 @@ type PageCheck struct {
 }
 
 // CheckPages reads every page of the comic at path to its end, and changes
-// nothing: it keeps no page either, so it needs no room on the disk. The error is
+// nothing: it keeps no page either, so it needs no room on the disk, but for a comic
+// of a pack at a time. The error is
 // for the comic as a whole, for Problem, or ctx's. Once ctx is done it reads no
-// further, except in a 7z, which is unpacked in blocks.
+// further, except in a 7z, which is unpacked in blocks, and in a pack of comics,
+// where it gets one comic at a time.
 //
 // It notices what checksums tell, and a picture that stops too early. A picture
 // that was already wrong when it was packed can pass, and so can a flaw in a PDF
@@ -43,6 +44,8 @@ func CheckPages(ctx context.Context, path string) (PageCheck, error) {
 		return checkUnpacked(ctx, path)
 	case f == isPDF:
 		return checkPDF(ctx, path)
+	case isPack(path):
+		return checkPack(ctx, path)
 	}
 	r, err := Open(path)
 	if err != nil {
@@ -100,87 +103,78 @@ func (c PageCheck) orAll(first error) (PageCheck, error) {
 	return c, nil
 }
 
-// checkUnpacked goes by the rules of walkPages.
 func checkUnpacked(ctx context.Context, path string) (PageCheck, error) {
-	type entry struct {
-		name string
-		err  error
-	}
-	var pages []entry
+	var names []string
 	page := &pageReader{ctx: ctx}
-	err := walkCBR(path, func(name string, write func(io.Writer) error) error {
-		if ctx.Err() != nil {
+	n, damaged, cut, err := walkPagesUntil(ctx, path, func(name string, info bool, write func(io.Writer) error) error {
+		if ctx.Err() != nil || info {
 			return ctx.Err()
 		}
-		if isMacJunk(name) || !isImageName(name) {
-			return nil
-		}
+		names = append(names, name)
 		page.reset()
 		err := page.verdict(write(page))
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if err != nil && problemOf(err) != Damaged {
-			return fmt.Errorf("reading %s: %w", name, err)
-		}
-		pages = append(pages, entry{name, err})
-		return nil
+		return err
 	})
 	if ctx.Err() != nil {
 		return PageCheck{}, ctx.Err()
 	}
-	c := PageCheck{Cut: errors.Is(err, ErrIncomplete)}
-	if err != nil && !c.Cut {
+	if err != nil {
 		return PageCheck{}, err
 	}
-	if n := len(pages); c.Cut && n > 1 && pages[n-1].err != nil {
-		pages = pages[:n-1] // the one it was cut in, which isn't shown
-	}
-	if c.Pages = len(pages); c.Pages == 0 {
-		if c.Cut {
-			return PageCheck{}, errors.New("cut off before its first page")
-		}
+	if n == 0 {
 		if err := lookDeeper(path); err != nil && !errors.Is(err, ErrUnsupported) {
 			return PageCheck{}, err // unarr takes a lock for the end
 		}
 		return PageCheck{}, ErrEmpty
 	}
-	sort.SliceStable(pages, func(i, j int) bool { return PageLess(pages[i].name, pages[j].name) })
-	var first error
-	for i, p := range pages {
-		if p.err != nil {
-			if first == nil {
-				first = p.err
-			}
-			c.Damaged = append(c.Damaged, i)
+	c := PageCheck{Pages: n, Cut: cut}
+	for at, i := range sortedIndices(names[:n], PageLess) {
+		if damaged[i] != nil {
+			c.Damaged = append(c.Damaged, at)
 		}
 	}
-	if len(c.Damaged) > 0 || c.Cut {
-		// unarr can't tell a damaged file from a drive that went away.
-		if err := readThroughUntil(ctx, path); err != nil {
-			return PageCheck{}, err
-		}
-	}
-	return c.orAll(first)
+	return c, nil
 }
 
-func readThroughUntil(ctx context.Context, path string) error {
-	f, err := os.Open(path)
+// checkPack reads a pack of comics. One in it that doesn't come out is left out
+// by a reader, so then pages are missing.
+func checkPack(ctx context.Context, path string) (PageCheck, error) {
+	c, err := checkUnpacked(ctx, path)
 	if err != nil {
-		return err
+		return c, err
 	}
-	defer f.Close()
-	buf := make([]byte, 256<<10)
-	for {
+	r, err := OpenCBZ(path)
+	if err != nil {
+		return PageCheck{}, err
+	}
+	defer r.Close()
+	for _, f := range r.inner {
+		err := copyZipFile(f)(untilDone{ctx, io.Discard})
 		if ctx.Err() != nil {
-			return ctx.Err()
+			return PageCheck{}, ctx.Err()
 		}
-		if _, err := f.Read(buf); err == io.EOF {
-			return nil
-		} else if err != nil {
-			return err
+		if driveError(err) != nil {
+			return PageCheck{}, err
 		}
+		c.Cut = c.Cut || err != nil
 	}
+	return c, nil
+}
+
+// untilDone is w until ctx is done.
+type untilDone struct {
+	ctx context.Context
+	w   io.Writer
+}
+
+func (u untilDone) Write(b []byte) (int, error) {
+	if err := u.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return u.w.Write(b)
 }
 
 func checkPDF(ctx context.Context, path string) (PageCheck, error) {
@@ -346,7 +340,7 @@ func wholePicture(b []byte) bool {
 			at += n
 		}
 		return true
-	case strings.HasPrefix(kind, "text/"): // a web page that says "not found"
+	case strings.HasPrefix(kind, "text/") && pictureType(b) == "": // a web page that says "not found"
 		return false
 	}
 	return len(bytes.TrimLeft(b[:min(len(b), 4096)], "\x00")) > 0

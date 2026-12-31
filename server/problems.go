@@ -24,6 +24,7 @@ const (
 	noAccess    = "no_access"
 	diskFull    = "disk_full"
 	damagedPage = "damaged_page"
+	largePage   = "too_large_page"
 
 	// Only in the list of comics, from reading every page (page_check.go).
 	damagedPages = "damaged_pages"
@@ -43,6 +44,7 @@ var problemTexts = map[string]string{
 	noAccess:            "The server isn't allowed to read this comic's file.",
 	diskFull:            "The computer that sends this comic has no disk space left to open it.",
 	damagedPage:         "This page is damaged.",
+	largePage:           "This page is too large to show.",
 	damagedPages:        "Some pages are damaged. Replace this comic with a good copy.",
 	driveError:          "The drive couldn't read all of this comic's file. Replace the comic with a good copy, and check the drive if this happens with more of them.",
 }
@@ -154,6 +156,9 @@ func (s *Server) writeNoPage(w http.ResponseWriter, c *cachedArchive, num int, e
 		}
 		if code == archive.Damaged {
 			code = damagedPage // the comic did open
+		}
+		if code == archive.TooLarge {
+			code = largePage
 		}
 	}
 	if code == "" {

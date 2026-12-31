@@ -25,6 +25,7 @@ var comicIDTables = []struct{ table, col string }{
 	{"metadata_writeback", "comic_id"},
 	{"story_arc_issues", "issue_id"},
 	{"issue_match", "issue_id"},
+	{"issue_match_before", "issue_id"},
 	{"announced_issues", "comic_id"},
 	{"page_flags", "comic_id"},
 	{"issue_file_dates", "issue_id"},
@@ -70,6 +71,15 @@ func (s *Store) MigrateComicIDFull(oldID, newID, newFilename string) error {
 		return err
 	}
 
+	if err := migrateComicTx(tx, oldID, newID, newFilename); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// migrateComicTx is MigrateComicIDFull within a transaction that defers foreign
+// keys.
+func migrateComicTx(tx *sql.Tx, oldID, newID, newFilename string) error {
 	// Update issues.id first so issue_enrichment FK (→ issues.id) stays valid.
 	if _, err := tx.Exec(`UPDATE issues SET id=?, filename=? WHERE id=?`,
 		newID, newFilename, oldID); err != nil {
@@ -96,10 +106,7 @@ func (s *Store) MigrateComicIDFull(oldID, newID, newFilename string) error {
 		WHERE id=(SELECT series_id FROM issues WHERE id=?)`, newID); err != nil {
 		return err
 	}
-	if err := reorderOf(tx, newID); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return reorderOf(tx, newID)
 }
 
 // MigrateSeriesFolder remaps a series ID (and all of its issues' IDs) after the
@@ -150,6 +157,7 @@ func migrateSeriesFolderTx(tx *sql.Tx, oldSeriesID, newSeriesID, newFolderPath, 
 		{"queue_series", "series_id"},
 		{"reading_sessions", "series_id"},
 		{"series_match", "series_id"},
+		{"series_match_before", "series_id"},
 		{"series_annuals", "annual_id"},
 		{"series_annuals", "parent_id"},
 		{"series_annuals", "suggest_id"},

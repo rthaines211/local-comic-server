@@ -138,13 +138,15 @@ func (a *Admin) RunPipeline(ctx context.Context) error {
 	}
 	// ponytail: Organizer.Apply re-plans the whole library 3x per call; fine
 	// for a weekly pull's dozen series. Batch into one Apply if pulls grow.
+	org := a.organizer() // one for all, so that they are undone together
+	org.What = "New comics, organized by LCS"
 	for i, id := range toOrganize {
 		if ctx.Err() != nil {
 			left += len(toOrganize) - i
 			break // matched but unorganized: still pending, organized next time
 		}
 		s, _ := a.Store.GetSeries(id)
-		rep, err := a.organizer().Apply(id)
+		rep, err := org.Apply(id)
 		if err != nil {
 			event(s, id, "error", "organize: "+err.Error())
 			continue

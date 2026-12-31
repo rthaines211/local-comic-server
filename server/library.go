@@ -69,6 +69,10 @@ type IssueResponse struct {
 	// it came out.
 	ReadAfter string `json:"read_after,omitempty"`
 
+	// When LCS first saw the comic; empty when it was there before LCS kept
+	// track, or came with a library's first scan.
+	AddedAt string `json:"added_at,omitempty"`
+
 	isAnnual bool
 }
 
@@ -337,16 +341,16 @@ func (s *Server) HandleGetSeries(w http.ResponseWriter, r *http.Request) {
 		if p := metadata.CanonicalPublisher(enrichment.Publisher); p != "" {
 			detail.Publisher = p
 		}
-		if w2 := creatorsByRole(creators, "writer"); w2 != "" {
+		if w2 := creatorsByJob(creators, store.WriterJob); w2 != "" {
 			detail.Writer = w2
 		}
-		if p := creatorsByRole(creators, "pencil", "artist"); p != "" {
+		if p := creatorsByJob(creators, store.PencillerJob); p != "" {
 			detail.Penciller = p
 		}
 		if enrichment.StartYear > 0 {
 			detail.Year = enrichment.StartYear
 		}
-		if enrichment.Genre != "" {
+		if typed, err := s.Store.GenresTyped(id); enrichment.Genre != "" && err == nil && !typed {
 			has := false
 			for _, g := range detail.Genres {
 				if strings.EqualFold(g, enrichment.Genre) {
@@ -511,11 +515,16 @@ func (s *Server) issueRows(series *store.Series) []IssueResponse {
 					status = "in_progress"
 				}
 			}
+			addedAt := ""
+			if !iss.AddedAt.IsZero() {
+				addedAt = iss.AddedAt.UTC().Format(time.RFC3339)
+			}
 			ir := IssueResponse{
 				ID:          iss.ID,
 				Name:        iss.Filename,
 				Number:      iss.Number,
 				CoverURL:    "/comics/" + iss.ID + "/cover",
+				AddedAt:     addedAt,
 				Status:      status,
 				CurrentPage: currentPage,
 				TotalPages:  totalPages,
@@ -659,6 +668,13 @@ func (s *Server) HandleScanStatus(w http.ResponseWriter, r *http.Request) {
 			log.Printf("scan status: counting annuals: %v", err)
 		} else {
 			snap.TuckedAnnuals = len(in)
+		}
+	}
+	if s.Store != nil {
+		if ns, err := s.Store.Notices(); err != nil {
+			log.Printf("scan status: reading notices: %v", err)
+		} else {
+			snap.Notices = ns
 		}
 	}
 	locked := lockedEPUBs(s.ComicDirs)

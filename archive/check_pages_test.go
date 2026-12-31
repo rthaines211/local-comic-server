@@ -10,6 +10,7 @@ import (
 	"image/gif"
 	"image/jpeg"
 	"image/png"
+	"io"
 	"math/rand"
 	"os"
 	"path/filepath"
@@ -31,26 +32,18 @@ func noise(w, h int) image.Image {
 	return img
 }
 
-func encoded(t *testing.T, enc func(*bytes.Buffer) error) []byte {
-	t.Helper()
-	var b bytes.Buffer
-	if err := enc(&b); err != nil {
-		t.Fatal(err)
-	}
-	return b.Bytes()
-}
-
-func jpegPage(t *testing.T) []byte {
-	return encoded(t, func(b *bytes.Buffer) error { return jpeg.Encode(b, noise(200, 300), nil) })
+func noisyJPEG(t *testing.T) []byte {
+	return encoded(t, func(b io.Writer) error { return jpeg.Encode(b, noise(200, 300), nil) })
 }
 
 func TestWholePicture(t *testing.T) {
-	j := jpegPage(t)
-	p := encoded(t, func(b *bytes.Buffer) error { return png.Encode(b, noise(100, 100)) })
-	g := encoded(t, func(b *bytes.Buffer) error { return gif.Encode(b, noise(100, 100), nil) })
+	j := noisyJPEG(t)
+	p := encoded(t, func(b io.Writer) error { return png.Encode(b, noise(100, 100)) })
+	g := encoded(t, func(b io.Writer) error { return gif.Encode(b, noise(100, 100), nil) })
 	webp := append([]byte("RIFF\x18\x00\x00\x00WEBPVP8 \x0c\x00\x00\x00"), make([]byte, 12)...)
 	avif := must(os.ReadFile("testdata/page.avif"))
 	join := func(parts ...[]byte) []byte { return bytes.Join(parts, nil) }
+	heic, jxl := must(os.ReadFile("testdata/page.heic")), must(os.ReadFile("testdata/page.jxl"))
 	flipped := slices.Clone(p)
 	flipped[len(p)/2] ^= 0xff
 	holed := slices.Clone(j)
@@ -75,6 +68,8 @@ func TestWholePicture(t *testing.T) {
 		{"webp", webp, true},
 		{"half a webp", webp[:20], false},
 		{"avif", avif, true},
+		{"heic", heic, true},
+		{"jxl", jxl, true},
 		{"half an avif", avif[:len(avif)/2], false},
 		{"nothing", nil, false},
 		{"zeros", make([]byte, 5000), false},
@@ -89,7 +84,7 @@ func TestWholePicture(t *testing.T) {
 
 func TestCheckPages(t *testing.T) {
 	dir := t.TempDir()
-	good := jpegPage(t)
+	good := noisyJPEG(t)
 	page := func(n string, b []byte) [2]string { return [2]string{n, string(b)} }
 	// Out of order, so that the numbers are of the pages as they are shown.
 	pages := [][2]string{page("10.jpg", good), page("1.jpg", good), page("2.jpg", good), page("3.jpg", good), page("ComicInfo.xml", []byte("<ComicInfo/>"))}
@@ -103,6 +98,9 @@ func TestCheckPages(t *testing.T) {
 		return b
 	}
 	zipped, rared, tarred := zipOf(t, 0, zip.Store, pages...), rar4(pages...), tarOf(pages...)
+	two := zipOf(t, 0, zip.Store, page("B.cbz", zipOf(t, 0, zip.Store, pages[:2]...)), page("A.cbr", spoil(rar4(pages[2:4]...), 0)))
+	inB := slices.Clone(two)
+	inB[bytes.Index(two, good[:100])+500] ^= 0xff
 	short := slices.Clone(pages)
 	short[2][1] = short[2][1][:len(good)/2] // was already so when it was packed
 	for _, c := range []struct {
@@ -121,6 +119,10 @@ func TestCheckPages(t *testing.T) {
 		{"short.cbt", tarOf(short...), PageCheck{Pages: 4, Damaged: []int{1}}, ""},
 		{"cut.cbz", zipped[:len(zipped)*5/8], PageCheck{Pages: 2, Cut: true}, ""},
 		{"cut.cbr", rared[:len(rared)*5/8], PageCheck{Pages: 2, Cut: true}, ""},
+		{"pack.cbz", two, PageCheck{Pages: 4, Damaged: []int{0}}, ""},
+		{"badpack.cbz", inB, PageCheck{Pages: 2, Damaged: []int{0}, Cut: true}, ""},
+		{"unnamed.cbz", zipOf(t, 0, zip.Store, page("a", good), page("b", good)), PageCheck{Pages: 2}, ""},
+		{"unnamed.cbt", tarOf(page("a", good), page("b", good)), PageCheck{Pages: 2}, ""},
 		{"locked.cbz", zipOf(t, 1, zip.Store, pages...), PageCheck{}, Locked},
 		{"none.cbz", zipOf(t, 0, zip.Store, pages[4]), PageCheck{}, Empty},
 		{"empty.cbz", nil, PageCheck{}, Empty},
@@ -166,7 +168,7 @@ func TestCheckPagesOfPDF(t *testing.T) {
 }
 
 func TestCheckPagesStops(t *testing.T) {
-	good := string(jpegPage(t))
+	good := string(noisyJPEG(t))
 	var pages [][2]string
 	for i := range 20 {
 		pages = append(pages, [2]string{strconv.Itoa(i) + ".jpg", good})

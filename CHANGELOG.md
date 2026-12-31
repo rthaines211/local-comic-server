@@ -4,6 +4,55 @@
 
 ### New
 
+- **More kinds of pages.** Comics scanned as JPEG XL, BMP, TIFF or HEIC open and
+  have covers. LCS sends those pages as JPEG, so every device shows them. HEIC,
+  and a few rare kinds of TIFF, are turned into JPEG only on a Mac.
+- **Pages with an odd name.** Pages ending in `.jfif` or `.jpe` count. When
+  nothing in a comic is named like a picture, LCS looks at what the files are.
+  Reading places and bookmarks move along when such pages were missing before.
+- **Packs of comics.** A CBZ with whole comics in it (CBZ, CBR, CB7 or CBT) opens
+  as one comic, with a chapter for each.
+- **Upright covers for scrolling comics.** The cover of a long strip is its top,
+  in the shape of a cover, and so is its page preview.
+- **Giant pictures can't use up the memory.** A page that unpacks to more than
+  256 MB isn't opened, and the other pages are. A picture that would take over
+  640 MB to decode gets no cover or preview; the page itself is still sent. One
+  picture 1 pixel wide and 60,000 tall could stop the server before.
+- **A damaged library file no longer stops LCS.** It checks the file at each
+  start. When it is damaged, LCS goes back to its newest good copy, brings over
+  the reading places it can still read from the damaged file, and scans again.
+  The damaged file is always kept, in `db-backups`. The status page and
+  `/library/refresh/status` (`notices`) say what happened.
+- **A damaged settings file no longer stops LCS.** It starts with the settings
+  it can still read and the normal ones for the rest, and keeps a copy of the
+  damaged file beside it.
+- **A failed scan says that it failed.** It counted as a scan without changes.
+  `/library/refresh/status` now has the reason in `last_scan_error`, and
+  `last_scan_at` is always a scan that went well, also after a restart.
+- **An overdue scan runs soon after a start.** The time was counted from each
+  start, so someone who opens LCS for an hour a day never got the daily scan.
+- **"Only when I ask" stays.** LCS went back to scanning every 30 minutes after
+  a restart.
+- **Password guessing is slowed down.** After ten different wrong passwords a
+  device has to wait 30 seconds, and longer after each one that follows, up to
+  15 minutes (status 429). Other devices, and ones already signed in, don't
+  notice. See [Auth](docs/CONFIG.md#auth).
+- **A late mark leaves a newer reading place alone.** `PUT` and `DELETE
+  /reading/batch` take a `read_at`, when the marks were made. One older than the
+  saved place is ignored. Without it they work as before.
+- **Exact matches from tagged comics.** ComicTagger, Mylar and similar apps leave
+  ComicVine's number in a comic. With a ComicVine key LCS now matches by that
+  number, whatever the folder is called. If the comics of a folder don't agree,
+  or you typed another year, it asks you. With a ComicVine dump the series the
+  numbers belong to is LCS's guess. After this update LCS reads the details of
+  every comic once more, in the background.
+- **New libraries are looked up faster.** ComicVine's hourly limit counts for each
+  kind of request. LCS counted them all together, so lists of issues used up the
+  searches. It still stays under every limit, also after a restart.
+- **Series without a match are looked up again**, after three weeks and then less
+  and less often. One you took a match off, or said has none, is left alone.
+- **Titles and dates added later show up.** A series that still comes out is looked
+  up again every month. What you typed stays, and a finished series is left alone.
 - **How far ComicVine lookups have come.** `/enrichment/status` also gives
   `total` and `waiting` series, `problem` ("key" when ComicVine refuses the API
   key, "limit" or "down") and `continues_at` while the lookups are paused.
@@ -48,10 +97,29 @@
 - **The publisher from the folder above.** Untagged series in a folder called
   Marvel, DC Comics or another publisher LCS knows show that publisher. This is
   only shown, never written into the comics.
+- **Undo a rename.** The last batch of new names (one comic, a folder, a file
+  name pattern, or organizing the library) can be put back in one go: on the
+  admin console's Organize page, or by an app with `POST /renames/undo`. Reading
+  places, bookmarks, matches and typed names go along. A name that something else
+  has by now is left alone, and you can try that one again. LCS keeps the last 20
+  batches.
+- **Series in publisher folders can be renamed.** "Marvel/Saga" gets a new folder
+  name, file names from your pattern, and organizing, like any other. The series
+  in folders inside it keep everything too. A folder you added to LCS yourself, or
+  that has one inside it, is never renamed.
 - **Bins stay out of the library.** Comics deleted on a Synology, QNAP or Windows
   drive came back as series from its recycle bin. LCS no longer looks into those
   bins, nor into the drives' system folders. A comic put back within 30 days has
   its match and reading place again.
+- **New means new to your library.** Series and issues now carry the day LCS
+  first saw them, not the age of the file, so an old comic you add today counts
+  as added today in "Recently added" and in smart lists. `/sync` and
+  `/library/{id}` give it for each issue as `added_at`. A first scan and the
+  library you already have stay in the order of their files, so nothing floods
+  in after the update. Renamed, moved and returning comics keep their day.
+- **Smart lists read what the Library shows.** After a match, a rule about a
+  writer or artist goes by the match, as the Library's own filters do, and no
+  longer also by the older details in the files.
 - **Linked folders are followed.** A series folder that is a link (`ln -s`) is
   listed like any other. Links in a circle end, and a folder is listed once. When
   the drive a link leads to is away, its series stay.
@@ -223,6 +291,14 @@
 
 ### Fixed
 
+- **Typing a writer changes only the writer.** Someone who wrote and drew a series
+  stays as its artist, and colorists, letterers and the rest stay too. The same
+  goes for the artist.
+- **Genres you typed stay as you typed them.** The Grand Comics Database no longer
+  adds its own.
+- **Undo forgets a wrong pick.** The Inbox offered the series you had just rejected
+  as LCS's own guess. Now the guess from before the pick is back, and so is what
+  LCS thought of each issue.
 - **Series with common names can be matched.** ComicVine knows 72 series named
   just "Batman", and LCS looked at 30 of what it found, so DC's of 2016 was
   never offered. It now looks at 100, for the same one lookup. When you search
@@ -270,6 +346,20 @@
 - **A comic can't be renamed out of the library.** A name that starts with a dot
   makes a file hidden, and the next scan dropped the comic. Such a name is
   refused, with the reason.
+- **A rename that is cut off is made good.** When LCS or the computer stopped
+  between the disk and the library, the comic came back as a new one without its
+  reading place. LCS now writes down each rename first, and finishes it at the
+  next start.
+- **A typed ending is understood.** "Saga 001.cbz" became "Saga 001.cbz.cbz".
+- **No names a network drive can't store.** File name patterns and organizing
+  replace signs such as `:` and `?` ("Batman: Year One" is "Batman - Year One").
+  A name you type with one is refused, with the reason. So are names Windows keeps
+  for itself, and folders that end with a dot.
+- **A comic is checked before it replaces the old one.** With writing on, LCS
+  reads the comic with its new details back and compares every page. When
+  something is off, or another app changed the comic meanwhile, the original stays
+  as it was. A comment in the file is kept too.
+- **A full disk or a read-only folder is named** when a rename can't be done.
 - **Renaming waits for a scan.** A scan that was going on took the renamed comic
   or series for one that was gone. A rename now waits up to 12 seconds for it,
   and is then refused with nothing changed (503, "LCS is scanning your

@@ -24,7 +24,6 @@ import (
 const (
 	coverWidth   = 700 // SpinRack shows a cover this wide
 	coverQuality = 75
-	maxCoverTall = 2100 // a web comic's page can be one long strip
 
 	// When the first page is damaged, how many to try.
 	coverPages = 5
@@ -47,8 +46,7 @@ func (c coverSource) decode(data []byte) (image.Image, error) {
 		c.decoding <- struct{}{}
 		defer func() { <-c.decoding }()
 	}
-	img, _, err := image.Decode(bytes.NewReader(data))
-	return img, err
+	return archive.DecodePicture(data)
 }
 
 func coverSourceOf(path string, r archive.Reader) coverSource {
@@ -146,10 +144,27 @@ func (c coverSource) front(img image.Image, i int) image.Image {
 	}
 	slices.Sort(upright)
 	w := min(b.Dx()/2, int(upright[len(upright)/2]*float64(b.Dy())+.5))
-	side := image.Rect(b.Max.X-w, b.Min.Y, b.Max.X, b.Max.Y)
 	if c.rightToLeft {
-		side = image.Rect(b.Min.X, b.Min.Y, b.Min.X+w, b.Max.Y)
+		return part(img, image.Rect(b.Min.X, b.Min.Y, b.Min.X+w, b.Max.Y))
 	}
+	return part(img, image.Rect(b.Max.X-w, b.Min.Y, b.Max.X, b.Max.Y))
+}
+
+// isStrip reports whether a picture is one long strip, as the pages of web comics
+// are, and not a page. The tallest pages are made for phones, a bit over twice as
+// tall as wide.
+func isStrip(w, h int) bool { return float64(h) > float64(w)*2.5 }
+
+// upright is a picture, or the top of a strip in the shape of a cover.
+func upright(img image.Image) image.Image {
+	b := img.Bounds()
+	if !isStrip(b.Dx(), b.Dy()) {
+		return img
+	}
+	return part(img, image.Rect(b.Min.X, b.Min.Y, b.Max.X, b.Min.Y+(b.Dx()*3+1)/2))
+}
+
+func part(img image.Image, side image.Rectangle) image.Image {
 	if s, ok := img.(interface {
 		SubImage(image.Rectangle) image.Image
 	}); ok {
@@ -177,16 +192,13 @@ func (c coverSource) pageSize(i int) (w, h int) {
 }
 
 func smallCover(img image.Image) ([]byte, error) {
+	img = upright(img)
 	b := img.Bounds()
 	if b.Empty() {
 		return nil, errors.New("an empty picture")
 	}
 	w := min(coverWidth, b.Dx()) // larger wouldn't be sharper
 	h := b.Dy() * w / b.Dx()
-	if h > maxCoverTall {
-		w = min(thumbnailWidth, b.Dx())
-		h = b.Dy() * w / b.Dx()
-	}
 	return scaledJPEG(img, w, h, xdraw.BiLinear, coverQuality)
 }
 
@@ -216,15 +228,19 @@ func splitNote(data []byte) (note string, picture []byte) {
 }
 
 // noteOf reads the note of the cover saved at path. ok is false without a cover.
+// A strip's is "", so that it is made again: covers had that shape once.
 func noteOf(path string) (note string, ok bool) {
 	f, err := os.Open(path)
 	if err != nil {
 		return "", false
 	}
 	defer f.Close()
-	head := make([]byte, 128)
+	head := make([]byte, 1024) // up to the size, in what LCS saves
 	n, _ := io.ReadFull(f, head)
 	note, _ = splitNote(head[:n])
+	if cfg, err := jpeg.DecodeConfig(bytes.NewReader(head[:n])); err == nil && isStrip(cfg.Width, cfg.Height) {
+		note = ""
+	}
 	return note, true
 }
 

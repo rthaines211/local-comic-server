@@ -55,6 +55,7 @@ func (s *Site) Client(t *testing.T) *comicvine.Client {
 	srv := httptest.NewServer(s)
 	t.Cleanup(srv.Close)
 	c := comicvine.New("k", t.TempDir())
+	c.NoPause()
 	c.BaseURL = srv.URL
 	return c
 }
