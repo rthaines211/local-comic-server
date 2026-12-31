@@ -87,10 +87,11 @@ func TestOldSeriesIDs(t *testing.T) {
 	add("--1", "漫画", "三国 1")            // an empty part
 	add("batman-2016", "Batman (2016)") // not affected
 	add("hand-made", "나루토")             // not what the old rule gave
-	old, unnamed, err := st.OldSeriesIDs()
+	kept, err := st.OldSeriesIDs()
 	if err != nil {
 		t.Fatal(err)
 	}
+	old, unnamed := kept.ByID, kept.Unnamed
 	if len(old) != 2 || old[naruto] != "2002" || old[nested] != "manga--2010" {
 		t.Errorf("OldSeriesIDs = %v", old)
 	}

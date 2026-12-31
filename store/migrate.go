@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"encoding/base64"
 	"path/filepath"
 )
 
@@ -29,6 +30,24 @@ var comicIDTables = []struct{ table, col string }{
 	{"issue_file_dates", "issue_id"},
 	{"annual_order", "issue_id"},
 	{"annual_order", "after_id"},
+}
+
+// idPath is the path below the library folder that a comic id holds, "" for none.
+func idPath(id string) string {
+	b, err := base64.RawURLEncoding.DecodeString(id)
+	if err != nil {
+		return ""
+	}
+	return string(b)
+}
+
+// NameAfterRename is what a series is called once its folder has the name
+// folder: that, or the name someone typed in, which has nothing to do with it.
+func NameAfterRename(s *Series, folder string) string {
+	if s.Name != filepath.Base(s.FolderPath) {
+		return s.Name
+	}
+	return folder
 }
 
 // migrateComicIDTx remaps all comic-keyed rows within an existing transaction.
@@ -67,6 +86,13 @@ func (s *Store) MigrateComicIDFull(oldID, newID, newFilename string) error {
 	}
 	if err := migrateComicIDTx(tx, oldID, newID); err != nil {
 		return err
+	}
+	// The series' cover is this comic's.
+	if was, now := idPath(oldID), idPath(newID); was != "" && now != "" {
+		if _, err := tx.Exec(`UPDATE series SET cover_path=? WHERE cover_path=? AND id=(SELECT series_id FROM issues WHERE id=?)`,
+			now, was, newID); err != nil {
+			return err
+		}
 	}
 	// Bump updated_at so delta-sync clients learn about the rename. /sync filters
 	// by updated_at; without this the migrated progress row and its series keep

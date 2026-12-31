@@ -14,6 +14,7 @@ import (
 
 	"github.com/rthaines211/gutter-server/archive"
 	"github.com/rthaines211/gutter-server/metadata"
+	"github.com/rthaines211/gutter-server/rename"
 	"github.com/rthaines211/gutter-server/store"
 )
 
@@ -263,6 +264,16 @@ func (s *Server) HandleRenameComic(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, "name must not contain path separators")
 		return
 	}
+	if strings.HasPrefix(req.Name, ".") {
+		writeJSONError(w, http.StatusBadRequest, rename.DotRefusal)
+		return
+	}
+
+	done, ok := s.holdFiles(w)
+	if !ok {
+		return
+	}
+	defer done()
 
 	// A file in a downloader's twin folder keeps its name: Mylar tracks it
 	// by path and would re-download it.
@@ -291,7 +302,7 @@ func (s *Server) HandleRenameComic(w http.ResponseWriter, r *http.Request) {
 	newAbsPath := filepath.Join(dir, req.Name+ext)
 
 	// Check if target already exists
-	if _, err := os.Stat(newAbsPath); err == nil {
+	if !rename.Free(absPath, newAbsPath) {
 		writeJSONError(w, http.StatusConflict, "a file with that name already exists")
 		return
 	}

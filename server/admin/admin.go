@@ -68,6 +68,11 @@ type Admin struct {
 	// matchRunning: applying moves/renames to disk while a match pass reads
 	// the same folders would race against the scanner's own file access.
 	organizeRunning atomic.Bool
+	// renameRunning is set while a request renames comics (BeginRename).
+	renameRunning atomic.Bool
+	// filesMu makes checking the others' flags and setting one's own one step,
+	// for all that change comic files.
+	filesMu sync.Mutex
 	// writebackRunning guards the background writeback worker's per-job archive
 	// rewrite. It joins the same exclusion as match/organize/scan: no two
 	// subsystems mutate library files at once.
@@ -105,11 +110,18 @@ func (a *Admin) busyReason() string {
 		return "a library scan is in progress"
 	case a.organizeRunning.Load():
 		return "an organize apply is already running"
+	case a.renameRunning.Load():
+		return "a rename is in progress"
 	}
 	return "another file operation is in progress"
 }
 
 func (a *Admin) canStartOrganize() bool {
+	a.filesMu.Lock()
+	defer a.filesMu.Unlock()
+	if a.renameRunning.Load() {
+		return false
+	}
 	if a.matchRunning.Load() || a.writebackRunning.Load() {
 		return false
 	}
@@ -122,6 +134,11 @@ func (a *Admin) canStartOrganize() bool {
 // BeginWriteback acquires the writeback flag iff no other file-mutating
 // subsystem is active. Implements writeback.FileMutationGate.
 func (a *Admin) BeginWriteback() bool {
+	a.filesMu.Lock()
+	defer a.filesMu.Unlock()
+	if a.renameRunning.Load() {
+		return false
+	}
 	if a.matchRunning.Load() || a.organizeRunning.Load() {
 		return false
 	}
@@ -129,6 +146,38 @@ func (a *Admin) BeginWriteback() bool {
 		return false
 	}
 	return a.writebackRunning.CompareAndSwap(false, true)
+}
+
+// BeginRename holds the comics' files for one rename, unless a scan, an organize
+// apply, a write into files or another rename is going on. Until EndRename none
+// of those starts.
+func (a *Admin) BeginRename() bool {
+	a.filesMu.Lock()
+	defer a.filesMu.Unlock()
+	if a.renameRunning.Load() || a.organizeRunning.Load() || a.writebackRunning.Load() {
+		return false
+	}
+	if a.ScanState != nil && !a.ScanState.beginRename() {
+		return false
+	}
+	a.renameRunning.Store(true)
+	return true
+}
+
+// EndRename lets go of the files.
+func (a *Admin) EndRename() {
+	if a.ScanState != nil {
+		a.ScanState.endRename()
+	}
+	a.renameRunning.Store(false)
+}
+
+// RenameBusy is the user-facing reason a rename has to wait.
+func RenameBusy(ss *ScanState) string {
+	if ss != nil && ss.IsScanning() {
+		return "LCS is scanning your comics. Nothing was renamed. Try again when the scan is done."
+	}
+	return "LCS is changing comic files right now. Nothing was renamed. Try again in a minute."
 }
 
 // EndWriteback releases the writeback flag.
