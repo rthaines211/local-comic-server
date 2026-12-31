@@ -137,7 +137,7 @@ func (s *Store) ListReviewQueue(states ...string) ([]SeriesMatch, error) {
 		args[i] = st
 	}
 	rows, err := s.db.Query(seriesMatchSelect+` WHERE dont_match = 0 AND state IN (?`+
-		strings.Repeat(",?", len(states)-1)+`) ORDER BY series_id`, args...)
+		strings.Repeat(",?", len(states)-1)+`) AND series_id NOT IN `+hiddenSeries+` ORDER BY series_id`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -540,7 +540,7 @@ func (s *Store) ListMatchedByItself(data bool) ([]MatchedSeries, error) {
 		FROM series_match m JOIN series s ON s.id = m.series_id LEFT JOIN series_enrichment e ON e.series_id = m.series_id
 		WHERE m.state = 'confirmed' AND m.confirmed_by = 'pipeline' AND m.dont_match = 0 AND m.volume_id <> ''`
 	}
-	rows, err := s.db.Query(`SELECT q.*, (SELECT COUNT(*) FROM issues i WHERE i.series_id = q.id) FROM (` + q + `) q ORDER BY at DESC, name`)
+	rows, err := s.db.Query(`SELECT q.*, (SELECT COUNT(*) FROM issues i WHERE i.series_id = q.id) FROM (` + q + `) q WHERE q.id NOT IN ` + hiddenSeries + ` ORDER BY at DESC, name`)
 	if err != nil {
 		return nil, err
 	}

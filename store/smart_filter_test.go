@@ -7,7 +7,7 @@ func TestSmartFilterCRUD(t *testing.T) {
 
 	// Create
 	id, err := s.CreateSmartFilter("Unread Horror", "filter_list", "#64B5F6",
-		`[{"field":"status","op":"eq","value":"unread"},{"field":"genre","op":"eq","value":"Horror"}]`)
+		`[{"field":"status","op":"eq","value":"unread"},{"field":"genre","op":"eq","value":"Horror"}]`, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +38,7 @@ func TestSmartFilterCRUD(t *testing.T) {
 
 	// Update
 	if err := s.UpdateSmartFilter(int(id), "Big Unread", "star", "#FF0000",
-		`[{"field":"issue_count","op":"gte","value":"5"}]`); err != nil {
+		`[{"field":"issue_count","op":"gte","value":"5"}]`, ""); err != nil {
 		t.Fatal(err)
 	}
 	sf, _ = s.GetSmartFilter(int(id))
@@ -58,8 +58,8 @@ func TestSmartFilterCRUD(t *testing.T) {
 
 func TestSmartFilterPositionAutoIncrement(t *testing.T) {
 	s := newTestStore(t)
-	id1, _ := s.CreateSmartFilter("First", "filter_list", "#64B5F6", "[]")
-	id2, _ := s.CreateSmartFilter("Second", "filter_list", "#64B5F6", "[]")
+	id1, _ := s.CreateSmartFilter("First", "filter_list", "#64B5F6", "[]", "")
+	id2, _ := s.CreateSmartFilter("Second", "filter_list", "#64B5F6", "[]", "")
 	sf1, _ := s.GetSmartFilter(int(id1))
 	sf2, _ := s.GetSmartFilter(int(id2))
 	if sf1.Position >= sf2.Position {

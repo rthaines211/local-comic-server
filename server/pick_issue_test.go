@@ -221,6 +221,13 @@ func TestTheSameSeriesTwiceAndItsName(t *testing.T) {
 	if len(all) != 2 {
 		t.Errorf("%d series", len(all))
 	}
+	other := d.SameAs[0].ID
+	if err := f.srv.Store.SetSeriesHidden([]string{other}, true); err != nil {
+		t.Fatal(err)
+	}
+	if get(); len(d.SameAs) != 0 {
+		t.Errorf("a hidden series is named: %+v", d.SameAs)
+	}
 }
 
 // Tasks 381 and 421.

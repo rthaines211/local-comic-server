@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/rthaines211/gutter-server/match/parse"
 	"github.com/rthaines211/gutter-server/store"
@@ -222,17 +223,30 @@ func askFile(st *store.Store, sr store.Series, iss store.Issue, dates map[string
 	return d != ""
 }
 
+// maySayAnnual is a quick look before a name is taken apart, which would be half of
+// the time a first sync of 200,000 comics takes. It says yes to any name with a
+// letter that isn't plain.
+func maySayAnnual(name string) bool {
+	name = strings.ToLower(name)
+	return strings.Contains(name, "annual") || strings.Contains(name, "special") ||
+		strings.Contains(name, "size") || strings.Contains(name, "page") ||
+		strings.ContainsFunc(name, func(r rune) bool { return r > unicode.MaxASCII })
+}
+
 // isAnnualIssue reports whether an issue of the series called series is an
 // annual or a special among its regular ones.
 func isAnnualIssue(iss store.Issue, series string) bool {
 	if iss.Format == "annual" {
 		return true
 	}
+	if iss.Format != "" || !maySayAnnual(iss.Filename) {
+		return false
+	}
 	f := parse.ParseFileIn(iss.Filename, series)
-	if iss.Format == "" && f.Format == "annual" {
+	if f.Format == "annual" {
 		return true
 	}
-	if iss.Format != "" || f.IsCollection {
+	if f.IsCollection {
 		return false
 	}
 	title := parse.ParseFolder(series).Series
@@ -264,7 +278,15 @@ func LinkAnnuals(st *store.Store) error {
 	}
 	var annuals []annual
 	var others []store.Series
+	hidden, err := st.HiddenSeriesIDs()
+	if err != nil {
+		return err
+	}
 	for _, sr := range all {
+		// A hidden one isn't shown in another: its comics would come back there.
+		if hidden[sr.ID] && was[sr.ID].ParentID == "" {
+			continue
+		}
 		if keys, year, ok := annualFolder(sr.FolderPath); ok {
 			annuals = append(annuals, annual{sr, keys, year})
 		} else {
@@ -572,10 +594,15 @@ func (s *Server) buildIssueList(series *store.Series) []IssueResponse {
 	return out
 }
 
-// shownIn rewrites series ids to the series they are shown in, each once.
+// shownIn rewrites series ids to the series they are shown in, each once,
+// without the hidden ones.
 func (s *Server) shownIn(ids []string) []string {
 	parents, err := s.Store.AnnualParents()
-	if err != nil || len(parents) == 0 {
+	if err != nil {
+		return ids
+	}
+	hidden, err := s.Store.HiddenSeriesIDs()
+	if err != nil || len(parents)+len(hidden) == 0 {
 		return ids
 	}
 	seen := map[string]bool{}
@@ -584,7 +611,7 @@ func (s *Server) shownIn(ids []string) []string {
 		if p := parents[id]; p != "" {
 			id = p
 		}
-		if !seen[id] {
+		if !seen[id] && !hidden[id] {
 			seen[id] = true
 			out = append(out, id)
 		}

@@ -47,8 +47,16 @@ func (s *Server) libraryCreators() (map[string]*creatorAgg, error) {
 		return nil, err
 	}
 
+	hidden, err := s.Store.HiddenSeriesIDs()
+	if err != nil {
+		return nil, err
+	}
+
 	byKey := make(map[string]*creatorAgg)
 	for seriesID, e := range enrichment {
+		if hidden[seriesID] {
+			continue
+		}
 		if p := parents[seriesID]; p != "" {
 			seriesID = p // an annual's credits count for the series it is in
 		}

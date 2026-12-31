@@ -29,6 +29,7 @@ func (s *Store) SearchIssues(q string, limit int) ([]IssueHit, error) {
 		FROM issues i JOIN series se ON se.id = i.series_id
 		LEFT JOIN issue_enrichment e ON e.issue_id = i.id
 		LEFT JOIN issue_file_dates f ON f.issue_id = i.id
+		WHERE i.series_id NOT IN ` + hiddenSeries + `
 		ORDER BY se.name, i.position`)
 	if err != nil {
 		return nil, err

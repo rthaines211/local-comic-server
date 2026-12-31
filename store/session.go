@@ -100,7 +100,7 @@ func dropRepeatedSessions(db *sql.DB) error {
 
 func (s *Store) ListSessions(page, limit int) ([]ReadingSession, int, error) {
 	var total int
-	if err := s.db.QueryRow("SELECT COUNT(*) FROM reading_sessions").Scan(&total); err != nil {
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM reading_sessions WHERE COALESCE(series_id, '') NOT IN ` + hiddenSeries).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 
@@ -108,6 +108,7 @@ func (s *Store) ListSessions(page, limit int) ([]ReadingSession, int, error) {
 	rows, err := s.db.Query(`
 		SELECT id, comic_id, COALESCE(series_id, ''), started_at, ended_at, pages_read, duration_s, created_at
 		FROM reading_sessions
+		WHERE COALESCE(series_id, '') NOT IN `+hiddenSeries+`
 		ORDER BY started_at DESC
 		LIMIT ? OFFSET ?
 	`, limit, offset)
@@ -244,7 +245,7 @@ func (s *Store) TopSeriesByPages(limit int) ([]SeriesPages, error) {
 		       SUM(rs.duration_s) AS time_s
 		FROM reading_sessions rs
 		LEFT JOIN series ser ON ser.id = rs.series_id
-		WHERE rs.series_id != ''
+		WHERE rs.series_id != '' AND rs.series_id NOT IN `+hiddenSeries+`
 		GROUP BY rs.series_id
 		ORDER BY pages DESC
 		LIMIT %d

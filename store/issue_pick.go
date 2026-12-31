@@ -106,7 +106,7 @@ func (s *Store) OthersMatchedTo(seriesID, source, volumeID string) ([]NamedSerie
 		SELECT s.id, s.name FROM series s
 		LEFT JOIN series_match m ON m.series_id = s.id AND m.state = 'confirmed' AND m.volume_id <> ''
 		LEFT JOIN series_enrichment e ON e.series_id = s.id
-		WHERE s.id <> ?1 AND CASE WHEN m.series_id IS NOT NULL THEN m.source = ?2 AND m.volume_id = ?3
+		WHERE s.id <> ?1 AND s.id NOT IN `+hiddenSeries+` AND CASE WHEN m.series_id IS NOT NULL THEN m.source = ?2 AND m.volume_id = ?3
 			WHEN ?2 = 'comicvine' THEN e.comicvine_volume_id = CAST(?3 AS INTEGER) AND e.comicvine_volume_id > 0
 			ELSE e.gcd_series_id = CAST(?3 AS INTEGER) AND e.gcd_series_id > 0 END
 		ORDER BY s.name COLLATE NOCASE, s.id`, seriesID, source, volumeID)

@@ -227,6 +227,17 @@ func (s *Server) opdsArcs() ([]store.Arc, map[string][]string, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	listed, err := s.Store.ListIssueIDs()
+	if err != nil {
+		return nil, nil, err
+	}
+	shown := make(map[string]bool, len(listed))
+	for _, id := range listed {
+		shown[id] = true
+	}
+	for id, comics := range issues {
+		issues[id] = slices.DeleteFunc(comics, func(id string) bool { return !shown[id] })
+	}
 	return slices.DeleteFunc(all, func(a store.Arc) bool { return len(issues[a.ID]) == 0 }), issues, nil
 }
 

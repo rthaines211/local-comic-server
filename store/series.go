@@ -454,6 +454,24 @@ func (s *Store) ListGenresForSeries(seriesIDs []string) (map[string][]string, er
 }
 
 // ListSeriesGenres returns genres for a series sorted alphabetically.
+// ListAllGenres gives the genres of every series, as ListGenresForSeries does.
+func (s *Store) ListAllGenres() (map[string][]string, error) {
+	rows, err := s.db.Query(`SELECT series_id, genre FROM series_genres ORDER BY series_id, genre`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string][]string{}
+	for rows.Next() {
+		var id, genre string
+		if err := rows.Scan(&id, &genre); err != nil {
+			return nil, err
+		}
+		out[id] = append(out[id], genre)
+	}
+	return out, rows.Err()
+}
+
 func (s *Store) ListSeriesGenres(seriesID string) ([]string, error) {
 	rows, err := s.db.Query(
 		"SELECT genre FROM series_genres WHERE series_id = ? ORDER BY genre ASC",
