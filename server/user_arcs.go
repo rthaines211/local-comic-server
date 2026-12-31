@@ -9,8 +9,9 @@ import (
 )
 
 type userArcPutRequest struct {
-	Name     string   `json:"name"`
-	IssueIDs []string `json:"issue_ids"`
+	Name     string    `json:"name"`
+	IssueIDs []string  `json:"issue_ids"`
+	Base     *listBase `json:"base"` // as in queuePutRequest
 }
 
 // HandlePutUserArc creates or replaces a user-made reading order. It reaches
@@ -26,7 +27,15 @@ func (s *Server) HandlePutUserArc(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, "id and name are required")
 		return
 	}
-	if err := s.Store.UpsertUserArc(id, body.Name, body.IssueIDs); err != nil {
+	from := store.ListFrom{Device: appDevice(r)}
+	if body.Base != nil {
+		from.Base = body.Base.state(body.Base.IssueIDs)
+	}
+	if err := s.Store.SaveUserArc(id, body.Name, body.IssueIDs, from); err != nil {
+		if errors.Is(err, store.ErrListDeleted) {
+			writeJSONError(w, http.StatusGone, "this reading order was deleted")
+			return
+		}
 		if errors.Is(err, store.ErrNotUserArc) {
 			writeJSONError(w, http.StatusConflict, "imported arcs cannot be edited")
 			return

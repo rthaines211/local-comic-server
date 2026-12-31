@@ -127,8 +127,8 @@ func (s *Server) HandleSmartFilterSeries(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	var conditions []smartFilterCondition
-	if err := json.Unmarshal([]byte(sf.Conditions), &conditions); err != nil {
+	conditions, err := conditionsOf(*sf)
+	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "invalid filter conditions")
 		return
 	}
@@ -173,6 +173,58 @@ func (s *Server) HandleSmartFilterSeries(w http.ResponseWriter, r *http.Request)
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(result)
+}
+
+func conditionsOf(f store.SmartFilter) ([]smartFilterCondition, error) {
+	var out []smartFilterCondition
+	err := json.Unmarshal([]byte(f.Conditions), &out)
+	return out, err
+}
+
+// smartListSeries gives for each list, by its id, the series in it as
+// HandleSmartFilterSeries lists them.
+func (s *Server) smartListSeries(lists []store.SmartFilter) (map[int][]string, error) {
+	out := map[int][]string{}
+	if len(lists) == 0 {
+		return out, nil
+	}
+	series, err := s.Store.ListShownSeries()
+	if err != nil {
+		return nil, err
+	}
+	read, err := s.Store.SeriesReadings()
+	if err != nil {
+		return nil, err
+	}
+	extras := s.enrichmentExtras()
+	ids := make([]string, len(series))
+	for i := range series {
+		if e, ok := extras[series[i].ID]; ok {
+			series[i] = mergeSeries(series[i], e)
+		}
+		ids[i] = series[i].ID
+	}
+	genres, err := s.Store.ListGenresForSeries(ids)
+	if err != nil {
+		return nil, err
+	}
+	sort.SliceStable(series, func(i, j int) bool {
+		return strings.ToLower(series[i].Name) < strings.ToLower(series[j].Name)
+	})
+	for _, l := range lists {
+		out[l.ID] = []string{}
+		rules, err := conditionsOf(l)
+		if err != nil {
+			continue
+		}
+		for _, sr := range series {
+			r := read[sr.ID]
+			if matchesConditions(sr, computeStatus(sr.IssueCount, r.Read, r.Started), genres[sr.ID], rules) {
+				out[l.ID] = append(out[l.ID], sr.ID)
+			}
+		}
+	}
+	return out, nil
 }
 
 func matchesConditions(series store.Series, status string, genres []string, conditions []smartFilterCondition) bool {

@@ -89,7 +89,7 @@ func (t *tools) addToQueue(ctx context.Context, _ *mcp.CallToolRequest, in addIn
 		return nil, out, UserError("That id is " + label + ". Nothing was added.")
 	}
 
-	// The server replaces whole queues: two adds at once would lose one. Claude
+	// An older server replaces whole queues: two adds at once would lose one. Claude
 	// runs two copies of this program, so the lock is on the switch's file.
 	lock, err := os.Open(t.switchFile())
 	if err != nil {
@@ -112,12 +112,13 @@ func (t *tools) addToQueue(ctx context.Context, _ *mcp.CallToolRequest, in addIn
 		out.AlreadyThere, out.Position = true, at+1
 		return nil, out, nil
 	}
-	q.SeriesIDs = append(q.SeriesIDs, in.SeriesID)
+	was := q
+	q.SeriesIDs = append(slices.Clone(q.SeriesIDs), in.SeriesID)
 	// Again: the switch or the server may have changed while this waited.
 	if err := t.mayAddToQueue(); err != nil {
 		return nil, addOut{}, err
 	}
-	if err := t.lib.c.PutQueue(ctx, q); err != nil {
+	if err := t.lib.c.PutQueue(ctx, was, q); err != nil {
 		return nil, addOut{}, err
 	}
 	queues, err = t.lib.c.Queues(ctx)

@@ -211,7 +211,7 @@ func TestPutQueue(t *testing.T) {
 	}))
 	defer srv.Close()
 	q := server.QueueResponse{ID: "q/1", Name: "One", Icon: "star", Color: "#112233", Position: 3, SeriesIDs: []string{"b", "a"}}
-	if err := NewClient(srv.URL, pw).PutQueue(context.Background(), q); err != nil {
+	if err := NewClient(srv.URL, pw).PutQueue(context.Background(), server.QueueResponse{ID: "q/1", Name: "One", SeriesIDs: []string{"b"}}, q); err != nil {
 		t.Fatal(err)
 	}
 	if got.Method != "PUT" || got.URL.EscapedPath() != "/queues/q%2F1" || got.Header.Get("Content-Type") != "application/json" {
@@ -220,7 +220,13 @@ func TestPutQueue(t *testing.T) {
 	if u, p, ok := got.BasicAuth(); !ok || u != "lcs" || p != pw || got.Header.Get("X-Device-ID") != "claude-lcs" {
 		t.Errorf("login %q %q %v, headers %v", u, p, ok, got.Header)
 	}
-	for k, want := range map[string]any{"name": "One", "icon": "star", "color": "#112233", "position": 3.0, "series_ids": []any{"b", "a"}} {
+	for k, want := range map[string]any{"name": "One", "icon": "star", "color": "#112233", "position": 3.0, "series_ids": []any{"b", "a"}, "base": nil} {
+		if k == "base" {
+			if base, _ := sent[k].(map[string]any); !reflect.DeepEqual(base["series_ids"], []any{"b"}) {
+				t.Errorf("base: sent %v", sent[k])
+			}
+			continue
+		}
 		if !reflect.DeepEqual(sent[k], want) {
 			t.Errorf("%s: sent %v", k, sent[k])
 		}
@@ -247,7 +253,7 @@ func TestPutQueueFailures(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			srv := httptest.NewServer(c.h)
 			defer srv.Close()
-			err := NewClient(srv.URL, pw).PutQueue(context.Background(), server.QueueResponse{ID: "q", Name: "One"})
+			err := NewClient(srv.URL, pw).PutQueue(context.Background(), server.QueueResponse{}, server.QueueResponse{ID: "q", Name: "One"})
 			wantMsg(t, err, c.msg, srv.URL)
 		})
 	}

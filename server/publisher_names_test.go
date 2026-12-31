@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http/httptest"
 	"path/filepath"
 	"reflect"
@@ -43,7 +44,7 @@ func TestPublishersKeepTheNameTheyAreLockedBy(t *testing.T) {
 		t.Errorf("usual names: %v", sync.PublisherNames)
 	}
 	// Nothing changed since, and the names come all the same.
-	call(t, srv, "GET", "/sync?since=99999999999999", "", &sync)
+	call(t, srv, "GET", fmt.Sprintf("/sync?since=%d", syncedLongAfter(t, srv)), "", &sync)
 	if len(sync.Series) != 0 || !reflect.DeepEqual(sync.PublisherNames, usual) {
 		t.Errorf("later: %v %v", sync.Series, sync.PublisherNames)
 	}

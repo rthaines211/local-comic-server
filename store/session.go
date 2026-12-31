@@ -1,6 +1,8 @@
 package store
 
 import (
+	"database/sql"
+	"errors"
 	"fmt"
 	"regexp"
 	"sort"
@@ -53,8 +55,26 @@ type HourPages struct {
 
 const sqliteDatetimeFmt = "2006-01-02T15:04:05Z"
 
+// CreateSession stores a session, once: a device that didn't hear that it arrived
+// sends it again. A comic is opened once at any one moment, so that tells it.
 func (s *Store) CreateSession(sess ReadingSession) (int64, error) {
-	result, err := s.db.Exec(`
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	sess.ComicID = currentID(tx, movedComic, sess.ComicID)
+	sess.SeriesID = currentID(tx, movedSeries, sess.SeriesID)
+	var id int64
+	// A few seconds either way, less than the shortest session: a start that was put
+	// right for the device's wrong clock isn't the same to the second twice.
+	err = tx.QueryRow(`SELECT id FROM reading_sessions WHERE comic_id = ? AND started_at BETWEEN ? AND ? AND duration_s = ? AND pages_read = ?`,
+		sess.ComicID, sess.StartedAt.Add(-4*time.Second).UTC().Format(sqliteDatetimeFmt), sess.StartedAt.Add(4*time.Second).UTC().Format(sqliteDatetimeFmt),
+		sess.DurationS, sess.PagesRead).Scan(&id)
+	if err == nil || !errors.Is(err, sql.ErrNoRows) {
+		return id, err
+	}
+	result, err := tx.Exec(`
 		INSERT INTO reading_sessions (comic_id, series_id, started_at, ended_at, pages_read, duration_s)
 		VALUES (?, ?, ?, ?, ?, ?)
 	`, sess.ComicID, sess.SeriesID,
@@ -64,7 +84,18 @@ func (s *Store) CreateSession(sess ReadingSession) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	return result.LastInsertId()
+	if id, err = result.LastInsertId(); err != nil {
+		return 0, err
+	}
+	return id, tx.Commit()
+}
+
+// dropRepeatedSessions takes out the ones that were stored more than once before
+// CreateSession looked.
+func dropRepeatedSessions(db *sql.DB) error {
+	_, err := db.Exec(`DELETE FROM reading_sessions WHERE id NOT IN (
+		SELECT MIN(id) FROM reading_sessions GROUP BY comic_id, started_at, duration_s, pages_read)`)
+	return err
 }
 
 func (s *Store) ListSessions(page, limit int) ([]ReadingSession, int, error) {

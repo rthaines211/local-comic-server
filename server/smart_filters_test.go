@@ -180,6 +180,16 @@ func checkSmartLists(t *testing.T, srv *Server, cases []smartListCase) {
 		if got := smartList(t, srv, c.field, c.op, c.value); got != c.want {
 			t.Errorf("%s %s %q: got %q, want %q", c.field, c.op, c.value, got, c.want)
 		}
+		// What /sync sends for the same list.
+		lists, err := srv.Store.ListSmartFilters()
+		if err != nil || len(lists) == 0 {
+			t.Fatalf("%v, %d lists", err, len(lists))
+		}
+		last := lists[len(lists)-1]
+		synced, err := srv.smartListSeries([]store.SmartFilter{last})
+		if got := strings.Join(synced[last.ID], " "); err != nil || got != c.want {
+			t.Errorf("synced %s %s %q: got %q, want %q (%v)", c.field, c.op, c.value, got, c.want, err)
+		}
 	}
 }
 

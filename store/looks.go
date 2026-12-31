@@ -2,6 +2,7 @@ package store
 
 import (
 	"path/filepath"
+	"time"
 
 	"github.com/rthaines211/gutter-server/match/parse"
 )
@@ -87,7 +88,7 @@ func (s *Store) SaveFileLooks(looks map[string]FileLook, gone []string) error {
 func (s *Store) ComicInUse(id string) (bool, error) {
 	var used bool
 	if err := s.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM reading_progress WHERE comic_id = ?1)
-		OR EXISTS (SELECT 1 FROM bookmarks WHERE comic_id = ?1)
+		OR EXISTS (SELECT 1 FROM bookmarks WHERE comic_id = ?1 AND gone = 0)
 		OR EXISTS (SELECT 1 FROM issue_enrichment WHERE issue_id = ?1 AND (comicvine_issue_id <> 0 OR manual_fields NOT IN ('', '[]')))`, id).Scan(&used); err != nil || used {
 		return used, err
 	}
@@ -168,6 +169,10 @@ func (s *Store) TakeOverComics(list []ComicTakeover) error {
 			do(`DELETE FROM `+c.table+` WHERE `+c.col+` = ?`, t.Old)
 		}
 		do(`DELETE FROM issues WHERE id = ?`, t.Old)
+		do(`UPDATE bookmarks SET changed_at = ? WHERE comic_id = ?`, time.Now().UnixMilli(), t.New)
+		if err == nil {
+			err = noteMovedTx(tx, movedComic, t.Old, t.New)
+		}
 		if o, n := idPath(t.Old), idPath(t.New); o != "" && n != "" {
 			do(`UPDATE series SET cover_path = ? WHERE id = ? AND cover_path = ?`, n, series, o)
 		}

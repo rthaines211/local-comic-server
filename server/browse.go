@@ -38,6 +38,10 @@ func isComicName(name string) bool {
 }
 
 func (s *Server) HandleBrowse(w http.ResponseWriter, r *http.Request) {
+	if r.URL.RawQuery == "" && s.Store != nil {
+		s.browseLibrary(w)
+		return
+	}
 	relPath := r.URL.Query().Get("path")
 	cleaned := filepath.Clean(relPath)
 	if !staysInside(cleaned) {
@@ -95,13 +99,44 @@ func (s *Server) HandleBrowse(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	sortBrowse(items)
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(items)
+}
+
+// browseLibrary answers GET /browse from the library file, without a look at the
+// comics. Every SpinRack asks this twice a minute to know if LCS is there, and a
+// network drive that sleeps or hangs would say no for it.
+func (s *Server) browseLibrary(w http.ResponseWriter) {
+	paths, err := s.Store.ComicPaths()
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	items := []BrowseItem{}
+	seen := map[string]bool{}
+	for _, p := range paths {
+		name, _, inFolder := strings.Cut(p, "/")
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
+		item := BrowseItem{Name: name, Path: name, Type: "dir"}
+		if !inFolder {
+			item.Type, item.CoverURL = "comic", "/comics/"+pathToID(name)+"/cover"
+		}
+		items = append(items, item)
+	}
+	sortBrowse(items)
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(items)
+}
+
+func sortBrowse(items []BrowseItem) {
 	sort.Slice(items, func(i, j int) bool {
 		if items[i].Type != items[j].Type {
 			return items[i].Type == "dir"
 		}
 		return strings.ToLower(items[i].Name) < strings.ToLower(items[j].Name)
 	})
-
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(items)
 }

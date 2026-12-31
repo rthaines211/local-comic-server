@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"time"
 
@@ -25,6 +26,23 @@ type queuePutRequest struct {
 	Color     string   `json:"color"`
 	Position  int      `json:"position"`
 	SeriesIDs []string `json:"series_ids"`
+	// The queue as the device had it before this change. SpinRack sends it from
+	// 1.4 on; for older ones LCS goes by what it last sent them.
+	Base *listBase `json:"base"`
+}
+
+// listBase is a queue or a reading order before a change to it.
+type listBase struct {
+	Name      string   `json:"name"`
+	Icon      string   `json:"icon"`
+	Color     string   `json:"color"`
+	Position  int      `json:"position"`
+	SeriesIDs []string `json:"series_ids"`
+	IssueIDs  []string `json:"issue_ids"`
+}
+
+func (b *listBase) state(items []string) *store.ListState {
+	return &store.ListState{Name: b.Name, Icon: b.Icon, Color: b.Color, Position: b.Position, Items: items}
 }
 
 // buildQueueResponses attaches ordered series IDs to each queue.
@@ -83,7 +101,14 @@ func (s *Server) HandlePutQueue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := store.Queue{ID: id, Name: body.Name, Icon: body.Icon, Color: body.Color, Position: body.Position}
-	if err := s.Store.UpsertQueue(q, body.SeriesIDs); err != nil {
+	from := store.ListFrom{Device: appDevice(r)}
+	if body.Base != nil {
+		from.Base = body.Base.state(body.Base.SeriesIDs)
+	}
+	if err := s.Store.SaveQueue(q, body.SeriesIDs, from); errors.Is(err, store.ErrListDeleted) {
+		writeJSONError(w, http.StatusGone, "this queue was deleted")
+		return
+	} else if err != nil {
 		writeInternalError(w, err)
 		return
 	}
