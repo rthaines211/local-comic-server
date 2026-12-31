@@ -24,6 +24,7 @@ var imageExts = map[string]string{
 	".png":  "image/png",
 	".gif":  "image/gif",
 	".webp": "image/webp",
+	".avif": "image/avif",
 }
 
 func isImageName(name string) bool {

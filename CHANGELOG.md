@@ -4,6 +4,15 @@
 
 ### New
 
+- **CB7 and CBT comics.** Both are listed, with covers, and read like any other
+  comic. The next scan adds the ones you already have. With writing to files
+  on, they become CBZs, as CBRs do.
+- **Comics with the wrong ending open.** Many a `.cbz` is really a RAR or a 7z.
+  LCS now looks at what a file is instead of trusting its name.
+- **AVIF pages.** Comics whose pages are AVIF pictures had no pages and no
+  cover. A comic that had AVIF pages among JPEG ones gets more pages, so a
+  reading place in it can be a few pages off, once. Nothing to install: the
+  decoder for the covers (libavif and dav1d) is part of the server.
 - **Titles, summaries and dates from your files.** What the ComicInfo.xml in
   each comic says shows right after the first scan, with no key and no
   look-up. A match wins over the file, and what you typed wins over both. A

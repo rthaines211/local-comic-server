@@ -601,7 +601,7 @@ func (s *Server) issueRows(series *store.Series) []IssueResponse {
 
 func extractIssueNumber(comicPath string) string {
 	ext := strings.ToLower(filepath.Ext(comicPath))
-	if ext != ".cbz" && ext != ".cbr" && ext != ".epub" {
+	if ext != ".cbz" && ext != ".cbr" && ext != ".cb7" && ext != ".cbt" && ext != ".epub" {
 		return ""
 	}
 

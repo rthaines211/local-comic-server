@@ -137,12 +137,12 @@ func (w *Worker) process(comicID string) (string, error) {
 
 	// PDFs and ePUBs have no ComicInfo.xml — DB-only metadata is the whole story
 	// for them. An ePUB must not fall through: converting it deletes the book.
-	if archive.IsPDF(path) || archive.IsEPUB(path) {
+	if !archive.CanHoldDetails(path) {
 		return comicID, nil
 	}
 
-	isCBZ := strings.EqualFold(filepath.Ext(path), ".cbz")
-	if !isCBZ && src.InTwinFolder {
+	isCBZ := archive.IsCBZ(path)
+	if !isCBZ && src.InTwinFolder && !strings.EqualFold(filepath.Ext(path), ".cbz") {
 		// Converting renames the file; the downloader that owns a twin
 		// folder would re-download it. DB-only, like a PDF.
 		log.Printf("writeback %s: not converting %s in a twin folder", comicID, path)
@@ -163,22 +163,25 @@ func (w *Worker) process(comicID string) (string, error) {
 		return comicID, fmt.Errorf("not written, or the details in the comic would be lost: its ComicInfo.xml can't be read: %w", err)
 	}
 
-	// Non-CBZ files (e.g. CBR) must be converted first. IDs are path-derived so
-	// the extension change requires a full ID migration.
+	// Non-CBZ files (CBR, CB7, CBT) must be converted first. IDs are path-derived
+	// so the extension change requires a full ID migration. One that was called
+	// .cbz all along keeps its name, and so its ID.
 	if !isCBZ {
 		newPath, err := archive.ConvertToCbz(path)
 		if err != nil {
 			return comicID, err
 		}
-		newFilename := filepath.Base(newPath)
-		newID := store.PathToID(filepath.ToSlash(filepath.Join(src.FolderName, newFilename)))
-		if err := w.st.MigrateComicIDFull(comicID, newID, newFilename); err != nil {
-			return comicID, err
+		if newPath != path {
+			newFilename := filepath.Base(newPath)
+			newID := store.PathToID(filepath.ToSlash(filepath.Join(src.FolderName, newFilename)))
+			if err := w.st.MigrateComicIDFull(comicID, newID, newFilename); err != nil {
+				return comicID, err
+			}
+			// Update locals to continue processing under the new identity.
+			comicID = newID
+			path = newPath
+			src.Filename = newFilename
 		}
-		// Update locals to continue processing under the new identity.
-		comicID = newID
-		path = newPath
-		src.Filename = newFilename
 	}
 
 	// Only what LCS knows goes in: UpdateComicInfo leaves every field that is

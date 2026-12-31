@@ -54,7 +54,7 @@ app starts it and sets these itself; set them only to run it by hand.
 | `db_path` | `gutter.db` | SQLite database (`/data/gutter.db` in the container). |
 | `cover_dir` | `covers/` next to the DB | Cover thumbnails. |
 | `scan_interval` | `30m` | Same as `GUTTER_SCAN_INTERVAL`. |
-| `cbr_cache_max_gb` | `2` | Disk cache for unpacked CBR files and drawn PDF pages. |
+| `cbr_cache_max_gb` | `2` | Disk cache for unpacked CBR, CB7 and CBT files and drawn PDF pages. |
 | `scan_file_delay_ms` | `0` | Pause between files during a scan, to go easy on slow drives. |
 | `localcv_db_path` | unset | Your ComicVine dump. See [Metadata](#metadata). |
 | `gcd_db_path` | unset | Optional Grand Comics Database dump. |
@@ -71,10 +71,21 @@ See [`config.example.yaml`](../config.example.yaml).
 An empty library scans on first start. `http://<host>:8081/` shows a status
 page with progress until the scan finishes.
 
-## CBR files
+## CBR, CB7 and CBT files
 
 LCS reads RAR 4 and RAR 5. A CBR that needs a password, is split over several
 files, or was packed with a dictionary over 256 MB is listed but can't be read.
+Nor can a CB7 that needs a password or unpacks to more than 2 GB. Unpacking a
+CB7 can take as much memory as its pages, so LCS does one at a time.
+
+A comic with the wrong ending, such as a RAR called `.cbz`, opens all the same:
+LCS looks at what the file really is.
+
+## Pages
+
+Pages can be JPEG, PNG, GIF, WebP or AVIF pictures. AVIF pages are sent as they
+are: iPads and iPhones show them, and so do Macs and today's browsers, but another
+reader app may not.
 
 ## PDFs
 
@@ -151,9 +162,10 @@ it was, page notes included. A comic whose ComicInfo.xml can't be read in full
 (damaged, or in an unclear text encoding) is left alone, and the reason shows as
 `writeback_error` in the series.
 
-CBR files are converted to CBZ when written: everything in the `.cbr` goes into
+CBR, CB7 and CBT files are converted to CBZ when written, and so is a RAR or 7z
+called `.cbz`, which keeps its name: everything in the file goes into
 the new `.cbz`, that is read back and checked, then the original is deleted. A
-`.cbr` that is damaged or can't be read in full stays, and its details are kept
+file that is damaged or can't be read in full stays, and its details are kept
 in LCS only. Back up your library first.
 
 ## Upgrading

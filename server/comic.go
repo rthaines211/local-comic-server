@@ -208,6 +208,8 @@ func (s *Server) HandleDownloadComic(w http.ResponseWriter, r *http.Request) {
 		contentType = "application/x-cbr"
 	case ".cb7":
 		contentType = "application/x-cb7"
+	case ".cbt":
+		contentType = "application/x-cbt"
 	case ".pdf":
 		contentType = "application/pdf"
 	case ".epub":
