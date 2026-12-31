@@ -48,7 +48,7 @@ func (s *Store) GetSmartFilter(id int) (*SmartFilter, error) {
 func (s *Store) ListSmartFilters() ([]SmartFilter, error) {
 	rows, err := s.db.Query(`
 		SELECT id, name, icon, color, conditions, position, created_at, updated_at
-		FROM smart_filters ORDER BY position ASC
+		FROM smart_filters ORDER BY position ASC, id ASC
 	`)
 	if err != nil {
 		return nil, err
@@ -78,4 +78,22 @@ func (s *Store) UpdateSmartFilter(id int, name, icon, color, conditions string) 
 func (s *Store) DeleteSmartFilter(id int) error {
 	_, err := s.db.Exec("DELETE FROM smart_filters WHERE id = ?", id)
 	return err
+}
+
+// RestoreSmartFilter puts back a deleted list as it was, its id and its place
+// among the others included. ErrExists when it is there.
+func (s *Store) RestoreSmartFilter(f SmartFilter) error {
+	res, err := s.db.Exec(`
+		INSERT OR IGNORE INTO smart_filters (id, name, icon, color, conditions, position, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)
+	`, f.ID, f.Name, f.Icon, f.Color, f.Conditions, f.Position, f.CreatedAt)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return ErrExists
+	}
+	return nil
 }

@@ -27,7 +27,7 @@ func (s *Store) CreateCollection(name, icon, color string) (int64, error) {
 func (s *Store) ListCollections() ([]Collection, error) {
 	rows, err := s.db.Query(`
 		SELECT id, name, icon, color, position, created_at, updated_at
-		FROM collections ORDER BY position ASC
+		FROM collections ORDER BY position ASC, id ASC
 	`)
 	if err != nil {
 		return nil, err
@@ -67,6 +67,38 @@ func (s *Store) UpdateCollection(id int, name, icon, color string) error {
 func (s *Store) DeleteCollection(id int) error {
 	_, err := s.db.Exec("DELETE FROM collections WHERE id = ?", id)
 	return err
+}
+
+// RestoreCollection puts back a deleted collection as it was, its id and its
+// place among the others included, with seriesIDs in their order. ErrExists when
+// it is there.
+func (s *Store) RestoreCollection(c Collection, seriesIDs []string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`
+		INSERT OR IGNORE INTO collections (id, name, icon, color, position, created_at)
+		VALUES (?, ?, ?, ?, ?, ?)
+	`, c.ID, c.Name, c.Icon, c.Color, c.Position, c.CreatedAt)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return ErrExists
+	}
+	for i, id := range seriesIDs {
+		if _, err := tx.Exec(`
+			INSERT OR IGNORE INTO collection_series (collection_id, series_id, position)
+			VALUES (?, ?, ?)
+		`, c.ID, id, i); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func (s *Store) AddSeriesToCollection(collectionID int, seriesID string) error {
