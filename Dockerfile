@@ -16,7 +16,7 @@ RUN apk add --no-cache ca-certificates tzdata wget tesseract-ocr tesseract-ocr-d
 WORKDIR /data
 VOLUME /data
 COPY --from=builder /out/gutter /usr/local/bin/gutter
-COPY LICENSE LICENSE-pdfium.txt /usr/share/licenses/gutter/
+COPY LICENSE LICENSE-pdfium.txt LICENSE-avif.txt /usr/share/licenses/gutter/
 EXPOSE 8081
 HEALTHCHECK --interval=30s --timeout=5s --start-period=120s --retries=3 \
   CMD wget -qO- http://127.0.0.1:8081/healthz >/dev/null || exit 1

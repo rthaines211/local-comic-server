@@ -136,14 +136,15 @@ func (w *Worker) process(comicID string) (string, error) {
 
 	// PDFs and ePUBs have no ComicInfo.xml — DB-only metadata is the whole story
 	// for them. An ePUB must not fall through: converting it deletes the book.
-	if archive.IsPDF(path) || archive.IsEPUB(path) {
+	if !archive.CanHoldDetails(path) {
 		return comicID, nil
 	}
 
-	// Non-CBZ files (e.g. CBR) must be converted first. IDs are path-derived so
-	// the extension change requires a full ID migration.
-	if !strings.EqualFold(filepath.Ext(path), ".cbz") {
-		if src.InTwinFolder {
+	// Non-CBZ files (CBR, CB7, CBT) must be converted first. IDs are path-derived
+	// so the extension change requires a full ID migration. One that was called
+	// .cbz all along keeps its name, and so its ID.
+	if !archive.IsCBZ(path) {
+		if src.InTwinFolder && !strings.EqualFold(filepath.Ext(path), ".cbz") {
 			// Converting renames the file; the downloader that owns a twin
 			// folder would re-download it. DB-only, like a PDF.
 			log.Printf("writeback %s: not converting %s in a twin folder", comicID, path)
@@ -153,15 +154,17 @@ func (w *Worker) process(comicID string) (string, error) {
 		if err != nil {
 			return comicID, err
 		}
-		newFilename := filepath.Base(newPath)
-		newID := store.PathToID(filepath.ToSlash(filepath.Join(src.FolderName, newFilename)))
-		if err := w.st.MigrateComicIDFull(comicID, newID, newFilename); err != nil {
-			return comicID, err
+		if newPath != path {
+			newFilename := filepath.Base(newPath)
+			newID := store.PathToID(filepath.ToSlash(filepath.Join(src.FolderName, newFilename)))
+			if err := w.st.MigrateComicIDFull(comicID, newID, newFilename); err != nil {
+				return comicID, err
+			}
+			// Update locals to continue processing under the new identity.
+			comicID = newID
+			path = newPath
+			src.Filename = newFilename
 		}
-		// Update locals to continue processing under the new identity.
-		comicID = newID
-		path = newPath
-		src.Filename = newFilename
 	}
 
 	// Read existing ComicInfo.xml from the archive so it can be overlaid rather

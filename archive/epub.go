@@ -341,7 +341,7 @@ func (b *epubBook) find(dir, href string) *zip.File {
 
 // picture reports whether f is a picture that can be a page.
 func (b *epubBook) picture(f *zip.File) bool {
-	if _, ok := imageExts[strings.ToLower(path.Ext(f.Name))]; ok {
+	if ext := strings.ToLower(path.Ext(f.Name)); imageExts[ext] != "" && ext != ".avif" { // SpinRack's import has the same list
 		return true
 	}
 	switch m := b.mime[f]; m {

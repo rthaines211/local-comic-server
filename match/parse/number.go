@@ -8,7 +8,7 @@ import (
 )
 
 var (
-	numExtRe  = regexp.MustCompile(`(?i)\.(cbz|cbr|pdf|epub)$`)
+	numExtRe  = regexp.MustCompile(`(?i)\.(cbz|cbr|cb7|cbt|pdf|epub)$`)
 	numVolRe  = regexp.MustCompile(`(?i)\b(?:v|vol\.?|volume)\s*\d+\b`)
 	numHashRe = regexp.MustCompile(`#\s*(\d+(?:\.\d+)?)`)
 	numAnyRe  = regexp.MustCompile(`\d{1,4}(?:\.\d+)?`)

@@ -600,3 +600,41 @@ func TestProcessNestedIssueUsesItsOwnFolder(t *testing.T) {
 		t.Errorf("decoy in other root was rewritten: Title = %q", ci.Title)
 	}
 }
+
+// A CB7 becomes a CBZ, as a CBR does; a 7z that is called .cbz keeps its name.
+func TestProcessOneCB7AndWrongEnding(t *testing.T) {
+	data, err := os.ReadFile("../archive/testdata/copy.cb7")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, filename := range []string{"issue.cb7", "issue.cbz"} {
+		st, libRoot := setupTestStore(t)
+		dir := filepath.Join(libRoot, "Test Series")
+		os.MkdirAll(dir, 0o755)
+		if err := os.WriteFile(filepath.Join(dir, filename), data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		seedIssue(t, st, libRoot, "Test Series", filename, store.IssueMetadataPatch{Title: sp("The Title")})
+		if !New(st, []string{libRoot}, t.TempDir(), time.Millisecond, nil).ProcessOne() {
+			t.Fatal("no job")
+		}
+		id := store.PathToID("Test Series/issue.cbz")
+		var status string
+		st.DB().QueryRow(`SELECT status FROM metadata_writeback WHERE comic_id=?`, id).Scan(&status)
+		if status != "done" {
+			t.Errorf("%s: status %q", filename, status)
+		}
+		all, _ := os.ReadDir(dir)
+		if len(all) != 1 || !archive.IsCBZ(filepath.Join(dir, "issue.cbz")) {
+			t.Fatalf("%s: folder has %v", filename, all)
+		}
+		r, err := archive.Open(filepath.Join(dir, "issue.cbz"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if x := string(r.ComicInfoXML()); r.PageCount() != 3 || !strings.Contains(x, "The Title") || !strings.Contains(x, "Made Up") && !strings.Contains(x, "Test Series") {
+			t.Errorf("%s: %d pages, %s", filename, r.PageCount(), x)
+		}
+		r.Close()
+	}
+}

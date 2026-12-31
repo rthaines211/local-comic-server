@@ -14,15 +14,18 @@ import (
 const maxComicInfo = 16 << 20
 
 // ReadComicInfo returns a comic's ComicInfo.xml, nil when it has none. It
-// doesn't unpack the pages, as Open does for a CBR, so it can be asked of
+// doesn't keep the pages, as Open does for a CBR, so it can be asked of
 // every comic in a library.
 func ReadComicInfo(path string) ([]byte, error) {
-	switch strings.ToLower(filepath.Ext(path)) {
-	case ".cbz":
+	switch formatOf(path) {
+	case isZip:
+		if strings.EqualFold(filepath.Ext(path), ".cbr") {
+			return cbrComicInfo(path) // as Open does
+		}
 		return zipComicInfo(path)
-	case ".cbr":
+	case isRAR4, isRAR5, is7z, isTar:
 		return cbrComicInfo(path)
-	case ".pdf":
+	case isPDF:
 		return nil, nil
 	}
 	r, err := Open(path)

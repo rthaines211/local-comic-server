@@ -100,14 +100,14 @@ func TestReplacedCBRShowsItsNewPages(t *testing.T) {
 func TestConvertBringsEverythingAlong(t *testing.T) {
 	useCBRCache(t, t.TempDir())
 	src := filepath.Join(t.TempDir(), "Saga 001.cbr")
-	write(t, src, rar4([2]string{"B/10.jpg", "ten"}, [2]string{"B/2.jpg", "two"}, [2]string{"B/3.avif", "three"},
+	write(t, src, rar4([2]string{"B/10.jpg", "ten"}, [2]string{"B/2.jpg", "two"}, [2]string{"B/3.jxl", "three"},
 		[2]string{"B/4.JXL", "four"}, [2]string{"B/scan.txt", "by me"}, [2]string{"B/ComicInfo.xml", "<ComicInfo/>"},
-		[2]string{"__MACOSX/B/._2.jpg", "junk"}, [2]string{"B/._3.avif", "junk"}))
+		[2]string{"__MACOSX/B/._2.jpg", "junk"}, [2]string{"B/._3.jxl", "junk"}))
 	got, err := ConvertToCbz(src)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]string{"B/10.jpg": "ten", "B/2.jpg": "two", "B/3.avif": "three", "B/4.JXL": "four", "B/scan.txt": "by me", "ComicInfo.xml": "<ComicInfo/>"}
+	want := map[string]string{"B/10.jpg": "ten", "B/2.jpg": "two", "B/3.jxl": "three", "B/4.JXL": "four", "B/scan.txt": "by me", "ComicInfo.xml": "<ComicInfo/>"}
 	e := zipEntries(t, got)
 	for name, text := range want {
 		if e[name] != text {
@@ -178,7 +178,7 @@ func TestConvertRefusesWhatItCantReadInFull(t *testing.T) {
 		"cut in a header":           whole[:len(whole)-7-11-20],
 		"wrong byte in page 1":      flipped(500),
 		"wrong byte in page 2":      flipped(len(whole) - 7 - 3),
-		"only pages LCS can't show": rar4([2]string{"1.avif", "one"}, [2]string{"2.avif", "two"}),
+		"only pages LCS can't show": rar4([2]string{"1.jxl", "one"}, [2]string{"2.jxl", "two"}),
 		"RAR 5 cut":                 rar5[:len(rar5)*2/3],
 		"RAR 5 with a password":     read("rar5-locked.cbr"),
 		"RAR 5 page kept as a link": read("rar5-copies.cbr"), // rar a -oi1:1000, page 4 is page 1

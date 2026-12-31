@@ -16,6 +16,9 @@ func ImageEntryNames(path string) ([]string, error) {
 	var all []string
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".cbz":
+		if !IsCBZ(path) {
+			return nil, nil // didn't open when pages were numbered another way
+		}
 		zr, err := zip.OpenReader(path)
 		if err != nil {
 			return nil, err
@@ -31,8 +34,8 @@ func ImageEntryNames(path string) ([]string, error) {
 		}); err != nil {
 			return nil, err
 		}
-	case ".pdf", ".epub":
-		return nil, nil // their order never came from names
+	case ".pdf", ".epub", ".cb7", ".cbt":
+		return nil, nil // their order never came from names, or they didn't open then
 	default:
 		return nil, fmt.Errorf("unsupported format: %s", path)
 	}

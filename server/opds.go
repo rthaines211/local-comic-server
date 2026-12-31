@@ -422,8 +422,8 @@ func opdsPageCountKey(id string) string { return "opds:pages:" + id }
 
 // opdsPageCount returns an issue's page count without slow work: a cached
 // count, then (not for CBR) opening the file, which reads just its index, then
-// the reader's own total from reading progress. CBR counts aren't computed here
-// because opening a CBR may extract the whole archive; those issues get a
+// the reader's own total from reading progress. CBR, CB7 and CBT counts aren't computed
+// here because opening one may extract the whole archive; those issues get a
 // PSE link once they've been opened (progress or cache), and are always
 // downloadable.
 func (s *Server) opdsPageCount(id, filename string, p *store.Progress) int {
@@ -438,11 +438,11 @@ func (s *Server) opdsPageCount(id, filename string, p *store.Progress) int {
 	if p != nil {
 		total = p.TotalPages
 	}
-	if !strings.EqualFold(filepath.Ext(filename), ".cbz") && !archive.IsPDF(filename) && !archive.IsEPUB(filename) {
-		return total
-	}
 	abs, err := s.resolveComicPath(id)
 	if err != nil {
+		return total
+	}
+	if !archive.IsCBZ(abs) && !archive.IsPDF(filename) && !archive.IsEPUB(filename) {
 		return total
 	}
 	zr, err := archive.Open(abs)

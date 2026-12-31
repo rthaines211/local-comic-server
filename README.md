@@ -17,7 +17,7 @@ called Gutter Server until December 2026; the repository, the Docker image
 (`ghcr.io/rthaines211/gutter-server`), the Homebrew formula, the binary and
 the `GUTTER_*` settings keep that name, so existing installs need no changes.
 It scans a
-comics folder laid out as one folder per series, CBZ, CBR, PDF or comic ePUB files inside
+comics folder laid out as one folder per series, CBZ, CBR, CB7, CBT, PDF or comic ePUB files inside
 (`<comics>/<Series>/*.cbz`), serves pages and covers, and syncs reading
 progress. Libraries laid out for Komga or Kavita work as they are; see
 [How folders become series](#how-folders-become-series).
@@ -83,7 +83,7 @@ under their file names.
 
 | | |
 |---|---|
-| **Serves your library** | Scans one folder per series with CBZ, CBR, PDF or comic ePUB files inside, then serves pages and covers to your readers. It rescans every 30 minutes, or whenever you ask. |
+| **Serves your library** | Scans one folder per series with CBZ, CBR, CB7, CBT, PDF or comic ePUB files inside, then serves pages and covers to your readers. It rescans every 30 minutes, or whenever you ask. |
 | **Leaves your files alone** | The library is mounted read-only. Writing ComicInfo.xml back into your files is off unless you turn it on. |
 | **Knows your comics** | Reads ComicInfo.xml from your files. Looks series up with a free ComicVine API key, or in your own ComicVine dump with Metron and GCD as extras. You decide where it isn't sure. |
 | **Keeps your place** | Reading progress syncs between SpinRack and KOReader, in both directions. SpinRack also syncs bookmarks. |
@@ -107,7 +107,7 @@ Setup for each is in [OPDS and KOReader sync](docs/OPDS-KOREADER.md).
 
 1. Download [`compose.yaml`](compose.yaml).
 2. Edit it: point the comics path (`/path/to/your/comics`) at the folder that
-   holds one folder per series, with CBZ, CBR, PDF or comic ePUB files inside, and set `GUTTER_PASSWORD`
+   holds one folder per series, with CBZ, CBR, CB7, CBT, PDF or comic ePUB files inside, and set `GUTTER_PASSWORD`
    (the server refuses to start with the placeholder `change-me`).
 3. Start it:
 
