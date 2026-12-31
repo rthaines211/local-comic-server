@@ -62,6 +62,20 @@
 
 ### Fixed
 
+- **A series isn't matched to another of the same name without asking.** With a
+  ComicVine key, LCS could take the 1988 Wolverine for the 2003 one, or a
+  foreign edition for the original, because the right one was an issue short.
+  It now matches by itself only when nothing else of that name could be meant,
+  and leaves the rest for you to choose. Folders of collected editions are left
+  too: Vol. 2 was given issue 2's title. Matches you already have don't change.
+- **Matching carries on after an outage.** Five tries with no internet, with
+  ComicVine down or with the hour's requests used up gave a series up until the
+  next restart. Those no longer count, and it tries again within about an hour.
+- **A comic whose `ComicInfo.xml` can't be read opens.** SpinRack said it had no
+  pages.
+- **Two library folders that each hold, say, `Batman (2016)`.** The library
+  lists one of them, but renaming it, and opening its comics, went to whichever
+  folder came first. Both now use the one it lists.
 - Picking another series than the guess in Review kept the guess's issue
   titles and dates, and a file whose contents ComicVine knew couldn't be put in
   another series at all.
