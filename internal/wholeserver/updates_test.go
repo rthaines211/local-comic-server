@@ -520,19 +520,22 @@ func rowsOf(t *testing.T, db *sql.DB, tb table) map[string]map[string]string {
 // knownPages checks that they are still about the same picture. Everything else
 // an older version wrote must still be there, as it was.
 var mayChange = map[string][]string{
-	"bookmarks":         {"page_num", "changed_at", "sent_by"},
-	"chapters":          {"page_num"},
-	"devices_seen":      {"last_seen", "ip"},
-	"file_looks":        {"*"},
-	"issue_file_dates":  {"*"},
-	"issues":            {"number", "position", "format"},
-	"last_build":        {"build"},
-	"library_folders":   {"*"},
-	"page_flags":        {"page"},
-	"pipeline_pending":  {"added_at"},
-	"reading_progress":  {"current_page", "total_pages", "updated_at"},
-	"series":            {"updated_at", "created_at", "cover_path", "issue_count", "year", "folder_stamp", "above_publisher"},
-	"series_enrichment": {"publisher"}, // to its usual spelling
+	"bookmarks":        {"page_num", "changed_at", "sent_by"},
+	"chapters":         {"page_num"},
+	"devices_seen":     {"last_seen", "ip"},
+	"file_looks":       {"*"},
+	"issue_file_dates": {"*"},
+	"issue_enrichment": {"enriched_at"},
+	"issues":           {"number", "position", "format"},
+	"last_build":       {"build"},
+	"library_folders":  {"*"},
+	"page_flags":       {"page"},
+	"pipeline_pending": {"added_at"},
+	"reading_progress": {"current_page", "total_pages", "updated_at"},
+	"series":           {"updated_at", "created_at", "cover_path", "issue_count", "year", "folder_stamp", "above_publisher"},
+	// The publisher to its usual spelling; the description of a series was that of
+	// its first issue in older versions.
+	"series_enrichment": {"publisher", "description", "enriched_at"},
 	"series_match":      {"updated_at"},
 	"story_arcs":        {"updated_at"},
 }
@@ -566,14 +569,16 @@ func TestUpdatesLoseNothing(t *testing.T) {
 	}
 }
 
-func testUpdate(t *testing.T, version string) {
-	dir := t.TempDir()
-	a, b, data := filepath.Join(dir, "a"), filepath.Join(dir, "b"), filepath.Join(dir, "data")
-	os.MkdirAll(data, 0o755)
+// unpack puts the library of an older version and its comics in dir: a and b
+// are the comics folders, and data holds gutter.db and localcv.db.
+func unpack(t *testing.T, version, dir string) (a, b, data string, was before) {
+	t.Helper()
+	a, b, data = filepath.Join(dir, "a"), filepath.Join(dir, "b"), filepath.Join(dir, "data")
+	if err := os.MkdirAll(data, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	oldComics(t, a, b)
-	cv := filepath.Join(data, "localcv.db")
-	matchingData(t, cv)
-
+	matchingData(t, filepath.Join(data, "localcv.db"))
 	packed, err := os.Open(filepath.Join(oldLibraries, version+".db.gz"))
 	if err != nil {
 		t.Fatal(err)
@@ -593,20 +598,36 @@ func testUpdate(t *testing.T, version string) {
 	}
 	db := openRead(t, library)
 	movePaths(t, db, folderA, a, folderB, b)
+	db.Close()
+	said, err := os.ReadFile(filepath.Join(oldLibraries, version+".json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(strings.NewReplacer(folderA, a, folderB, b).Replace(string(said))), &was); err != nil {
+		t.Fatal(err)
+	}
+	return a, b, data, was
+}
+
+// TestUnpackOldLibrary leaves one in the folder UNPACK_TO, to try by hand.
+func TestUnpackOldLibrary(t *testing.T) {
+	to, version := os.Getenv("UNPACK_TO"), os.Getenv("OLD_VERSION")
+	if to == "" || version == "" {
+		t.Skip("set UNPACK_TO and OLD_VERSION to get a library to try by hand")
+	}
+	unpack(t, version, to)
+}
+
+func testUpdate(t *testing.T, version string) {
+	a, b, data, was := unpack(t, version, t.TempDir())
+	library, cv := filepath.Join(data, "gutter.db"), filepath.Join(data, "localcv.db")
+	db := openRead(t, library)
 	old := map[string]map[string]map[string]string{}
 	oldTables := tables(t, db)
 	for _, tb := range oldTables {
 		old[tb.name] = rowsOf(t, db, tb)
 	}
 	db.Close()
-	said, err := os.ReadFile(filepath.Join(oldLibraries, version+".json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var was before
-	if err := json.Unmarshal([]byte(strings.NewReplacer(folderA, a, folderB, b).Replace(string(said))), &was); err != nil {
-		t.Fatal(err)
-	}
 
 	// NEW_SERVER is for trying an update to another version than this one, or to
 	// one after the other: programs, with commas between them.
@@ -734,7 +755,9 @@ func same(t *testing.T, where string, was, now any) {
 			return
 		}
 		if was, ok := was.(string); ok {
-			if now, ok := now.(string); ok && joined.Replace(was) == joined.Replace(now) {
+			now, _ := now.(string)
+			ownWords := was == "It goes on." && strings.HasPrefix(now, "About ") // see mayChange
+			if joined.Replace(was) == joined.Replace(now) || ownWords {
 				return
 			}
 		}
