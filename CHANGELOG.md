@@ -4,6 +4,16 @@
 
 ### New
 
+- **Comics that were cut off open.** A CBZ, CBR or CBT whose download stopped
+  halfway shows the pages that arrived in full, and is listed as incomplete
+  instead of damaged. Put the complete file in its place and your reading place,
+  bookmarks and chapters stay with their pages. LCS never writes to such a file.
+- **One damaged page doesn't close a CBR.** The other pages open, and
+  `/comics/{id}/info` names the damaged one in `damaged_pages`. In a CBR that is
+  packed as one block ("solid") the pages after it are lost as well.
+- **A scan waits for files that are still being copied.** It leaves them for the
+  next scan, which comes by itself about a minute later, so a comic caught
+  halfway no longer shows up as damaged or without a cover.
 - **Smart lists find what they should.** "Genre contains Sci" found nothing,
   whatever you had. "Date added" went by the last scan or new cover, so old
   series came back as new; it now goes by the day the series was added. "Writer

@@ -39,6 +39,11 @@ type ComicInfo struct {
 	// ReadingDirection is "rtl" when the book itself says so (an ePUB can).
 	ReadingDirection string `xml:"-" json:"reading_direction,omitempty"`
 
+	// Incomplete says that the comic's file was cut off, so that pages are missing,
+	// and DamagedPages lists the pages that can't be shown, or not without a flaw.
+	Incomplete   bool  `xml:"-" json:"incomplete,omitempty"`
+	DamagedPages []int `xml:"-" json:"damaged_pages,omitempty"`
+
 	// RightToLeft is what a manga's details say. It isn't sent: SpinRack asks
 	// for ReadingDirection.
 	RightToLeft bool `xml:"-" json:"-"`

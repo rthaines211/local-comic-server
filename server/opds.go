@@ -20,6 +20,7 @@ package server
 // mounts Gutter under a sub-path is not supported.
 
 import (
+	"fmt"
 	"log"
 	"net/http"
 	"net/url"
@@ -418,7 +419,11 @@ func opdsFirstNonEmpty(vals ...string) string {
 	return ""
 }
 
-func opdsPageCountKey(id string) string { return "opds:pages:" + id }
+// opdsPageCountKey has the file's stamp: a complete copy can come in its place.
+func (s *Server) opdsPageCountKey(id string) string {
+	f := s.Store.IssueStamp(id)
+	return fmt.Sprintf("opds:pages:%s:%d:%d", id, f.Size, f.MTime)
+}
 
 // opdsPageCount returns an issue's page count without slow work: a cached
 // count, then (not for CBR) opening the file, which reads just its index, then
@@ -428,7 +433,7 @@ func opdsPageCountKey(id string) string { return "opds:pages:" + id }
 // downloadable.
 func (s *Server) opdsPageCount(id, filename string, p *store.Progress) int {
 	if s.Cache != nil {
-		if v, ok := s.Cache.Get(opdsPageCountKey(id)); ok {
+		if v, ok := s.Cache.Get(s.opdsPageCountKey(id)); ok {
 			if n, ok := v.(int); ok {
 				return n
 			}
@@ -452,7 +457,7 @@ func (s *Server) opdsPageCount(id, filename string, p *store.Progress) int {
 	n := zr.PageCount()
 	zr.Close()
 	if s.Cache != nil && n > 0 {
-		s.Cache.Set(opdsPageCountKey(id), n)
+		s.Cache.Set(s.opdsPageCountKey(id), n)
 	}
 	return n
 }
