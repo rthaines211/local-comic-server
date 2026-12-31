@@ -6,16 +6,26 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/rthaines211/gutter-server/cache"
+	"github.com/rthaines211/gutter-server/store"
 )
 
 func TestLogsPageShowsServerMessages(t *testing.T) {
-	e := newReviewEnv(t)
-	e.a.ServerLog = NewLineRing(1000)
-	e.a.RequestLog = NewRequestLog(10)
-	e.a.ServerLog.Write([]byte("2026/12/31 10:00:00 serving 12 series from database\n" +
+	st, err := store.NewStore(t.TempDir() + "/app.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	a, err := New(st, cache.NewLRU(16), []string{t.TempDir()}, "", "", 8081, NewRequestLog(10), NewScanState())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.ServerLog = NewLineRing(1000)
+	a.ServerLog.Write([]byte("2026/12/31 10:00:00 serving 12 series from database\n" +
 		"2026/12/31 10:00:01 scheduled scan failed: open /comics: permission denied\n"))
-	e.a.RequestLog.Add(LogEntry{Timestamp: time.Now(), Method: "GET", Path: "/some/page", StatusCode: 200})
-	mux := newTestMux(e.a)
+	a.RequestLog.Add(LogEntry{Timestamp: time.Now(), Method: "GET", Path: "/some/page", StatusCode: 200})
+	mux := newTestMux(a)
 	page := func(q string) string {
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, httptest.NewRequest("GET", "/_admin/logs"+q, nil))
