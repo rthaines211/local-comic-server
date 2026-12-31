@@ -90,8 +90,14 @@ func readDetails(st *store.Store, atOnce int, stop func() bool) error {
 			}
 			failures[root] = 0
 			if d.Problem == "" || d.Problem == archive.Incomplete {
+				was, _, err := st.FileRead(iss.ID)
+				// Only another date is the same comic copied to another disk.
+				swapped := err == nil && was.Size > 0 && was.Size != statStamp(path).Size
 				pages = append(pages, func() {
 					notePages(st, iss.ID, path, statStamp(path), d.Problem == archive.Incomplete)
+					if swapped && d.Problem == "" {
+						fitPlace(st, iss.ID, path)
+					}
 				})
 			}
 			details[iss.ID] = d // only its Problem, for a damaged comic, until it changes
@@ -228,7 +234,7 @@ func readFileDetails(path string) (d store.FileDetails, ok bool) {
 		data, err := archive.Inspect(path)
 		problem := ""
 		if err != nil {
-			if problem = whyNot(path, err); problem == missing || problem == driveAway {
+			if problem = whyNot(path, err); problem == missing || problem == driveAway || problem == driveStuck {
 				ch <- result{}
 				return
 			}

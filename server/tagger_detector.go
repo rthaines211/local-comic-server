@@ -50,12 +50,13 @@ func (s *Server) Detect(comicID string) ([]tagger.DetectedChapter, error) {
 	cached.mu.RUnlock()
 
 	if s.ocrRunner != nil {
+		textKey := ocrTextKey(comicID, absPath) // before it is read
 		pageAt := func(i int) (io.ReadCloser, error) {
 			rc, _, err := cached.pageAt(i)
 			return rc, err
 		}
 		if textMap, err := ocr.OCRComic(context.Background(), pageCount, pageAt, s.ocrRunner); err == nil {
-			s.Cache.Set("ocrtext:"+comicID, textMap)
+			s.Cache.Set(textKey, textMap)
 		}
 	}
 	out := []tagger.DetectedChapter{}

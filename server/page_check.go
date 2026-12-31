@@ -259,7 +259,7 @@ func checkOnce(ctx context.Context, path string) (found archive.PageCheck, code 
 		return found, driveError, true // the drive is there, and can't read this
 	}
 	switch code := whyNot(path, err); code {
-	case "", driveAway, missing, noAccess, diskFull, archive.Slow:
+	case "", driveAway, driveStuck, missing, noAccess, diskFull, archive.Slow:
 		log.Printf("page check: couldn't read %s: %v", path, err)
 		return found, "", false
 	default:

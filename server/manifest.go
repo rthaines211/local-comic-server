@@ -3,8 +3,6 @@ package server
 import (
 	"encoding/json"
 	"net/http"
-	"os"
-	"strconv"
 )
 
 type manifestPage struct {
@@ -20,12 +18,12 @@ func (s *Server) HandleComicManifest(w http.ResponseWriter, r *http.Request) {
 		s.writeNotFound(w, id, err)
 		return
 	}
-	st, err := os.Stat(absPath)
-	if err != nil {
-		writeJSONError(w, http.StatusNotFound, err.Error())
+	stamp := fileStamp(absPath)
+	if stamp == "" {
+		writeJSONError(w, http.StatusNotFound, "comic not found")
 		return
 	}
-	key := "manifest:" + id + ":" + strconv.FormatInt(st.ModTime().UnixNano(), 10)
+	key := "manifest:" + id + ":" + stamp
 	pages, ok := s.Cache.Get(key)
 	if !ok {
 		cached, err := getArchive(absPath)
