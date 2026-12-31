@@ -65,7 +65,7 @@ func (s *Server) syncExtras(resp *SyncResponse, r *http.Request, with []string, 
 			resp.Moved = &SyncMoved{comics, series}
 		}
 	}
-	if slices.Contains(with, "bookmarks") {
+	if slices.Contains(with, "bookmarks") && !isGuest(r) { // they are the owner's
 		changed, err := s.Store.BookmarksSince(since)
 		if err != nil {
 			return err

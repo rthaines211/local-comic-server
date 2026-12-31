@@ -138,7 +138,7 @@ func (s *Store) ListVineTags(seriesID string) (map[string]VineTag, error) {
 
 // requeueUnsure has a series looked up again that LCS had to ask a person about.
 // What a person decided has no last attempt.
-const requeueUnsure = `UPDATE enrichment_state SET status = 'queued', attempts = 0, last_attempt_at = 0
+const requeueUnsure = `UPDATE enrichment_state SET status = 'queued', attempts = 0, last_attempt_at = 0, failure = ''
 	WHERE series_id = ? AND status IN ('pending_review', 'unmatched') AND last_attempt_at > 0`
 
 func (s *Store) RequeueUnsure(seriesID string) error {

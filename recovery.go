@@ -50,7 +50,7 @@ func openLibrary(cfg *config.Config, now time.Time) (*store.Store, error) {
 		if err != nil {
 			log.Printf("store: reading places from the damaged library: %v", err)
 		}
-		if err := db.ForgetLastScan(); err != nil { // the copy doesn't know what came since
+		if err := db.CameBack(now, false); err != nil { // the copy doesn't know what came since
 			log.Printf("store: %v", err)
 		}
 		n := libraryNotice(rec, places, now)

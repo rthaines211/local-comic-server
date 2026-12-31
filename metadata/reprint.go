@@ -1,6 +1,10 @@
 package metadata
 
-import "strings"
+import (
+	"path/filepath"
+	"regexp"
+	"strings"
+)
 
 // International houses that reprint US comics with identical digital pages.
 // A first-page hash pointing into one of these volumes is a doppelgänger, not
@@ -57,4 +61,24 @@ func ReprintPublisher(name string) bool {
 		}
 	}
 	return false
+}
+
+var (
+	// Signs of an edition in another language, in the brackets of a name or as
+	// the French number their books: "Saga T01".
+	bracketRe  = regexp.MustCompile(`\(([^)]*)\)|\[([^\]]*)\]`)
+	languageRe = regexp.MustCompile(`(?i)^(?:fr|fra|vf|ger|deu|de|ita?|esp?|spa|por|pt|pt-br|nl|pol)$|` +
+		`\b(?:french|fran[cç]aise?|german|deutsch|italiano?|spanish|espa[nñ]ol|castellano|portugu[eê]se?|dutch|polish)(?:\P{L}|$)`)
+	tomeRe = regexp.MustCompile(`(?i)(?:^|\s)(?:T\d\d|tome\s*\d+)(?:\s|$)`)
+)
+
+// ForeignName is whether the name of a folder or file says that it is an edition in
+// another language: "Saga (2012) (French)", "Saga T01.cbz".
+func ForeignName(name string) bool {
+	for _, m := range bracketRe.FindAllStringSubmatch(name, -1) {
+		if in := strings.TrimSpace(m[1] + m[2]); languageRe.MatchString(in) || ReprintPublisher(in) {
+			return true
+		}
+	}
+	return tomeRe.MatchString(strings.TrimSuffix(name, filepath.Ext(name)))
 }

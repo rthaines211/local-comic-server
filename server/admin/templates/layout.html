@@ -25,6 +25,7 @@
       <kbd>⌘K</kbd>
     </div>
 
+    {{if not .InApp}}
     <div class="sidebar-nav">
       <div class="nav-section-label" style="padding:8px 10px 6px">Manage</div>
       <div class="nav-section">
@@ -70,6 +71,7 @@
       </div>
     </div>
 
+    {{end}}
     <div class="sidebar-footer">
       <div class="card-sm" style="display:flex;align-items:center;gap:10px">
         <span class="status-dot status-dot-green status-dot-pulse" style="width:8px;height:8px"></span>
@@ -92,7 +94,7 @@
           <span class="status-dot status-dot-green" style="width:8px;height:8px"></span>
           <span>ONLINE · :{{.Port}}</span>
         </div>
-        <a href="/_admin/config" class="mobile-only btn-icon" style="display:flex;align-items:center;justify-content:center">{{icon "cog" 18}}</a>
+        {{if not .InApp}}<a href="/_admin/config" class="mobile-only btn-icon" style="display:flex;align-items:center;justify-content:center">{{icon "cog" 18}}</a>{{end}}
       </div>
     </header>
 
@@ -102,6 +104,7 @@
   </div>
 
   <!-- Mobile bottom tab bar -->
+  {{if not .InApp}}
   <nav class="tab-bar">
     <a href="/_admin/" class="tab-item {{if eq .ActivePage "overview"}}active{{end}}">
       {{icon "dashboard" 21}}
@@ -122,6 +125,7 @@
     </a>
     {{end}}
   </nav>
+  {{end}}
 
 </div>
 <script src="/_admin/static/app.js"></script>

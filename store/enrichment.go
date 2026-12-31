@@ -59,6 +59,7 @@ type EnrichmentState struct {
 	ChosenVolumeID int
 	Attempts       int
 	LastAttemptAt  int64
+	Failure        string // why looking it up was given up, '' when it wasn't
 }
 
 // EnqueueMissingEnrichment inserts a 'queued' state row for every series
@@ -90,6 +91,20 @@ func againAfter(attempts int) time.Duration { return askAgain << min(max(attempt
 // enrichmentDue is when a queued series may be tried, in unix ms.
 const enrichmentDue = `last_attempt_at + (60000 << (2 * attempts))`
 
+// maxAttempts is how many times a lookup may fail for a reason of the series' own
+// before it goes to the Inbox.
+const maxAttempts = "5"
+
+// GiveUpEnrichment puts a queued series that failed maxAttempts times in the
+// Inbox, with why. It is looked up again later like one that had no match, with
+// the volume a person chose for it, if any. It does nothing before the last try.
+func (s *Store) GiveUpEnrichment(seriesID, why string) error {
+	_, err := s.db.Exec(`UPDATE enrichment_state SET failure = ?, attempts = 1,
+			status = CASE WHEN candidates IN ('', '[]') THEN 'unmatched' ELSE 'pending_review' END
+		WHERE series_id = ? AND status = 'queued' AND attempts >= `+maxAttempts, why, seriesID)
+	return err
+}
+
 // NextQueuedEnrichment returns the oldest eligible queued row, honoring
 // exponential backoff (60s << 2*attempts) and a 5-attempt cap, or else a series
 // that is to be asked about again. With onlyRead it passes over series with
@@ -100,9 +115,9 @@ const enrichmentDue = `last_attempt_at + (60000 << (2 * attempts))`
 func (s *Store) NextQueuedEnrichment(nowMs int64, onlyRead bool) (*EnrichmentState, error) {
 	var e EnrichmentState
 	err := s.db.QueryRow(`
-		SELECT series_id, status, candidates, chosen_volume_id, attempts, last_attempt_at
+		SELECT series_id, status, candidates, chosen_volume_id, attempts, last_attempt_at, failure
 		FROM enrichment_state
-		WHERE (status = 'queued' AND attempts < 5 AND `+enrichmentDue+` <= ?1
+		WHERE (status = 'queued' AND attempts < `+maxAttempts+` AND `+enrichmentDue+` <= ?1
 		       OR status = 'unmatched' AND last_attempt_at > 0 AND `+againAt+` <= ?1)
 		  AND (NOT ?2 OR chosen_volume_id <> 0 OR EXISTS (
 		       SELECT 1 FROM issues WHERE series_id = enrichment_state.series_id) AND NOT EXISTS (
@@ -110,7 +125,7 @@ func (s *Store) NextQueuedEnrichment(nowMs int64, onlyRead bool) (*EnrichmentSta
 		       WHERE i.series_id = enrichment_state.series_id AND `+unreadFile+`))
 		ORDER BY status = 'unmatched', chosen_volume_id = 0, last_attempt_at ASC, series_id ASC
 		LIMIT 1
-	`, nowMs, onlyRead).Scan(&e.SeriesID, &e.Status, &e.Candidates, &e.ChosenVolumeID, &e.Attempts, &e.LastAttemptAt)
+	`, nowMs, onlyRead).Scan(&e.SeriesID, &e.Status, &e.Candidates, &e.ChosenVolumeID, &e.Attempts, &e.LastAttemptAt, &e.Failure)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -123,9 +138,9 @@ func (s *Store) NextQueuedEnrichment(nowMs int64, onlyRead bool) (*EnrichmentSta
 func (s *Store) GetEnrichmentState(seriesID string) (*EnrichmentState, error) {
 	var e EnrichmentState
 	err := s.db.QueryRow(`
-		SELECT series_id, status, candidates, chosen_volume_id, attempts, last_attempt_at
+		SELECT series_id, status, candidates, chosen_volume_id, attempts, last_attempt_at, failure
 		FROM enrichment_state WHERE series_id = ?
-	`, seriesID).Scan(&e.SeriesID, &e.Status, &e.Candidates, &e.ChosenVolumeID, &e.Attempts, &e.LastAttemptAt)
+	`, seriesID).Scan(&e.SeriesID, &e.Status, &e.Candidates, &e.ChosenVolumeID, &e.Attempts, &e.LastAttemptAt, &e.Failure)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -170,7 +185,7 @@ func (s *Store) ForgiveEnrichmentAttempt(was *EnrichmentState, nowMs int64) erro
 }
 
 func (s *Store) SetEnrichmentStatus(seriesID, status string) error {
-	res, err := s.db.Exec(`UPDATE enrichment_state SET status = ? WHERE series_id = ?`, status, seriesID)
+	res, err := s.db.Exec(`UPDATE enrichment_state SET status = ?, failure = '' WHERE series_id = ?`, status, seriesID)
 	if err != nil {
 		return err
 	}
@@ -182,7 +197,7 @@ func (s *Store) SetEnrichmentStatus(seriesID, status string) error {
 
 func (s *Store) SetEnrichmentCandidates(seriesID, candidatesJSON string) error {
 	res, err := s.db.Exec(`
-		UPDATE enrichment_state SET status = 'pending_review', candidates = ?
+		UPDATE enrichment_state SET status = 'pending_review', candidates = ?, failure = ''
 		WHERE series_id = ?
 	`, candidatesJSON, seriesID)
 	if err != nil {
@@ -199,7 +214,7 @@ func (s *Store) SetEnrichmentCandidates(seriesID, candidatesJSON string) error {
 func (s *Store) SetEnrichmentChosen(seriesID string, volumeID int) error {
 	res, err := s.db.Exec(`
 		UPDATE enrichment_state
-		SET status = 'queued', chosen_volume_id = ?, attempts = 0, last_attempt_at = 0
+		SET status = 'queued', chosen_volume_id = ?, attempts = 0, last_attempt_at = 0, failure = ''
 		WHERE series_id = ?
 	`, volumeID, seriesID)
 	if err != nil {
@@ -219,14 +234,18 @@ func (s *Store) SetEnrichmentState(seriesID, status string, volumeID int) error 
 		INSERT INTO enrichment_state (series_id, status, chosen_volume_id) VALUES (?, ?, ?)
 		ON CONFLICT(series_id) DO UPDATE SET
 			status = excluded.status, chosen_volume_id = excluded.chosen_volume_id,
-			attempts = 0, last_attempt_at = 0
+			attempts = 0, last_attempt_at = 0, failure = ''
 	`, seriesID, status, volumeID)
 	return err
 }
 
 // ResetEnrichmentAttempts lets queued series that ran out of attempts try
-// again: a new key, or a connection that is back, may answer them.
+// again: a new key, or a connection that is back, may answer them. One in the
+// Inbox for failing stays there meanwhile.
 func (s *Store) ResetEnrichmentAttempts() error {
+	if _, err := s.db.Exec(`UPDATE enrichment_state SET last_attempt_at = 1 WHERE status = 'unmatched' AND failure <> ''`); err != nil {
+		return err
+	}
 	_, err := s.db.Exec(`UPDATE enrichment_state SET attempts = 0, last_attempt_at = 0 WHERE status = 'queued' AND attempts > 0`)
 	return err
 }
@@ -284,7 +303,7 @@ func (s *Store) RequeueEnrichment(seriesID string) error {
 		INSERT INTO enrichment_state (series_id, status) VALUES (?, 'queued')
 		ON CONFLICT(series_id) DO UPDATE SET
 			status = 'queued', candidates = '[]', chosen_volume_id = 0,
-			attempts = 0, last_attempt_at = 0
+			attempts = 0, last_attempt_at = 0, failure = ''
 	`, seriesID)
 	return err
 }
@@ -326,7 +345,7 @@ func (s *Store) EnrichmentProgress() (total, waiting int, due int64, err error) 
 	err = s.db.QueryRow(`
 		SELECT (SELECT COUNT(*) FROM series), COUNT(*), COALESCE(MIN(COALESCE(`+enrichmentDue+`, 0)), 0)
 		FROM series se LEFT JOIN enrichment_state es ON es.series_id = se.id
-		WHERE es.status IS NULL OR es.status = 'queued' AND es.attempts < 5
+		WHERE es.status IS NULL OR es.status = 'queued' AND es.attempts < `+maxAttempts+`
 	`).Scan(&total, &waiting, &due)
 	return total, waiting, due, err
 }
@@ -381,7 +400,7 @@ func (s *Store) listEnrichmentStates(statuses ...string) ([]EnrichmentState, err
 		args[i] = st
 	}
 	rows, err := s.db.Query(`
-		SELECT series_id, status, candidates, chosen_volume_id, attempts, last_attempt_at
+		SELECT series_id, status, candidates, chosen_volume_id, attempts, last_attempt_at, failure
 		FROM enrichment_state WHERE status IN (?`+strings.Repeat(",?", len(statuses)-1)+`)
 		ORDER BY series_id ASC
 	`, args...)
@@ -392,7 +411,7 @@ func (s *Store) listEnrichmentStates(statuses ...string) ([]EnrichmentState, err
 	var list []EnrichmentState
 	for rows.Next() {
 		var e EnrichmentState
-		if err := rows.Scan(&e.SeriesID, &e.Status, &e.Candidates, &e.ChosenVolumeID, &e.Attempts, &e.LastAttemptAt); err != nil {
+		if err := rows.Scan(&e.SeriesID, &e.Status, &e.Candidates, &e.ChosenVolumeID, &e.Attempts, &e.LastAttemptAt, &e.Failure); err != nil {
 			return nil, err
 		}
 		list = append(list, e)

@@ -19,13 +19,24 @@
 - **Status checks leave your drives alone.** The one SpinRack makes every 30
   seconds no longer looks in the comics folder, and `/healthz` answers within
   about three seconds when a network drive hangs.
-- **After a copy is restored**, devices get the whole library again, not only what
-  changed since they last asked.
 - **For the next SpinRack:** `GET /sync?with=moved,bookmarks,lists,restore` also
   gives renamed ids, bookmarks, collections and smart lists with their series, and
   says when the library is an older copy. `POST /bookmarks` takes bookmarks that
   were added or removed. A queue or reading order can be sent with a `base`, what
   it was before the change.
+- **A guest password.** Someone who signs in with it reads your comics and can't
+  change anything: no names, matches, deletions, reading lists or places. They
+  don't see your places or history either.
+- **Back up and restore.** `-backup <file>` saves the library anywhere, also while
+  LCS runs, and `-restore <file>` puts it back, on another computer too. The
+  library it replaces is always kept, and so are newer reading places.
+- **Smaller pages on request.** `?width=1200` on a page's address gives it that
+  wide, for a slow connection.
+- **After going back to a copy of the library** devices get all of it again.
+  Before, they kept showing what had changed since the copy. This works too
+  when you put the file back yourself.
+- **One tap from the server's page to SpinRack.** Open that page in Safari on an
+  iPhone or iPad and a bar at its top gets SpinRack from the App Store, or opens it.
 - **A faster first scan of a network drive.** With 10,000 comics on a slow drive it
   takes about a third less time: LCS asked the drive for the date of each comic
   more than once.
@@ -430,6 +441,26 @@
 
 ### Fixed
 
+- **A series that can't be looked up waits in the Inbox and says why.** After five
+  errors it counted as still being looked up for good. LCS also tries it again at
+  every start and every few weeks (`reason` in `GET /review`).
+- **More names match without asking.** "2000AD" is 2000 AD and "X23" is X-23,
+  "Spiderman (2016)" is known for Spider-Man, and "[2016]", "(2016-)" and "v2016" in
+  a folder's name are the year it began, like "(2016)". A test of 200 names counts
+  how many match by themselves: `go test ./enrichment -run TestTwoHundredNames -v`.
+- **A new number brings its own title.** Changing a comic from 12 to 13 left it with
+  the title, story and date of 12. What someone typed stays.
+- **Story text without the table of covers.** Many ComicVine summaries end with a list
+  of covers and who drew them, which ran on behind the story as loose words.
+- **Searching a matching data file finds the same with and without "The".**
+- **A matching data file no longer guesses the German edition.** For a folder with
+  the year that a translation began, it guessed that one ("Absolute Superman (2025)").
+  Editions in another language are only guessed when nothing else fits, or when the
+  comics are one.
+- **Two writers in one box are two people** on the creators list, also those typed
+  before the last version.
+- **An answer from ComicVine that was cut off on disk is asked for again**, and is
+  saved in one step.
 - **A match run without a matching data file is refused.** `POST /admin/match/run`
   with only a ComicVine key ended the whole server. LCS and SpinRack never ask for
   it; a script could.

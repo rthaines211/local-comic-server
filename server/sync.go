@@ -112,6 +112,31 @@ func (s *Server) HandleSync(w http.ResponseWriter, r *http.Request) {
 	if err != nil || sinceMs < 0 {
 		sinceMs = 0
 	}
+	serverTime := time.Now().UnixMilli()
+	with := strings.Split(r.URL.Query().Get("with"), ",")
+	// The library went back to a copy after this device synced. LCS did that
+	// itself (CameBackAt), or found it out from the time the device has.
+	restored, itsPlaces, err := s.Store.CameBackAt()
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	known := sinceMs > 0 && !restored.IsZero() && sinceMs <= restored.UnixMilli()
+	back := known
+	if !known {
+		if back, err = s.Store.WentBack(sinceMs, serverTime); err != nil {
+			writeInternalError(w, err)
+			return
+		}
+	}
+	if back && !(known && itsPlaces) && !isGuest(r) && slices.Contains(with, "restore") {
+		s.sendWentBack(w)
+		return
+	}
+	if known {
+		// What the device has may be newer than what is true here now.
+		sinceMs = 0
+	}
 	since := sinceMs / 1000
 	if since > 0 {
 		// 1s overlap: updated_at has second resolution, so a write in the same
@@ -119,16 +144,8 @@ func (s *Server) HandleSync(w http.ResponseWriter, r *http.Request) {
 		// upserts are idempotent, so re-sending is harmless.
 		since--
 	}
-	serverTime := time.Now().UnixMilli()
-	with := strings.Split(r.URL.Query().Get("with"), ",")
 	seriesSince := since
-	if back, err := s.Store.WentBack(sinceMs, serverTime); err != nil {
-		writeInternalError(w, err)
-		return
-	} else if back && slices.Contains(with, "restore") {
-		s.sendWentBack(w)
-		return
-	} else if back {
+	if back {
 		// An app that can't send what it has gets the comics again. What was
 		// read or put in a list since that copy is only there, so that stays.
 		seriesSince = 0
@@ -179,7 +196,7 @@ func (s *Server) HandleSync(w http.ResponseWriter, r *http.Request) {
 			Year:       series.Year,
 			CreatedAt:  series.CreatedAt.UTC().Format(time.RFC3339),
 			UpdatedAt:  series.UpdatedAt.UTC().Format(time.RFC3339),
-			Issues:     s.buildIssueList(series),
+			Issues:     s.issuesFor(r, series),
 
 			Description:  comicvine.StripHTML(series.Description),
 			annualFields: s.annualFieldsFor(series, annualLinks),
@@ -236,6 +253,10 @@ func (s *Server) HandleSync(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	progressIDs, err := s.Store.ListProgressComicIDs()
+	if isGuest(r) {
+		progressOut = progressOut[:0]
+		progressIDs, err = s.Store.ListIssueIDs() // see guest.go
+	}
 	if err != nil {
 		writeInternalError(w, err)
 		return
@@ -339,6 +360,8 @@ func (s *Server) HandleSync(w http.ResponseWriter, r *http.Request) {
 		writeInternalError(w, err)
 		return
 	}
-	s.noteSentLists(r, sinceMs, &resp)
+	if !isGuest(r) { // whose changes are refused
+		s.noteSentLists(r, sinceMs, &resp)
+	}
 	json.NewEncoder(w).Encode(resp)
 }

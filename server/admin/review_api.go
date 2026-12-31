@@ -34,6 +34,8 @@ type ReviewItem struct {
 	// Likely says the guess is nearly sure, so it can be accepted with others in
 	// one go (POST /review/accept).
 	Likely bool `json:"likely,omitempty"`
+	// Reason says, to a person, why LCS couldn't look the series up; "" when it could.
+	Reason string `json:"reason,omitempty"`
 	// Candidates are the volumes it could be, likeliest first; only when
 	// matching works from a ComicVine key alone.
 	Candidates []VolumeHit `json:"candidates,omitempty"`

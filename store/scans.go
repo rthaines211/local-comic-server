@@ -29,3 +29,26 @@ func (s *Store) LastScan() (time.Time, error) {
 	}
 	return time.UnixMilli(ms), nil
 }
+
+// CameBack notes that this library file took the place of a newer one: the next
+// scan is due now, and devices get everything again. With itsPlaces the copy's
+// reading places are the ones to keep, so no device is asked for its newer ones.
+func (s *Store) CameBack(at time.Time, itsPlaces bool) error {
+	if _, err := s.db.Exec(`INSERT OR REPLACE INTO restored (one, at, places) VALUES (1, ?, ?)`, at.UnixMilli(), itsPlaces); err != nil {
+		return err
+	}
+	return s.ForgetLastScan()
+}
+
+// CameBackAt is when that was; zero for never.
+func (s *Store) CameBackAt() (at time.Time, itsPlaces bool, err error) {
+	var ms int64
+	err = s.db.QueryRow(`SELECT at, places FROM restored`).Scan(&ms, &itsPlaces)
+	if err == sql.ErrNoRows {
+		return time.Time{}, false, nil
+	}
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	return time.UnixMilli(ms), itsPlaces, nil
+}

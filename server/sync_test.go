@@ -75,6 +75,39 @@ func syncedLongAfter(t *testing.T, srv *Server) int64 {
 	return time.Now().UnixMilli()
 }
 
+// After the library went back to a copy, a device that synced since that copy
+// was made has things that aren't true any more, and is told everything. An app
+// that can is first asked for what it has, unless the owner chose the copy's
+// places.
+func TestSyncAfterARestoreSendsEverything(t *testing.T) {
+	srv, _ := setupLibraryTest(t)
+	syncedLongAfter(t, srv)
+	back := time.Now().Add(-time.Minute)
+	for _, itsPlaces := range []bool{false, true} {
+		if err := srv.Store.CameBack(back, itsPlaces); err != nil {
+			t.Fatal(err)
+		}
+		for _, with := range []string{"", "&with=restore"} {
+			for after, want := range map[time.Duration]int{-30 * time.Second: 2, 30 * time.Second: 0} {
+				w := httptest.NewRecorder()
+				srv.HandleSync(w, httptest.NewRequest("GET", fmt.Sprintf("/sync?since=%d%s", back.Add(after).UnixMilli(), with), nil))
+				var resp struct {
+					SyncResponse
+					WentBack bool `json:"went_back"`
+				}
+				err := json.NewDecoder(w.Body).Decode(&resp)
+				asks := with != "" && !itsPlaces && after < 0
+				if asks {
+					want = 0
+				}
+				if err != nil || len(resp.Series) != want || resp.WentBack != asks {
+					t.Errorf("synced %v after (its places %v, %q): %d series, want %d, went back %v (%v)", after, itsPlaces, with, len(resp.Series), want, resp.WentBack, err)
+				}
+			}
+		}
+	}
+}
+
 // TestSyncStripsHTMLFromDescription verifies the /sync endpoint (the mobile
 // client's primary sync path) strips HTML from series_enrichment.description,
 // same as the /library endpoints. The offline-dump path stores this raw.

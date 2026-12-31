@@ -24,6 +24,15 @@ device is its address; behind a proxy on the same computer, the last address in
 all devices share one address, and those that signed in before keep working if
 they send `X-Device-ID`, as SpinRack does.
 
+### Guest password
+
+`GUTTER_GUEST_PASSWORD` is a second password for people you lend your comics to.
+With it a device reads and downloads everything, and every change is refused with
+405: names, matches, reading lists, settings, and also reading places, which stay
+on the guest's own device. Guests don't see your places, history or devices, and
+can't open `/_admin/` or use KOReader sync. Use another word than your own
+password. Leave it out to have no guests.
+
 ## Damaged files
 
 LCS checks its library file at each start. When it is damaged, the newest good
@@ -44,6 +53,7 @@ Both are told on the status page and in `notices` of `GET
 | Variable | Default | Meaning |
 |---|---|---|
 | `GUTTER_PASSWORD` | none | Password for every endpoint. Required unless `GUTTER_AUTH=off`. `change-me` (the compose placeholder) is refused. |
+| `GUTTER_GUEST_PASSWORD` | none | A second password that only reads. See [Guest password](#guest-password). |
 | `GUTTER_API_KEY` | none | Optional bearer token for scripts. |
 | `GUTTER_AUTH` | unset | `off` disables authentication. Only for a trusted private network. |
 | `GUTTER_COMICVINE_KEY` | none | ComicVine API key. Looks series up on ComicVine; see [Metadata](#metadata). |
@@ -86,7 +96,7 @@ app starts it and sets these itself; set them only to run it by hand.
 | `metron_user`, `metron_pass` | unset | Same as the `GUTTER_METRON_*` variables. |
 | `writeback_disabled` | `true` | `false` turns on metadata writeback (also needs a read-write mount). |
 | `auto_pipeline` | `false` | After each scheduled scan, match, enrich and write back the new or changed series. |
-| `password`, `api_key` | unset | Same as `GUTTER_PASSWORD` and `GUTTER_API_KEY`. Prefer the env vars. |
+| `password`, `guest_password`, `api_key` | unset | Same as `GUTTER_PASSWORD`, `GUTTER_GUEST_PASSWORD` and `GUTTER_API_KEY`. Prefer the env vars. |
 
 See [`config.example.yaml`](../config.example.yaml).
 
@@ -174,6 +184,12 @@ or preview.
 A CBZ with whole comics in it, and no more loose pictures than comics, is a pack:
 it opens as one comic with a chapter for each. It is unpacked into the disk cache
 like a CBR. A comic in it that can't be read is left out, with a line in the log.
+
+`/comics/{id}/pages/{n}?width=1200` gives a page 1200 pixels wide, as a JPEG,
+which takes a fraction of the data of a large scan. A spread (wider than tall)
+comes twice as wide, so each of its two pages is as sharp as the others. The page
+comes as it is when it is no wider, or when the smaller one would be no less data.
+The least is 320.
 
 AVIF pages are sent as they
 are: iPads and iPhones show them, and so do Macs and today's browsers, but another
@@ -291,11 +307,8 @@ anything, to `db-backups/gutter-before-update-<date>.db` beside `gutter.db`. The
 last three are kept. To go back:
 
 1. Stop LCS.
-2. Move `gutter.db`, `gutter.db-wal` and `gutter.db-shm` out of the folder (the
-   last two may not be there). Leaving the old `-wal` in place can damage the
-   copy.
-3. Copy the dated file to `gutter.db`.
-4. Start the older version.
+2. [Restore](#backups) the dated file.
+3. Start the older version.
 
 Anything you read or changed after the update isn't in the copy. If the copy
 can't be made, for example on a full disk, LCS says so in its log and starts
@@ -306,10 +319,31 @@ anyway.
 LCS copies its library file every night after 3:00, or as soon after that as
 it runs, to `db-backups/gutter-nightly-<date>.db` beside `gutter.db`. Each copy
 is checked, and the last seven are kept. An empty or damaged library makes no
-copy, so it can't push the good ones out. To go back to one, follow
-[the steps above](#going-back-to-an-older-version) with the version you have.
-They are on the same disk as the library: for a disk that breaks, copy the
-folder somewhere else too.
+copy, so it can't push the good ones out. To go back to one, restore it
+as below.
+They are on the same disk as the library: for a disk that breaks, make a backup
+somewhere else too.
+
+To make one, also while LCS runs:
+
+```sh
+gutter-server -config /data/config.yaml -backup /somewhere/else/my-library.db
+```
+
+To go back to it, or to any file in `db-backups`, stop LCS and run:
+
+```sh
+gutter-server -config /data/config.yaml -restore /somewhere/else/my-library.db
+```
+
+It holds matches, reading places, lists, collections and history, and not the
+comics, covers, passwords or `config.yaml`. LCS checks the file before it changes
+anything, and keeps the library it replaces in
+`db-backups/gutter-before-restore-<date>.db`, which it never removes. Reading
+places newer than the backup's stay; `-backup-places` goes back to the backup's.
+The next scan adds comics that came since, and every device gets the whole library
+at its next sync. In the LCS Mac app these are Settings → Advanced → Back Up Now
+and Restore.
 
 Everything LCS keeps is in the `/data` directory (`./data` in the compose
 file). Stop the container before copying it (`docker compose stop`), and never
