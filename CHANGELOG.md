@@ -4,6 +4,11 @@
 
 ### New
 
+- **It says why it can't start.** When the server stops by itself, the last line
+  of its log is the reason in plain words and what to do: the disk is full, the
+  port is taken, a folder can't be opened.
+- **The log holds what matters.** The status checks that apps make every few
+  seconds are left out, unless one fails.
 - **The server's own page shows an address that works.** Opened on the computer
   LCS runs on, it told you to type `localhost` into your iPad. Now it shows the
   computer's address on your network. Its App Store and website links are
