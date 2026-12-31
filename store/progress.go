@@ -78,6 +78,26 @@ const putPlace = `
 		read_at = excluded.read_at
 	WHERE excluded.read_at IS NULL OR excluded.read_at > ` + placeTime
 
+// realPages gives a comic marked as read its own number of pages. A device that
+// never opened it doesn't know that, and says page 1 of 1. A comic that is cut
+// off stays at that: see followPagesTx.
+func realPages(q interface {
+	QueryRow(string, ...any) *sql.Row
+}, p *Progress) error {
+	if p.CurrentPage != 1 || p.TotalPages != 1 {
+		return nil
+	}
+	var pages int
+	err := q.QueryRow(`SELECT pages FROM issue_file_dates WHERE issue_id = ? AND pages > 1 AND problem = ''`, p.ComicID).Scan(&pages)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err == nil {
+		p.CurrentPage, p.TotalPages = pages, pages
+	}
+	return err
+}
+
 // notAhead caps a device's time at ours: with its clock a year ahead, nothing
 // read in the year after would count as newer.
 func notAhead(readAt *int64) *int64 {
@@ -92,6 +112,9 @@ func notAhead(readAt *int64) *int64 {
 // (study rec 4). Writes without read_at always apply (legacy clients).
 func (s *Store) UpsertProgress(p Progress) error {
 	if err := p.check(); err != nil {
+		return err
+	}
+	if err := realPages(s.db, &p); err != nil {
 		return err
 	}
 	res, err := s.db.Exec(putPlace, p.ComicID, p.CurrentPage, p.TotalPages, notAhead(p.ReadAt))
@@ -212,6 +235,9 @@ func (s *Store) BatchUpsertProgress(items []Progress) error {
 	defer stamp.Close()
 	now := time.Now().UnixMilli()
 	for _, p := range items {
+		if err := realPages(tx, &p); err != nil {
+			return err
+		}
 		if _, err := dated.Exec(p.ComicID, p.CurrentPage, p.TotalPages, notAhead(p.ReadAt)); err != nil {
 			return err
 		}

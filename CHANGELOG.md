@@ -20,6 +20,9 @@
 - **Impossible reading places are refused** with status 400 and a reason: a page
   below zero, a comic without pages, a session of more than a day or in the
   future. A comic saved as page 0 of 0 showed as finished; those are cleaned up.
+- **Long series open at once in other reader apps.** Over OPDS, LCS opened every
+  comic of a series to count its pages, and again the next time for a series of
+  more than 500. It now uses the count from the scan.
 - **The server's own page shows an address that works.** Opened on the computer
   LCS runs on, it told you to type `localhost` into your iPad. Now it shows the
   computer's address on your network. Its App Store and website links are

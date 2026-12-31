@@ -70,6 +70,13 @@ type IssueResponse struct {
 	// it came out.
 	ReadAfter string `json:"read_after,omitempty"`
 
+	// How many pages the file has, opened or not; absent when that isn't known.
+	// PageCount is what ComicVine says of the printed comic.
+	FilePages int `json:"file_pages,omitempty"`
+	// A folder the file is in, when that isn't the series' own: another library
+	// folder, or the annuals' folder.
+	LibraryFolder string `json:"library_folder,omitempty"`
+
 	// When LCS first saw the comic; empty when it was there before LCS kept
 	// track, or came with a library's first scan.
 	AddedAt string `json:"added_at,omitempty"`
@@ -539,11 +546,15 @@ func (s *Server) issueRows(series *store.Series) []IssueResponse {
 				Penciller:   iss.Penciller,
 				isAnnual:    isAnnualIssue(iss, store.SeriesFolderName(series)),
 			}
+			if iss.Root != "" {
+				ir.LibraryFolder = store.DiskFolder(iss.Root)
+			}
 			if ie, ok := issueExtras[iss.ID]; ok {
 				ir.Title = ie.Title
 				ir.Summary = comicvine.StripHTML(ie.Summary)
 				ir.CoverDate = ie.CoverDate
 				ir.PageCount = ie.PageCount
+				ir.FilePages = ie.FilePages
 				if ie.Characters != "" && ie.Characters != "[]" {
 					var chars []struct {
 						Name string `json:"name"`

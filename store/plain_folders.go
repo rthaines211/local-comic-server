@@ -99,7 +99,7 @@ func (s *Store) NamePlainFolder(sr *Series, title string, year int) (changed boo
 // SetBookFormat marks a series' comics as collected editions, where nothing
 // says what they are.
 func (s *Store) SetBookFormat(seriesID, format string) error {
-	res, err := s.db.Exec(`UPDATE issues SET format = ? WHERE series_id = ? AND COALESCE(format, '') = ''`, format, seriesID)
+	res, err := s.db.Exec(`UPDATE issues SET format = ? WHERE series_id = ? AND COALESCE(format, '') = '' AND `+notTyped("format"), format, seriesID)
 	if err != nil {
 		return err
 	}
