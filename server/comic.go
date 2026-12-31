@@ -226,9 +226,9 @@ func (s *Server) HandleDownloadComic(w http.ResponseWriter, r *http.Request) {
 	ext := strings.ToLower(filepath.Ext(absPath))
 	contentType := "application/octet-stream"
 	switch ext {
-	case ".cbz":
+	case ".cbz", ".zip":
 		contentType = "application/x-cbz"
-	case ".cbr":
+	case ".cbr", ".rar":
 		contentType = "application/x-cbr"
 	case ".cb7":
 		contentType = "application/x-cb7"

@@ -50,7 +50,7 @@ func (f format) unpacks(path string) bool {
 	return false
 }
 
-// OpenCBR opens a comic that has to be unpacked: a CBR, CB7 or CBT.
+// OpenCBR opens a comic that has to be unpacked: a CBR, RAR, CB7 or CBT.
 func OpenCBR(path string) (Reader, error) {
 	if cbrCacheDir != "" {
 		return openExtractedCBR(path)

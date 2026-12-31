@@ -35,7 +35,7 @@ func ImageEntryNames(path string) ([]string, error) {
 		})); err != nil {
 			return nil, err
 		}
-	case ".pdf", ".epub", ".cb7", ".cbt":
+	case ".pdf", ".epub", ".cb7", ".cbt", ".zip", ".rar":
 		return nil, nil // their order never came from names, or they didn't open then
 	default:
 		return nil, fmt.Errorf("unsupported format: %s", path)
