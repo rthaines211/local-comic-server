@@ -10,13 +10,12 @@ import (
 
 // seriesExtras carries enrichment-derived response fields for one series.
 type seriesExtras struct {
-	Description string
-	StartYear   int
-	Creators    []store.Creator
-	Status      string // "auto" | "confirmed"
-	Publisher   string // override when non-empty
-	Writer      string // derived from creators (role contains "writer")
-	Penciller   string // derived (role contains "pencil" or "artist")
+	StartYear int
+	Creators  []store.Creator
+	Status    string // "auto" | "confirmed"
+	Publisher string // override when non-empty
+	Writer    string // derived from creators (role contains "writer")
+	Penciller string // derived (role contains "pencil" or "artist")
 }
 
 // enrichmentExtras loads all series enrichment as response-ready extras.
@@ -33,13 +32,12 @@ func (s *Server) enrichmentExtras() map[string]seriesExtras {
 			creators = nil
 		}
 		out[id] = seriesExtras{
-			Description: e.Description,
-			StartYear:   e.StartYear,
-			Creators:    creators,
-			Status:      e.Status,
-			Publisher:   metadata.CanonicalPublisher(e.Publisher),
-			Writer:      creatorsByRole(creators, "writer"),
-			Penciller:   creatorsByRole(creators, "pencil", "artist"),
+			StartYear: e.StartYear,
+			Creators:  creators,
+			Status:    e.Status,
+			Publisher: metadata.CanonicalPublisher(e.Publisher),
+			Writer:    creatorsByRole(creators, "writer"),
+			Penciller: creatorsByRole(creators, "pencil", "artist"),
 		}
 	}
 	return out

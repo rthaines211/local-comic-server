@@ -21,17 +21,7 @@ func (s *Store) ListSeriesUpdatedSince(sinceUnixSec int64) ([]Series, error) {
 	}
 	defer rows.Close()
 
-	var list []Series
-	for rows.Next() {
-		var series Series
-		if err := rows.Scan(&series.ID, &series.Name, &series.FolderPath, &series.IssueCount,
-			&series.CoverPath, &series.Writer, &series.Penciller,
-			&series.Publisher, &series.Year, &series.CreatedAt, &series.UpdatedAt); err != nil {
-			return nil, err
-		}
-		list = append(list, series)
-	}
-	return list, rows.Err()
+	return scanSeries(rows)
 }
 
 func (s *Store) ListProgressUpdatedSince(sinceUnixSec int64) ([]Progress, error) {

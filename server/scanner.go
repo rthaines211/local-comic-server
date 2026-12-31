@@ -249,24 +249,80 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 	}
 
 	seen := fileSizes{}
-	times := map[string]int64{} // when each comic was last changed, by comicKey
+	times := map[string]int64{}    // when each comic was last changed, by comicKey
+	kept := map[string]keptFiles{} // folder -> what is kept with its comics
 	isRoot := map[string]bool{}
 	for _, r := range comicDirs {
 		isRoot[filepath.Clean(r)] = true
 	}
 
-	for _, root := range comicDirs {
+	devices := map[string]uint64{} // folder -> its device
+	rootAt := map[string]int{}     // library folder -> its place in the list
+	walk := &libraryWalk{seen: map[string][]string{}, failed: skip}
+	walk.visit = func(dir, name string) (enter bool) {
+		// A root inside this root is walked as its own.
+		if leftOutFolder(name) || isRoot[dir] {
+			return false
+		}
+		above := devices[filepath.Dir(dir)]
+		devices[dir] = above
+		comics, files, err := listFolder(dir)
+		if err != nil {
+			skip(dir, err) // a failed read is not an empty folder
+			return true
+		}
+		dev, ok := deviceOf(dir)
+		if !ok {
+			skip(dir, errMountGone) // it was there a moment ago
+			return false
+		}
+		if devices[dir] = dev; dev != above {
+			walkedOn[dir] = dev
+			places = append(places, dir)
+			fi, err := os.Lstat(dir)
+			if err := st.AddInnerMount(dir, err == nil && isLink(fi.Mode())); err != nil {
+				log.Printf("scanner: noting the drive at %s: %v", dir, err)
+			}
+		}
+		if files != (keptFiles{}) {
+			kept[dir] = files
+		}
+		if len(comics) == 0 {
+			return true
+		}
+		seen.add(dir, comics, times)
+		sort.Slice(comics, func(i, j int) bool { return naturalLess(comics[i], comics[j]) })
+		root, _ := store.RootOf(dir)
+		entries = append(entries, seriesEntry{name: name, dir: dir, comics: comics, root: root})
+		return true
+	}
+	walk.unfollowed = func(link string, err error) {
+		if err == nil {
+			log.Printf("scanner: not following %s: the library is in the folder it leads to", link)
+			return
+		}
+		// Its drive may be away. A link that never led to a comic is no loss.
+		root, _ := store.RootOf(link)
+		if total, _, cerr := comicsIn(st, root, link); cerr != nil || total > 0 {
+			skip(link, err)
+		} else {
+			log.Printf("scanner: not following %s: %v", link, err)
+		}
+	}
+
+	for i, root := range comicDirs {
+		rootAt[root] = i
 		if store.RootOffline(root) {
 			skip(root, errRootOffline) // never opened; its series are left alone
+			walk.away = append(walk.away, root)
 			usable--
 			continue
 		}
 		if ss != nil {
 			ss.AddLog("INFO", "reading "+root)
 		}
-		// WalkDir Lstats its start, so a symlinked root (~/Comics ->
-		// /Volumes/Drive/Comics) would be walked as a file and prune the
-		// whole library. Walk the target; paths map back under root.
+		// Where a linked root really is (~/Comics -> /Volumes/Drive/Comics).
+		// Paths map back under root.
 		resolved, err := filepath.EvalSymlinks(root)
 		if err == nil {
 			_, err = os.ReadDir(resolved)
@@ -276,76 +332,33 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 			// that macOS doesn't let us in. Its series are left alone, and the
 			// other folders are scanned.
 			skip(root, err)
+			walk.away = append(walk.away, root)
 			usable--
 			rootErr = &rootError{root, err}
 			continue
 		}
+		walk.roots = append(walk.roots, resolved)
 		dev, ok := checkRootDevice(st, root)
 		if !ok {
 			skip(root, errRootMoved)
+			walk.away = append(walk.away, resolved)
 			usable--
 			rootErr = &rootError{root, errRootMoved}
 			continue
 		}
 		walkedOn[root] = dev
-		devices := map[string]uint64{root: dev} // folder -> its device
-		filepath.WalkDir(resolved, func(walked string, d fs.DirEntry, err error) error {
-			rel, _ := filepath.Rel(resolved, walked)
-			dir := filepath.Join(root, rel)
-			if err != nil {
-				skip(dir, err)
-				return fs.SkipDir
-			}
-			if walked == resolved {
-				comics, err := listComics(root)
-				if err != nil {
-					skip(root, err)
-					return fs.SkipDir
-				}
-				seen.add(root, comics, times)
-				entries = append(entries, looseEntries(st, root, comics)...)
-				return nil
-			}
-			if !d.IsDir() {
-				return nil
-			}
-			// Dot folders are hidden; a root inside this root is walked as its own.
-			if strings.HasPrefix(d.Name(), ".") || isRoot[dir] {
-				return fs.SkipDir
-			}
-			above := devices[filepath.Dir(dir)]
-			devices[dir] = above
-			comics, err := listComics(dir)
-			if err != nil {
-				skip(dir, err) // a failed read is not an empty folder
-				return nil
-			}
-			dev, ok := deviceOf(dir)
-			if !ok {
-				skip(dir, errMountGone) // it was there a moment ago
-				return fs.SkipDir
-			}
-			if devices[dir] = dev; dev != above {
-				walkedOn[dir] = dev
-				places = append(places, dir)
-				if err := st.AddInnerMount(dir); err != nil {
-					log.Printf("scanner: noting the drive at %s: %v", dir, err)
-				}
-			}
-			if len(comics) == 0 {
-				return nil
-			}
-			seen.add(dir, comics, times)
-			sort.Slice(comics, func(i, j int) bool { return naturalLess(comics[i], comics[j]) })
-			entries = append(entries, seriesEntry{
-				name:   d.Name(),
-				dir:    dir,
-				comics: comics,
-				root:   root,
-			})
-			return nil
-		})
+		devices[root] = dev
+		comics, err := listComics(root)
+		if err != nil {
+			skip(root, err)
+			continue
+		}
+		seen.add(root, comics, times)
+		entries = append(entries, looseEntries(st, root, comics)...)
+		walk.folders(root, resolved)
 	}
+	walk.follow()
+	sort.SliceStable(entries, func(i, j int) bool { return rootAt[entries[i].root] < rootAt[entries[j].root] })
 
 	if rootErr != nil && usable == 0 {
 		return abort("aborting: no comics folder can be read", rootErr)
@@ -801,6 +814,28 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		log.Printf("scanner: noting files: %v", err)
 	}
 
+	recheckRoots()
+	was, err := st.ListFolderFacts()
+	if err == nil {
+		facts := map[string]store.FolderFacts{}
+		for _, e := range entries {
+			id := ids.of(e)
+			if isLost(e) {
+				continue
+			}
+			if partial {
+				if s, err := st.GetSeries(id); err != nil || protected(s) {
+					continue
+				}
+			}
+			facts[id] = folderFacts(e, kept, was[id])
+		}
+		err = st.SaveFolderFacts(facts)
+	}
+	if err != nil {
+		log.Printf("scanner: what is kept with the comics: %v", err)
+	}
+
 	// Prune what's gone, but keep series under a folder we couldn't read:
 	// their files may still be there. An unreadable folder with no series in
 	// it (lost+found) doesn't stop pruning.
@@ -838,6 +873,7 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		if err := st.ForgetRemoved(time.Now()); err != nil {
 			log.Printf("scanner: forgetting old series: %v", err)
 		}
+		trimPagePreviews(coverDir, pagePreviewsMax)
 		if n, err := cleanCovers(st, coverDir); err != nil {
 			log.Printf("scanner: removing old covers: %v", err)
 		} else if n > 0 {
@@ -878,7 +914,7 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 func restoreReturned(st *store.Store, ss *admin.ScanState) error {
 	back, err := st.RestoreReturned(func(path string) bool {
 		_, err := os.Stat(path)
-		return err == nil
+		return err == nil && !inSystemFolder(path)
 	})
 	if len(back) > 0 {
 		msg := fmt.Sprintf("%d series are back, with the matches and details they had", len(back))
@@ -997,9 +1033,15 @@ func oldestMtime(e seriesEntry) time.Time {
 var readComicDir = os.ReadDir
 
 func listComics(dir string) ([]string, error) {
+	comics, _, err := listFolder(dir)
+	return comics, err
+}
+
+// listFolder is listComics, with what else is of use in the folder.
+func listFolder(dir string) ([]string, keptFiles, error) {
 	entries, err := readComicDir(dir)
 	if err != nil {
-		return nil, err
+		return nil, keptFiles{}, err
 	}
 	var comics []string
 	rank := map[string]int{} // base name -> the best kind of file it has
@@ -1023,7 +1065,7 @@ func listComics(dir string) ([]string, error) {
 	// too, so it wins over a PDF.
 	return slices.DeleteFunc(comics, func(c string) bool {
 		return comicRank(c) < rank[store.FoldName(strings.TrimSuffix(c, filepath.Ext(c)))]
-	}), nil
+	}), findKept(entries), nil
 }
 
 func comicRank(name string) int {
@@ -1325,7 +1367,7 @@ func hasMetadata(s *store.Series) bool {
 	if s == nil {
 		return false
 	}
-	return strings.TrimSpace(s.Publisher) != "" || strings.TrimSpace(s.Writer) != ""
+	return strings.TrimSpace(s.TaggedPublisher) != "" || strings.TrimSpace(s.Writer) != ""
 }
 
 func mostCommon(values []string) string {
