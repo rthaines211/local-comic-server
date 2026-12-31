@@ -4,6 +4,19 @@
 
 ### New
 
+- **Change many series at once.** One publisher, writer, artist or set of genres for all
+  the series you picked, in one step, with Undo. Your comic files aren't written.
+- **The last fifty changes to matches and details, each with Undo**: what it was, what
+  it became, and whether you or LCS did it.
+- **What is missing, in one list**: series without a publisher or a year, and comics
+  without a number.
+- **More to type for a comic**: its cover date, inker, colorist, letterer, cover artist
+  and editor. What you type stays after a scan and a new match.
+- **Characters and teams that a comic names itself** are shown, not only those of a
+  matching data file.
+- **Your library as a table** (`/library/table`) that opens in Numbers and Excel.
+- **"Matched 40 of 130"** while LCS matches a library, and a list of the series you set
+  aside, to take one back.
 - **The Docker server runs as you, if you say who that is.** Set `PUID` and `PGID` and
   LCS gives up its full rights at the start; its files are yours, and your comics keep
   their owner. A setup from before goes on as it was until you set them
