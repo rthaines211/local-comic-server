@@ -44,6 +44,10 @@ type realServer struct {
 	stopped bool
 }
 
+// longScan is more than any scan here takes. With the race checker and other tests
+// beside it, one of damaged comics took a minute.
+const longScan = 3 * time.Minute
+
 type lockedBuffer struct {
 	mu sync.Mutex
 	b  bytes.Buffer
@@ -178,13 +182,13 @@ func (s *realServer) scan() {
 		return st.LastScan
 	}
 	idle := func() {
-		for end := time.Now().Add(time.Minute); status() != "" && st.Scanning || st.Scanning; time.Sleep(20 * time.Millisecond) {
+		for end := time.Now().Add(longScan); status() != "" && st.Scanning || st.Scanning; time.Sleep(20 * time.Millisecond) {
 			if time.Now().After(end) {
 				s.t.Fatalf("a scan doesn't end:\n%s", s.out)
 			}
 		}
 	}
-	end := time.Now().Add(time.Minute)
+	end := time.Now().Add(longScan)
 	for ; ; time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(end) {
 			s.t.Fatalf("no scan ended:\n%s", s.out)
