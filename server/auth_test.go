@@ -54,6 +54,55 @@ func TestRequireAuth(t *testing.T) {
 	}
 }
 
+// Every way into the server refuses a write from another site's page: with the
+// password, over kosync, and with the password turned off.
+func TestOtherSitesCantWrite(t *testing.T) {
+	const pw = "pw"
+	cases := []struct {
+		name, method, origin, site string
+		refused                    bool
+	}{
+		{"app: neither header", "PUT", "", "", false},
+		{"other site, plain http: Origin only", "PUT", "http://evil.example", "", true},
+		{"other site: Sec-Fetch-Site only", "PUT", "", "cross-site", true},
+		{"other site: both", "PUT", "https://evil.example", "cross-site", true},
+		{"other site hiding its name", "PUT", "null", "", true},
+		{"another port on this machine", "PUT", "http://mac.local:3000", "", true},
+		{"another port, newer browser", "PUT", "http://mac.local:3000", "same-site", true},
+		{"other site deletes", "DELETE", "http://evil.example", "", true},
+		{"other site posts a form", "POST", "http://evil.example", "", true},
+		{"LCS's own page", "PUT", "http://mac.local:8081", "", false},
+		{"LCS's own page, newer browser", "PUT", "http://mac.local:8081", "same-origin", false},
+		{"LCS's own page behind a TLS proxy", "PUT", "https://mac.local:8081", "same-origin", false},
+		{"other site reads", "GET", "http://evil.example", "", false},
+	}
+	for _, authOff := range []bool{false, true} {
+		s := &Server{Password: pw, AuthOff: authOff}
+		h := s.NewRouter()
+		for _, path := range []string{"/no-such-path", "/kosync/no-such-path"} {
+			for _, c := range cases {
+				req := httptest.NewRequest(c.method, "http://mac.local:8081"+path, nil)
+				req.SetBasicAuth("spinrack", pw)
+				if c.origin != "" {
+					req.Header.Set("Origin", c.origin)
+				}
+				if c.site != "" {
+					req.Header.Set("Sec-Fetch-Site", c.site)
+				}
+				rec := httptest.NewRecorder()
+				h.ServeHTTP(rec, req)
+				want := http.StatusNotFound // past the gate
+				if c.refused {
+					want = http.StatusForbidden
+				}
+				if rec.Code != want {
+					t.Errorf("authOff=%v %s %s: got %d want %d", authOff, path, c.name, rec.Code, want)
+				}
+			}
+		}
+	}
+}
+
 func TestRequireAuthEmptyAPIKeyNeverMatches(t *testing.T) {
 	h := RequireAuth(okHandler, "pw", "")
 	for _, authz := range []string{"Bearer ", "Bearer"} {

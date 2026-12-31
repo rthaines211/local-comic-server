@@ -111,9 +111,8 @@ func kosyncAuth(w http.ResponseWriter, r *http.Request, next http.Handler, passw
 		writeKosyncError(w, http.StatusUnauthorized, kosync.CodeUnauthorized, "Unauthorized")
 		return
 	}
-	// Same rule as RequireAuth: browsers resend Basic credentials, so refuse
-	// cross-site writes.
-	if r.Method != http.MethodGet && r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+	// Same rule as RequireAuth, in kosync's error shape.
+	if crossOrigin.Check(r) != nil {
 		writeKosyncError(w, http.StatusForbidden, kosync.CodeUnauthorized, "cross-site request refused")
 		return
 	}
