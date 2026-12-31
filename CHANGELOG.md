@@ -4,6 +4,9 @@
 
 ### New
 
+- **LCS has an id of its own.** `/healthz` and `/sync` give it as `server_id`.
+  It stays the same at a new address, so SpinRack can tell that it's the same
+  LCS and keep its downloads.
 - **Pick the right series yourself, with just a ComicVine key.** The series
   LCS isn't sure of were kept where nothing could show them unless you had a
   ComicVine dump. Now `/review` lists them with the volumes they could be, a
@@ -62,6 +65,9 @@
 
 ### Fixed
 
+- **A comic recovers after a page fails to load.** When a drive or share
+  dropped for a moment, an open comic's pages kept failing until LCS was
+  restarted. Now LCS opens the comic again for the next page.
 - **Loose comics are listed.** A comics folder with the files right in it gave
   an empty library. They are now grouped into series by their names. See
   [How folders become series](README.md#how-folders-become-series).

@@ -21,7 +21,8 @@ import (
 
 // cachedArchive holds an open archive reader with an expiry.
 type cachedArchive struct {
-	reader  archive.Reader
+	path    string
+	reader  archive.Reader // replaced under mu when a page can't be read
 	expires time.Time
 	mu      sync.Mutex // per-archive lock for page reads
 }
@@ -31,14 +32,35 @@ var (
 	archiveCache = make(map[string]*cachedArchive)
 )
 
-// pageAt reads a page. A PDF's reader needs no lock, and a page it has already
-// drawn shouldn't wait for one it is drawing.
+// pageAt reads a page. When that fails the comic is opened again and the page
+// tried once more: an open file stays broken after its drive went away and came
+// back, and a CBR's unpacked pages can be cleared from the cache. A PDF's reader
+// opens the file for every page, so it needs neither that nor the lock, and a
+// page it has already drawn shouldn't wait for one it is drawing.
 func (c *cachedArchive) pageAt(i int) (io.ReadCloser, string, error) {
-	if _, ok := c.reader.(*archive.PDFReader); !ok {
-		c.mu.Lock()
-		defer c.mu.Unlock()
+	if archive.IsPDF(c.path) {
+		return c.reader.PageAt(i)
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	rc, contentType, err := c.reader.PageAt(i)
+	if err == nil || i < 0 || i >= c.reader.PageCount() {
+		return rc, contentType, err
+	}
+	fresh, openErr := archive.Open(c.path)
+	if openErr != nil {
+		return nil, "", err // still away; the next page tries again
+	}
+	c.reader.Close()
+	c.reader = fresh
 	return c.reader.PageAt(i)
+}
+
+// close waits for a page being read.
+func (c *cachedArchive) close() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.reader.Close()
 }
 
 // getArchive returns a cached or freshly opened archive reader.
@@ -49,7 +71,7 @@ func getArchive(absPath string) (*cachedArchive, error) {
 	now := time.Now()
 	for k, v := range archiveCache {
 		if now.After(v.expires) {
-			v.reader.Close()
+			go v.close()
 			delete(archiveCache, k)
 		}
 	}
@@ -69,6 +91,7 @@ func getArchive(absPath string) (*cachedArchive, error) {
 	}
 
 	entry := &cachedArchive{
+		path:    absPath,
 		reader:  ar,
 		expires: now.Add(20 * time.Minute),
 	}
@@ -319,9 +342,7 @@ func (s *Server) HandleComicCover(w http.ResponseWriter, r *http.Request) {
 		writeInternalError(w, err)
 		return
 	}
-	cached.mu.Lock()
-	rc, contentType, err := cached.reader.PageAt(0)
-	cached.mu.Unlock()
+	rc, contentType, err := cached.pageAt(0)
 	if err != nil {
 		writeInternalError(w, err)
 		return
@@ -336,9 +357,7 @@ func (s *Server) HandleComicCover(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return
 			}
-			ar.mu.Lock()
-			pageRC, _, err := ar.reader.PageAt(0)
-			ar.mu.Unlock()
+			pageRC, _, err := ar.pageAt(0)
 			if err != nil {
 				return
 			}

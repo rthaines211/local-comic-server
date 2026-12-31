@@ -21,7 +21,8 @@ func (s *Server) HandleHealthz(w http.ResponseWriter, r *http.Request) {
 		}
 		if _, err := os.ReadDir(dir); err != nil {
 			w.WriteHeader(http.StatusServiceUnavailable)
-			fmt.Fprintf(w, "media root unreadable: %s: %v", dir, err)
+			fmt.Fprintf(w, "media root unreadable: %s: %v\n", dir, err)
+			s.writeServerID(w)
 			return
 		}
 	}
@@ -38,6 +39,7 @@ func (s *Server) HandleHealthz(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintln(w, "ok")
 	fmt.Fprintf(w, "version: %s\n", admin.Version)
 	fmt.Fprintln(w, "capabilities: nested_series, sources, multi_root, admin_api, events, page_manifest, page_thumbnails, devices_seen, search")
+	s.writeServerID(w)
 	if s.Admin != nil && s.Admin.ScanState != nil {
 		last := "none since start"
 		if t := s.Admin.ScanState.Snapshot().LastScanAt; !t.IsZero() {
@@ -49,5 +51,16 @@ func (s *Server) HandleHealthz(w http.ResponseWriter, r *http.Request) {
 		if counts, err := s.Store.CountWritebackByStatus(); err == nil {
 			fmt.Fprintf(w, "writeback_errors: %d\n", counts["error"])
 		}
+	}
+}
+
+// writeServerID says which LCS this is, so that SpinRack knows it at a new
+// address and keeps what it saved from it.
+func (s *Server) writeServerID(w http.ResponseWriter) {
+	if s.Store == nil {
+		return
+	}
+	if id, err := s.Store.ServerID(); err == nil {
+		fmt.Fprintf(w, "server_id: %s\n", id)
 	}
 }

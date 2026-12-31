@@ -52,6 +52,14 @@ func (s *Store) Close() error {
 	return s.db.Close()
 }
 
+// ServerID is this library's own id. It stays the same when LCS updates, moves
+// to another address or gets its library file back from a copy.
+func (s *Store) ServerID() (string, error) {
+	var id string
+	err := s.db.QueryRow(`SELECT id FROM server_identity`).Scan(&id)
+	return id, err
+}
+
 // DB returns the underlying *sql.DB. Intended for use in tests only.
 func (s *Store) DB() *sql.DB {
 	return s.db
@@ -95,6 +103,13 @@ func migrate(db *sql.DB) error {
 		name    TEXT PRIMARY KEY,
 		done_at INTEGER NOT NULL
 	);
+
+	-- Who this LCS is, whatever its address: made once, kept with the library.
+	CREATE TABLE IF NOT EXISTS server_identity (
+		one INTEGER PRIMARY KEY CHECK (one = 1),
+		id  TEXT NOT NULL
+	);
+	INSERT OR IGNORE INTO server_identity (one, id) VALUES (1, lower(hex(randomblob(16))));
 
 	CREATE TABLE IF NOT EXISTS reading_progress (
 		comic_id     TEXT PRIMARY KEY,
