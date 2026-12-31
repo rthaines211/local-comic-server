@@ -5,7 +5,6 @@ import (
 	"html/template"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"strings"
 
@@ -59,12 +58,6 @@ func (s *Server) HandleStatusPage(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	connect := ""
-	if !local {
-		// What SpinRack is told when it's opened from this page: the address that
-		// just worked on this very device. Never the password.
-		connect = "spinrack://connect?url=" + url.QueryEscape(scheme+"://"+r.Host)
-	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	statusPageTmpl.Execute(w, map[string]any{
 		"Version":    admin.Version,
@@ -80,7 +73,6 @@ func (s *Server) HandleStatusPage(w http.ResponseWriter, r *http.Request) {
 		"Match":      match,
 		"URLs":       urls,
 		"Local":      local,
-		"Connect":    connect,
 		"Container":  inContainer(),
 		"Port":       port,
 	})

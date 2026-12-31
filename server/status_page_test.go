@@ -161,16 +161,9 @@ func TestStatusPageOpenedOnTheServerItself(t *testing.T) {
 	}
 }
 
-// Safari on an iPad reads this for the bar that opens SpinRack.
+// Safari on an iPad reads this for the bar that gets or opens SpinRack.
 func TestStatusPageOpensSpinRack(t *testing.T) {
-	srv := newTestServer(t)
-	for target, want := range map[string]string{
-		"http://mac.local:8081/": `content="app-id=6831270255, app-argument=spinrack://connect?url=http%3A%2F%2Fmac.local%3A8081"`,
-		// No address to hand over: that one is the computer itself.
-		"http://localhost:8081/": `content="app-id=6831270255"`,
-	} {
-		if body := statusBody(t, srv, target); !strings.Contains(body, want) {
-			t.Errorf("%s: want %s in %s", target, want, body[:600])
-		}
+	if body := statusBody(t, newTestServer(t), "/"); !strings.Contains(body, `<meta name="apple-itunes-app" content="app-id=6831270255">`) {
+		t.Errorf("no bar in %s", body[:600])
 	}
 }
