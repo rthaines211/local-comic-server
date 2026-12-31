@@ -431,6 +431,21 @@ func (s *Store) NoteWrote(comicID string, fields map[string]string) error {
 	return err
 }
 
+// NoteLeftAs remembers the comic's file as it is now, written by LCS, with the
+// comic kept as it was before.
+func (s *Store) NoteLeftAs(comicID string, f FileStamp) error {
+	_, err := s.db.Exec(`UPDATE metadata_writeback SET left_size = ?, left_mtime = ? WHERE comic_id = ?`, f.Size, f.MTime, comicID)
+	return err
+}
+
+// LeftAs reports whether a comic's file is still the one NoteLeftAs saw. Some
+// drives round the time to two seconds.
+func (s *Store) LeftAs(comicID string, f FileStamp) bool {
+	var size, mtime int64
+	err := s.db.QueryRow(`SELECT left_size, left_mtime FROM metadata_writeback WHERE comic_id = ?`, comicID).Scan(&size, &mtime)
+	return err == nil && size > 0 && size == f.Size && max(mtime-f.MTime, f.MTime-mtime) <= 2000
+}
+
 // canHold is whether an issue (issues as i) has a file that details can go into.
 const canHold = `i.filename NOT LIKE '%.pdf' AND i.filename NOT LIKE '%.epub'`
 

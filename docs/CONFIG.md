@@ -95,6 +95,7 @@ app starts it and sets these itself; set them only to run it by hand.
 | `comicvine_api_key` | unset | Same as `GUTTER_COMICVINE_KEY`. |
 | `metron_user`, `metron_pass` | unset | Same as the `GUTTER_METRON_*` variables. |
 | `writeback_disabled` | `true` | `false` turns on metadata writeback (also needs a read-write mount). |
+| `writeback_originals` | `false` | `true` keeps each comic as it was before details are first written into it, in a hidden folder `.lcs-originals` in its library folder. It takes as much room as those comics. |
 | `auto_pipeline` | `false` | After each scheduled scan, match, enrich and write back the new or changed series. |
 | `password`, `guest_password`, `api_key` | unset | Same as `GUTTER_PASSWORD`, `GUTTER_GUEST_PASSWORD` and `GUTTER_API_KEY`. Prefer the env vars. |
 
@@ -306,6 +307,14 @@ called `.cbz`, which keeps its name: everything in the file goes into
 the new `.cbz`, that is read back and checked, then the original is deleted. A
 file that is damaged or can't be read in full stays, and its details are kept
 in LCS only. Back up your library first.
+
+With `writeback_originals: true`, or `"keep_originals": true` when you turn it on,
+each comic is first kept as it was in `.lcs-originals`, a hidden folder in its
+library folder, under the same path. That is once per comic, before the first
+change, also for a CBR that becomes a CBZ. Nothing deletes these; they take as much
+room as the comics they are of. When the disk would get less than 2 GB free, the
+comic isn't written. To go back, copy the file from there over the comic.
+`GET /admin/writeback/originals` says how many there are and where.
 
 ## Upgrading
 

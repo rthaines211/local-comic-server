@@ -32,6 +32,10 @@ type Worker struct {
 	stopOnce     sync.Once
 	waits        bool // the last look found the library busy
 
+	// KeepOriginals, when set, says whether a comic is kept as it was before LCS
+	// first writes into it.
+	KeepOriginals func() bool
+
 	// OnResult, when set, is called after each job is marked done or errored.
 	OnResult func(comicID string, err error)
 }
@@ -143,6 +147,14 @@ func (w *Worker) process(comicID string) (string, error) {
 	}
 	path := p.path
 
+	// A comic that is as LCS left it was kept before that.
+	kept := w.KeepOriginals != nil && w.KeepOriginals()
+	if kept && !w.st.LeftAs(comicID, stampOf(path)) {
+		if err := keepOriginal(path); err != nil {
+			return comicID, err
+		}
+	}
+
 	// Non-CBZ files (CBR, CB7, CBT) must be converted first. IDs are path-derived
 	// so the extension change requires a full ID migration. One that was called
 	// .cbz all along keeps its name, and so its ID.
@@ -183,6 +195,12 @@ func (w *Worker) process(comicID string) (string, error) {
 		log.Printf("writeback %s: noting what was written: %v", comicID, err)
 	}
 
+	if kept {
+		if err := w.st.NoteLeftAs(comicID, stampOf(path)); err != nil {
+			log.Printf("writeback %s: noting how it was left: %v", comicID, err)
+		}
+	}
+
 	// The scan knows a comic in a renamed folder by its size.
 	if fi, err := os.Stat(path); err == nil {
 		if err := w.st.SetIssueStamps(map[string]store.FileStamp{comicID: {Size: fi.Size(), MTime: fi.ModTime().UnixMilli()}}); err != nil {
@@ -193,6 +211,14 @@ func (w *Worker) process(comicID string) (string, error) {
 	// Invalidate cached page-derived thumbnail so the next request re-generates it.
 	w.invalidateThumbnail(comicID)
 	return comicID, nil
+}
+
+func stampOf(path string) store.FileStamp {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return store.FileStamp{}
+	}
+	return store.FileStamp{Size: fi.Size(), MTime: fi.ModTime().UnixMilli()}
 }
 
 // invalidateThumbnail removes the cached cover thumbnail for a comic, if it exists.

@@ -27,6 +27,7 @@ func (a *Admin) registerAdminAPI(mux *http.ServeMux) {
 	mux.HandleFunc("GET /admin/writeback", a.apiWritebackStatus)
 	mux.HandleFunc("PUT /admin/writeback", a.apiWritebackSet)
 	mux.HandleFunc("GET /admin/writeback/waiting", a.apiWritebackWaiting)
+	mux.HandleFunc("GET /admin/writeback/originals", a.apiWritebackOriginals)
 	mux.HandleFunc("GET /admin/writeback/preview/{id}", a.apiWritebackPreview)
 	mux.HandleFunc("POST /admin/writeback/enqueue", a.apiWritebackEnqueue)
 	mux.HandleFunc("GET /admin/scan/schedule", a.apiScheduleGet)

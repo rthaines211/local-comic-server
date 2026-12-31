@@ -244,3 +244,22 @@ func TestAPIWritebackPreview(t *testing.T) {
 		t.Errorf("a comic that is gone: %d %s", w.Code, w.Body)
 	}
 }
+
+func TestAPIWritebackKeepsOriginals(t *testing.T) {
+	e, _, dir := waitingEnv(t)
+	if m := decodeMap(t, e.do("GET", "/admin/writeback", "").Body.Bytes()); m["keep_originals"] != false {
+		t.Fatalf("at first = %v", m["keep_originals"])
+	}
+	e.do("PUT", "/admin/writeback", `{"enabled":true,"keep_originals":true}`)
+	e.do("PUT", "/admin/writeback", `{"enabled":false}`) // which leaves it
+	if m := decodeMap(t, e.do("GET", "/admin/writeback", "").Body.Bytes()); m["keep_originals"] != true {
+		t.Fatalf("after = %v", m["keep_originals"])
+	}
+	at := filepath.Join(e.a.ComicDirs[0], ".lcs-originals")
+	must(t, os.MkdirAll(at, 0o755))
+	must(t, os.Rename(filepath.Join(dir, "Saga 001.cbz"), filepath.Join(at, "Saga 001.cbz")))
+	m := decodeMap(t, e.do("GET", "/admin/writeback/originals", "").Body.Bytes())
+	if m["comics"] != float64(1) || m["bytes"].(float64) < 1 || m["folders"].([]any)[0] != at {
+		t.Errorf("originals = %v", m)
+	}
+}

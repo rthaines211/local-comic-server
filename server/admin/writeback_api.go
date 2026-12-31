@@ -29,10 +29,10 @@ var (
 // never reach the file, and so the env lock does not stop it starting the
 // worker. Idempotent.
 func (a *Admin) SetWritebackEnabled(on, persist bool) error {
-	return a.setWriteback(on, false, persist)
+	return a.setWriteback(on, false, nil, persist)
 }
 
-func (a *Admin) setWriteback(on, onlyNew, persist bool) error {
+func (a *Admin) setWriteback(on, onlyNew bool, originals *bool, persist bool) error {
 	a.wbMu.Lock()
 	defer a.wbMu.Unlock()
 	if persist && a.Config != nil && a.Config.WritebackEnvLocked() {
@@ -49,7 +49,7 @@ func (a *Admin) setWriteback(on, onlyNew, persist bool) error {
 		}
 	}
 	if persist && a.Config != nil {
-		if err := a.Config.SetWritebackEnabled(on); err != nil {
+		if err := a.Config.SetWriteback(on, originals); err != nil {
 			return err
 		}
 	}
@@ -58,6 +58,7 @@ func (a *Admin) setWriteback(on, onlyNew, persist bool) error {
 		a.wbWorker = a.NewWritebackWorker()
 		if wk, ok := a.wbWorker.(*writeback.Worker); ok {
 			wk.OnResult = a.writebackResult
+			wk.KeepOriginals = a.keepsOriginals
 		}
 		a.wbWorker.Start()
 	case !on && a.wbWorker != nil:
@@ -65,6 +66,11 @@ func (a *Admin) setWriteback(on, onlyNew, persist bool) error {
 		a.wbWorker = nil
 	}
 	return nil
+}
+
+// keepsOriginals is whether a comic is kept as it was before it is written into.
+func (a *Admin) keepsOriginals() bool {
+	return a.Config != nil && a.Config.Snapshot().WritebackOriginals
 }
 
 // libraryDirs is the library folders as they are now. The folder handlers change
@@ -105,6 +111,7 @@ func (a *Admin) writebackState() (map[string]any, error) {
 		"counts": map[string]int{
 			"pending": counts["pending"], "done": counts["done"], "error": counts["error"], "left_out": counts["left_out"],
 		},
+		"keep_originals": a.keepsOriginals(),
 		// What is written into files once it is on: how many comics, of how many series.
 		"waiting": map[string]int{"comics": comics, "series": series},
 	}, nil
@@ -124,12 +131,14 @@ func (a *Admin) apiWritebackSet(w http.ResponseWriter, r *http.Request) {
 		Enabled *bool `json:"enabled"`
 		// OnlyNew leaves out the comics that wait now.
 		OnlyNew bool `json:"only_new"`
+		// KeepOriginals keeps each comic as it was. Left out, it stays as it is set.
+		KeepOriginals *bool `json:"keep_originals"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Enabled == nil {
 		apiError(w, http.StatusBadRequest, "enabled required")
 		return
 	}
-	if err := a.setWriteback(*body.Enabled, body.OnlyNew, true); errors.Is(err, ErrWritebackLocked) || errors.Is(err, ErrReadOnly) {
+	if err := a.setWriteback(*body.Enabled, body.OnlyNew, body.KeepOriginals, true); errors.Is(err, ErrWritebackLocked) || errors.Is(err, ErrReadOnly) {
 		apiError(w, http.StatusConflict, err.Error())
 		return
 	} else if err != nil {
@@ -147,6 +156,12 @@ func (a *Admin) apiWritebackWaiting(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	apiJSON(w, map[string]any{"items": list})
+}
+
+// apiWritebackOriginals says how many comics were kept as they were, and where.
+func (a *Admin) apiWritebackOriginals(w http.ResponseWriter, r *http.Request) {
+	comics, bytes, folders := writeback.Originals(a.libraryDirs())
+	apiJSON(w, map[string]any{"comics": comics, "bytes": bytes, "folders": folders})
 }
 
 // apiWritebackPreview says what would change inside one comic. It changes nothing.

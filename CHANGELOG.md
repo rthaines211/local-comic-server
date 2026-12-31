@@ -11,6 +11,8 @@
   carries stays, from a RAR too.
 - **See it before it's written.** LCS says how many comics wait to be written, shows
   what would change inside one, old and new, and can write new edits only.
+- **A copy of each comic as it was** can be kept before details are first written
+  into it (`writeback_originals`), in a hidden folder beside your comics.
 - **A match with a ComicVine key is written into the files too** when writing is on,
   as one with a data file was. Writing is off unless you turn it on.
 - **A series can't lose its name.** An empty name, or a year such as -5, is refused.
