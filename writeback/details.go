@@ -178,6 +178,11 @@ func detailsFor(src *store.WritebackSource, was *metadata.ComicInfo) *metadata.C
 	ci.Penciller = ofSeries(ci.Penciller, src.SeriesPenciller, "Penciller", was.Penciller)
 	ci.Writer = cmp.Or(src.IssueWriter, ci.Writer)
 	ci.Penciller = cmp.Or(src.IssuePenciller, ci.Penciller)
+	for field, names := range src.People {
+		if names != "" { // nothing is ever taken out of a comic
+			TypeInto(ci, map[string]string{field: names})
+		}
+	}
 	return ci
 }
 

@@ -62,7 +62,7 @@ func (a *Admin) each(w http.ResponseWriter, r *http.Request, withData, withKey f
 	}
 	out := acceptAnswer{Done: []string{}, Failed: []string{}}
 	for _, it := range body.Items {
-		if err := do(r.Context(), it); err != nil {
+		if err := a.noted(it.SeriesID, func() error { return do(r.Context(), it) }); err != nil {
 			log.Printf("review: %s to %s %s: %v", it.SeriesID, it.Source, it.VolumeID, err)
 			out.Failed = append(out.Failed, it.SeriesID)
 			continue

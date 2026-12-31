@@ -149,6 +149,12 @@ func (w *Worker) Pick(seriesID string, volumeID int) error {
 	return w.save(seriesID, vd, vines, "confirmed")
 }
 
+// Hold keeps the worker from writing until done is called.
+func (w *Worker) Hold() (done func()) {
+	w.writes.Lock()
+	return w.writes.Unlock
+}
+
 // Volume is a volume with its issues, for a person.
 func (w *Worker) Volume(id int) (*comicvine.VolumeDetail, []comicvine.Issue, error) {
 	return w.fetch(id)

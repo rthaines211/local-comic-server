@@ -312,7 +312,7 @@ func (a *Admin) apiMatchConfirmAll(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *Admin) apiMatchUnconfirm(w http.ResponseWriter, r *http.Request) {
-	if err := a.unconfirm(r.PathValue("id")); err != nil {
+	if err := a.noted(r.PathValue("id"), func() error { return a.unconfirm(r.PathValue("id")) }); err != nil {
 		apiFail(w, err)
 		return
 	}

@@ -53,8 +53,8 @@ func TestInboxPutsTheLikeliestFirst(t *testing.T) {
 	if it.GuessVolumeID != "4" || it.GuessYear != "2024" {
 		t.Errorf("guess = %s (%s)", it.GuessVolumeID, it.GuessYear)
 	}
-	if len(e.site.asked) != 0 {
-		t.Errorf("asked ComicVine for %v", e.site.asked)
+	if len(e.site.asked()) != 0 {
+		t.Errorf("asked ComicVine for %v", e.site.asked())
 	}
 }
 

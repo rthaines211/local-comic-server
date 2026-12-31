@@ -222,7 +222,7 @@ func (a *Admin) pipelineMatch(ctx context.Context, s *store.Series, event func(*
 		_ = a.Store.RemovePipelinePending(id)
 		return false
 	}
-	if err := a.confirmBy(id, "pipeline"); err != nil {
+	if err := a.Store.NoteMatch(id, true, true, func() error { return a.confirmBy(id, "pipeline") }); err != nil {
 		event(s, id, "error", "confirm: "+err.Error())
 		return false
 	}

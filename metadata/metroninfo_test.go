@@ -25,7 +25,9 @@ func TestMetronInfo(t *testing.T) {
 		Title: "Justice League, Part One; Justice League, Part Two", Series: "Justice League", Number: "1", Volume: "2",
 		Writer: "Geoff Johns", Penciller: "Jim Lee", Inker: "Scott Williams", Colorist: "Alex Sinclair", Letterer: "Pat Brosseau",
 		CoverArtist: got.CoverArtist, Editor: got.Editor, Publisher: "DC Comics", Genre: "Super-Hero, Crime, Foo Bar",
-		Year: 2011, Month: 10, Day: 1, PageCount: 32, VineIssue: 12345,
+		Characters: "Aquaman, Batman, Cyborg, Deadman, Barry Allen, Hal Jordan, Hawkman, Mera, Pandora, Ray Palmer, Superman, Wonder Woman",
+		Teams:      "Justice League, Parademons",
+		Year:       2011, Month: 10, Day: 1, PageCount: 32, VineIssue: 12345,
 		Arcs: []Arc{{"Origin", "1"}, {"The New 52!", ""}},
 	}
 	if !strings.HasPrefix(got.CoverArtist, "David Finch, Richard Friend") {

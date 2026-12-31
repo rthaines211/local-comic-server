@@ -36,7 +36,9 @@ func readSmartFilter(w http.ResponseWriter, r *http.Request) (req createSmartFil
 		writeJSONError(w, http.StatusBadRequest, `match is "all" or "any"`)
 		return req, "", false
 	}
+	req.Name = strings.TrimSpace(req.Name)
 	for i, c := range req.Conditions {
+		req.Conditions[i].Value = strings.TrimSpace(c.Value)
 		if why := ruleProblem(c); why != "" {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusBadRequest)
@@ -73,7 +75,7 @@ func (s *Server) HandleCreateSmartFilter(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	if strings.TrimSpace(req.Name) == "" {
+	if req.Name == "" {
 		writeJSONError(w, http.StatusBadRequest, "name is required")
 		return
 	}
@@ -103,7 +105,7 @@ func (s *Server) HandleUpdateSmartFilter(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	if strings.TrimSpace(req.Name) == "" {
+	if req.Name == "" {
 		writeJSONError(w, http.StatusBadRequest, "name is required")
 		return
 	}

@@ -134,7 +134,7 @@ func TestTypedDetailsGoBackToTheMatch(t *testing.T) {
 	patch("/series/"+id+"/metadata", `{"description":"mine","publisher":"Me","year":1999,"writer":"Ann","penciller":"Bob","genres":["Odd"]}`, 204)
 	patch("/comics/"+comic.ID+"/metadata", `{"title":"mine","summary":"mine","number":"5","format":"one-shot"}`, 204)
 	d = detailsOf(t, srv, id)
-	if !reflect.DeepEqual(d.Typed, store.SeriesFields) || !reflect.DeepEqual(d.Issues[comic.ID], store.IssueFields) {
+	if !reflect.DeepEqual(d.Typed, store.SeriesFields) || !reflect.DeepEqual(d.Issues[comic.ID], []string{"title", "summary", "number", "format"}) {
 		t.Errorf("typed: %+v", d)
 	}
 
