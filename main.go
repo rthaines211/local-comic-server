@@ -136,6 +136,7 @@ func main() {
 	}
 	archive.SetCBRCacheDir(cbrCacheDir)
 	archive.SetCBRCacheMaxGB(cfg.CBRCacheMaxGB)
+	server.SetListAllPDFs(cfg.ListAllPDFs)
 	server.SetScanFileDelay(time.Duration(cfg.ScanFileDelayMs) * time.Millisecond)
 	archive.StartCBRCacheEvictor(time.Hour)
 

@@ -22,7 +22,6 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -379,7 +378,7 @@ func (ix *kosyncIndex) reindex(s *Server, force bool) bool {
 			continue
 		}
 		for _, iss := range issues {
-			if !comicExts[strings.ToLower(filepath.Ext(iss.Filename))] {
+			if !isComicName(iss.Filename) {
 				continue
 			}
 			if store.SomeOffline(sr.FolderPath, []store.Issue{iss}) {
