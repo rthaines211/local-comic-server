@@ -166,6 +166,18 @@ func TestEmptiedNumberAndFormatStayEmpty(t *testing.T) {
 		call(t, srv, "GET", "/sync?since=0", "", &sync)
 		return sync.Series[0].Issues
 	}
+	match := func() { // what a match fills in
+		t.Helper()
+		for _, i := range issues() {
+			if err := srv.Store.SetIssueFormatIfBlank(i.ID, "tpb"); err != nil {
+				t.Fatal(err)
+			}
+			if err := srv.Store.SetIssueNumberIfBlank(i.ID, "9"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	match()
 	was := issues()
 	for _, i := range was {
 		if i.Number == "" || i.Format != "tpb" {
@@ -176,6 +188,7 @@ func TestEmptiedNumberAndFormatStayEmpty(t *testing.T) {
 		t.Fatal(code)
 	}
 	mustScan(t, srv, root)
+	match()
 	for _, i := range issues() {
 		if edited := i.ID == was[0].ID; edited != (i.Number == "") || edited != (i.Format == "") {
 			t.Errorf("%s: number %q, format %q", i.Name, i.Number, i.Format)
