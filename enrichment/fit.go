@@ -81,7 +81,7 @@ var booksRe = regexp.MustCompile(`(?i)^(?:(?:an?|the|this|is|ongoing|series|line
 func Books(description string) bool { return booksRe.MatchString(strings.TrimSpace(description)) }
 
 func samePublisher(a, b string) bool {
-	return strings.EqualFold(metadata.CanonicalPublisher(a), metadata.CanonicalPublisher(b))
+	return strings.EqualFold(metadata.OnePublisher(a), metadata.OnePublisher(b))
 }
 
 // Facts are what a volume is weighed by.

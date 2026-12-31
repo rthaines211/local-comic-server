@@ -123,7 +123,7 @@ func (s *Server) HandleListLibrary(w http.ResponseWriter, r *http.Request) {
 		order = "asc"
 	}
 
-	publisherFilter := metadata.CanonicalPublisher(r.URL.Query().Get("publisher"))
+	publisherFilter := metadata.OnePublisher(r.URL.Query().Get("publisher"))
 	genreFilter := r.URL.Query().Get("genre")
 	writerFilter := r.URL.Query().Get("writer")
 	pencillerFilter := r.URL.Query().Get("penciller")
@@ -166,7 +166,7 @@ func (s *Server) HandleListLibrary(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
-		if publisherFilter != "" && series.Publisher != publisherFilter {
+		if publisherFilter != "" && metadata.OnePublisher(series.Publisher) != publisherFilter {
 			continue
 		}
 		if writerFilter != "" && !creatorMatches(series.Writer, writerFilter) {
