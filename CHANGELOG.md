@@ -4,6 +4,9 @@
 
 ### New
 
+- **How far ComicVine lookups have come.** `/enrichment/status` also gives
+  `total` and `waiting` series, `problem` ("key" when ComicVine refuses the API
+  key, "limit" or "down") and `continues_at` while the lookups are paused.
 - **Comics that were cut off open.** A CBZ, CBR or CBT whose download stopped
   halfway shows the pages that arrived in full, and is listed as incomplete
   instead of damaged. Put the complete file in its place and your reading place,
