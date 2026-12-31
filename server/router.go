@@ -21,7 +21,8 @@ type Server struct {
 	Store      *store.Store
 	Cache      *cache.LRU
 	CoverDir   string
-	BubblesDir string // bubble-zoom sidecars written by hostjob/bubbles; "" disables
+	Covers     *CoverKeeper // nil in tests: a saved cover stays as it is
+	BubblesDir string       // bubble-zoom sidecars written by hostjob/bubbles; "" disables
 	Admin      *admin.Admin
 	Rescan     func() // scan + pipeline; HandleRefreshLibrary uses it when set
 	Enrichment *enrichment.Worker

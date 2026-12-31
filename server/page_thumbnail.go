@@ -12,16 +12,23 @@ import (
 
 // pageThumbDir is where a comic's page thumbnails are kept.
 func (s *Server) pageThumbDir(id string) string {
-	root := s.CoverDir
-	if root == "" {
-		root = os.TempDir()
-	}
-	return pageThumbDir(root, id)
+	return pageThumbDir(s.CoverDir, id)
 }
 
-func pageThumbDir(root, id string) string {
+func pageThumbDir(coverDir, id string) string {
+	return filepath.Join(pageThumbsRoot(coverDir), pageThumbName(id))
+}
+
+func pageThumbsRoot(coverDir string) string {
+	if coverDir == "" {
+		coverDir = os.TempDir()
+	}
+	return filepath.Join(coverDir, "page_thumbs")
+}
+
+func pageThumbName(id string) string {
 	sum := sha256.Sum256([]byte(id))
-	return filepath.Join(root, "page_thumbs", hex.EncodeToString(sum[:]))
+	return hex.EncodeToString(sum[:])
 }
 
 // HandlePageThumbnail serves a 300px-wide JPEG of one page, cached on disk

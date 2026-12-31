@@ -4,6 +4,24 @@
 
 ### New
 
+- **Sharper covers.** Covers are 700 pixels wide instead of 300, about 80 KB
+  each. The ones you have are shown as they are and made again one by one in the
+  background, after this version starts. SpinRack gets the new ones by itself.
+- **The front of a wraparound cover.** When the first page is a scan of the back
+  and the front together, the cover is the front: the right side, or the left
+  for a manga whose details say that it is read from right to left. Books of
+  wide pages keep the whole page.
+- **A cover for a series whose first comic is damaged.** It comes from the next
+  good page, or the next good comic, until you replace the damaged one. A series
+  with no readable comic answers 404 for its cover, where it was 500. Its writer,
+  artist and publisher also come from the next comic when the first has none.
+- **A page named cover goes first.** "cover.jpg" was the last page, because
+  pages sort by name and numbers come before letters. Reading places, bookmarks
+  and chapter marks move along with the pages, once. A comic already downloaded
+  to a device keeps its old order until it is downloaded again.
+- **Pictures leave with their comic.** The cover and page pictures of a comic
+  that left the library are removed after the next scan, and made again if it
+  comes back.
 - **A list of the comics that can't be read.** `/library/refresh/status` names
   each one in `unreadable_comics`, with the reason: damaged, locked with a
   password, empty, too large, or packed in a way LCS can't read. A library you

@@ -732,6 +732,11 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		if err := st.ForgetRemoved(time.Now()); err != nil {
 			log.Printf("scanner: forgetting old series: %v", err)
 		}
+		if n, err := cleanCovers(st, coverDir); err != nil {
+			log.Printf("scanner: removing old covers: %v", err)
+		} else if n > 0 {
+			log.Printf("scanner: removed %d pictures of comics that left", n)
+		}
 	}
 
 	enough := time.Now().Add(scanDetailsTime)
@@ -1095,7 +1100,7 @@ func readsSkipped(st *store.Store, s *store.Series, skipped []string) bool {
 }
 
 // extractMetadataAndCover opens comicPath once, parses series metadata from
-// ComicInfo.xml and writes a cover thumbnail from page 0. Returns the
+// ComicInfo.xml and writes the series cover if there is none. Returns the
 // metadata and ok=false when the archive could not be opened (a corruption
 // or drive-disconnect signal). Bounded by scanFileTimeout.
 // scanTimeoutFor scales the archive-open budget by file size so multi-GB
@@ -1129,6 +1134,7 @@ func extractMetadataAndCover(comicPath, thumbPath string) (issueMetadata, bool) 
 	}
 	ch := make(chan result, 1)
 	go func() {
+		stamp := comicStamp(comicPath) // before it is read
 		ar, err := archive.Open(comicPath)
 		if errors.Is(err, archive.ErrPDF) {
 			// The drive is fine, this PDF isn't: a folder of locked PDFs
@@ -1153,13 +1159,13 @@ func extractMetadataAndCover(comicPath, thumbPath string) (issueMetadata, bool) 
 				Year:      info.Year,
 			}
 		}
-		if rc, _, err := ar.PageAt(0); err == nil {
-			if terr := GenerateThumbnail(rc, thumbPath); terr != nil {
-				log.Printf("scanner: failed to generate thumbnail for %s: %v", comicPath, terr)
-			}
-			rc.Close()
-		} else {
-			log.Printf("scanner: failed to read page 0 from %s: %v", comicPath, err)
+		// CoverKeeper sees to the rest after the scan: a cover from another file
+		// than this one, and a series whose first comic gives none.
+		if _, have := noteOf(thumbPath); have {
+		} else if cover, err := makeCover(coverSourceOf(comicPath, ar)); !cover.made {
+			log.Printf("scanner: no cover from %s: %v", comicPath, err)
+		} else if err := saveWhole(thumbPath, withNote(cover.data, coverNote(stamp))); err != nil {
+			log.Printf("scanner: failed to save the cover of %s: %v", comicPath, err)
 		}
 		ch <- result{m: m, ok: true}
 	}()

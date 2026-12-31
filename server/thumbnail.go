@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"errors"
 	"image"
 	_ "image/gif"
 	"image/jpeg"
@@ -19,40 +20,30 @@ const (
 	thumbnailQuality = 70
 )
 
-// GenerateThumbnail reads an image from src, resizes it to thumbnailWidth pixels wide
-// (maintaining aspect ratio), and saves as JPEG to destPath.
-func GenerateThumbnail(src io.Reader, destPath string) error {
-	data, err := thumbnail(src)
-	if err != nil {
-		return err
-	}
-	return saveWhole(destPath, data)
-}
-
+// thumbnail makes a page small (thumbnailWidth pixels wide), as a JPEG.
 func thumbnail(src io.Reader) ([]byte, error) {
-	srcImg, _, err := image.Decode(src)
+	img, _, err := image.Decode(src)
 	if err != nil {
 		return nil, err
 	}
+	b := img.Bounds()
+	if b.Empty() {
+		return nil, errors.New("an empty picture")
+	}
+	return scaledJPEG(img, thumbnailWidth, b.Dy()*thumbnailWidth/b.Dx(), draw.ApproxBiLinear, thumbnailQuality)
+}
 
-	srcBounds := srcImg.Bounds()
-	srcW := srcBounds.Dx()
-	srcH := srcBounds.Dy()
-
-	dstW := thumbnailWidth
-	dstH := srcH * dstW / srcW
-
-	dst := image.NewRGBA(image.Rect(0, 0, dstW, dstH))
-	draw.ApproxBiLinear.Scale(dst, dst.Bounds(), srcImg, srcBounds, draw.Over, nil)
-
+func scaledJPEG(img image.Image, w, h int, scaler draw.Scaler, quality int) ([]byte, error) {
+	dst := image.NewRGBA(image.Rect(0, 0, w, max(h, 1)))
+	scaler.Scale(dst, dst.Bounds(), img, img.Bounds(), draw.Src, nil)
 	var out bytes.Buffer
-	err = jpeg.Encode(&out, dst, &jpeg.Options{Quality: thumbnailQuality})
+	err := jpeg.Encode(&out, dst, &jpeg.Options{Quality: quality})
 	return out.Bytes(), err
 }
 
 // saveWhole writes a file in one step, so that nobody finds half of it.
 func saveWhole(path string, data []byte) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".saving-*.tmp")
+	tmp, err := os.CreateTemp(filepath.Dir(path), savingPattern)
 	if err != nil {
 		return err
 	}
@@ -66,3 +57,5 @@ func saveWhole(path string, data []byte) error {
 	}
 	return os.Rename(tmp.Name(), path)
 }
+
+const savingPattern = ".saving-*.tmp"

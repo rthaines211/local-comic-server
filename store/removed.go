@@ -444,3 +444,9 @@ func (s *Store) ForgetInnerMount(path string) error {
 	_, err := s.db.Exec(`DELETE FROM inner_mounts WHERE path = ?`, path)
 	return err
 }
+
+// IssueStamp is what the last scan noted of a comic's file: zero when nothing.
+func (s *Store) IssueStamp(id string) (f FileStamp) {
+	s.db.QueryRow(`SELECT size, mtime FROM issues WHERE id = ?`, id).Scan(&f.Size, &f.MTime)
+	return f
+}

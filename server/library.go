@@ -366,7 +366,7 @@ func (s *Server) HandleGetSeries(w http.ResponseWriter, r *http.Request) {
 func (s *Server) HandleSeriesCover(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 
-	if s.serveSavedCover(w, r, "series_"+id) {
+	if s.serveSavedCover(w, r, "series_"+id, "", func() {}) { // CoverKeeper sees to old ones
 		return
 	}
 	series, err := s.Store.GetSeries(id)
@@ -391,7 +391,17 @@ func (s *Server) HandleSeriesCover(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.serveNewCover(w, r, "series_"+id, absPath)
+	paths := []string{absPath}
+	if issues, err := s.Store.ListIssues(id); err == nil {
+		var files []store.IssueFile
+		for _, iss := range issues {
+			if iss.ID != coverComicID {
+				files = append(files, store.IssueFile{ID: iss.ID, Filename: iss.Filename, Root: iss.Root})
+			}
+		}
+		paths = append(paths, comicPaths(series, files)...)
+	}
+	s.serveNewCover(w, r, "series_"+id, absPath, func() (coverPicture, error) { return seriesCover(paths) })
 }
 
 func (s *Server) HandleRefreshLibrary(w http.ResponseWriter, r *http.Request) {
