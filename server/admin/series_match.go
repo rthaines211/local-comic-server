@@ -264,7 +264,7 @@ func vineErr(err error) error {
 func vineHit(c enrichment.Candidate) VolumeHit {
 	h := VolumeHit{Source: store.SourceComicVine, VolumeID: strconv.Itoa(c.VolumeID), Name: c.Name,
 		Publisher: c.Publisher, IssueCount: c.IssueCount, CoverURL: c.CoverURL, books: enrichment.Books(c.Snippet), aliases: c.Aliases,
-		URL: comicvine.VolumeURL(c.VolumeID)}
+		URL: comicvine.VolumeURL(c.VolumeID), Description: c.Snippet}
 	if c.StartYear > 0 {
 		h.Year = strconv.Itoa(c.StartYear)
 	}
@@ -310,6 +310,7 @@ func (a *Admin) vineReviewList(w http.ResponseWriter) {
 		return
 	}
 	items := make([]ReviewItem, 0, len(states))
+	until := time.Now().Add(fitsTime)
 	for _, st := range states {
 		s, err := a.Store.GetSeries(st.SeriesID)
 		if err != nil {
@@ -326,6 +327,7 @@ func (a *Admin) vineReviewList(w http.ResponseWriter) {
 		}
 		if st.Status == "pending_review" {
 			it.Candidates, it.Likely = a.vineChoices(st, s)
+			a.tellFor(s.ID, it.Candidates, until)
 		}
 		if len(it.Candidates) > 0 {
 			g := it.Candidates[0]

@@ -70,7 +70,8 @@ type Worker struct {
 	// is called when ComicVine said that comics are part of some.
 	FromFile func() bool
 	Stories  func()
-	writes   sync.Mutex // one match is saved at a time: the worker's or a person's
+	inside   map[int]bool // the volumes lookInside asked about
+	writes   sync.Mutex   // one match is saved at a time: the worker's or a person's
 	problem  atomic.Pointer[error]
 	wakes    atomic.Int64 // unix ms of the next look for work; 0 while working
 	free     atomic.Int64 // unix ms when requests go again that LCS held back by its own count
@@ -217,6 +218,9 @@ func (w *Worker) processOne() (bool, error) {
 			return did, err
 		}
 		if did, err := w.refreshOne(now); did || err != nil {
+			return did, err
+		}
+		if did, err := w.lookInside(); did || err != nil {
 			return did, err
 		}
 		return w.askAboutIssues()
@@ -473,7 +477,7 @@ func NewCandidate(v comicvine.Volume) Candidate {
 		Publisher:  v.Publisher,
 		IssueCount: v.CountOfIssues,
 		CoverURL:   v.CoverURL,
-		Snippet:    snippet(v.Description, 200),
+		Snippet:    Snippet(v.Description, 200),
 		Aliases:    v.Aliases,
 	}
 }
@@ -575,7 +579,8 @@ func (w *Worker) save(seriesID string, vd *comicvine.VolumeDetail, vines []comic
 	return w.Store.TouchSeries(seriesID)
 }
 
-func snippet(s string, max int) string {
+// Snippet is the beginning of a text, on one line.
+func Snippet(s string, max int) string {
 	s = strings.Join(strings.Fields(s), " ")
 	r := []rune(s)
 	if len(r) <= max {

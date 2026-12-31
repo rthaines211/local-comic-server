@@ -512,7 +512,7 @@ func migrate(db *sql.DB) error {
 		return err
 	}
 	if _, err := db.Exec(removedSchema + looksSchema + copiesSchema + leftOutSchema + aliasesSchema + matchBeforeSchema + pageChecksSchema + firstPagesSchema +
-		movedSchema + listsSchema + unreadSchema + syncClockSchema + kosyncSchema + vineIssuesSchema); err != nil {
+		movedSchema + listsSchema + unreadSchema + syncClockSchema + kosyncSchema + vineIssuesSchema + issuePickSchema); err != nil {
 		return err
 	}
 	if err := migrateAnnounced(db); err != nil {

@@ -277,7 +277,7 @@ func TestSnippetRuneSafe(t *testing.T) {
 		}
 		return r
 	}()))
-	got := snippet(s, 200)
+	got := Snippet(s, 200)
 	runes := []rune(got)
 	// Should be 200 runes + the ellipsis character (1 rune).
 	if len(runes) != 201 {

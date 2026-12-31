@@ -124,7 +124,9 @@ type arcState struct {
 	members                  []string
 }
 
-func queryStrings(tx *sql.Tx, q string, args ...interface{}) ([]string, error) {
+func queryStrings(tx interface {
+	Query(string, ...any) (*sql.Rows, error)
+}, q string, args ...any) ([]string, error) {
 	rows, err := tx.Query(q, args...)
 	if err != nil {
 		return nil, err

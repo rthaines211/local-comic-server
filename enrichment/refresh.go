@@ -95,8 +95,16 @@ func (w *Worker) saveIssues(seriesID, volumeName string, vines []comicvine.Issue
 		return nil, 0, err
 	}
 
+	picked, err := w.Store.PickedIssues(seriesID)
+	if err != nil {
+		return nil, 0, err
+	}
+
 	now := time.Now().UnixMilli()
 	for _, i := range b.issues {
+		if picked[i.ID] {
+			continue
+		}
 		was := have[i.ID]
 		if onlyNew && was.VineID != 0 {
 			continue

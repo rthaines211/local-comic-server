@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/rthaines211/gutter-server/comicvine"
 	"github.com/rthaines211/gutter-server/enrichment"
@@ -63,6 +64,12 @@ type VolumeHit struct {
 	AlsoNamed string `json:"also_named,omitempty"`
 	// Online says that it's from ComicVine and not in the matching data file.
 	Online bool `json:"online,omitempty"`
+	// Description is the first lines of what it's about.
+	Description string `json:"description,omitempty"`
+	// Fits is how many of the series' comics it has an issue for, and Of of how many.
+	// Both are 0 when its list of issues isn't at hand.
+	Fits int `json:"fits,omitempty"`
+	Of   int `json:"of,omitempty"`
 
 	books   bool // enrichment.Books
 	aliases []string
@@ -110,6 +117,10 @@ func (a *Admin) RegisterAPI(mux *http.ServeMux) {
 	mux.HandleFunc("POST /review/{id}/reset", a.deciding(a.apiReviewReset))
 	mux.HandleFunc("POST /review/accept", a.deciding(a.apiReviewAccept))
 	mux.HandleFunc("POST /review/accept/undo", a.deciding(a.apiReviewAcceptUndo))
+	mux.HandleFunc("GET /comics/{id}/match", a.apiIssueChoices)
+	mux.HandleFunc("PUT /comics/{id}/match", a.deciding(a.apiPickIssue))
+	mux.HandleFunc("DELETE /comics/{id}/match", a.deciding(a.apiUnpickIssue))
+	mux.HandleFunc("POST /series/{id}/match-name", a.apiMatchName)
 	mux.HandleFunc("GET /admin/match/data", a.apiMatchData)
 	a.registerAdminAPI(mux)
 }
@@ -268,6 +279,10 @@ func (a *Admin) apiReviewSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	hits := []VolumeHit{}
+	answer := func(hits []VolumeHit) {
+		a.tellFor(r.URL.Query().Get("series"), hits, time.Now().Add(fitsTime))
+		apiJSON(w, hits)
+	}
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
 	// Without a series the answers keep the order they were found in.
 	var want *enrichment.Wanted
@@ -288,7 +303,7 @@ func (a *Admin) apiReviewSearch(w http.ResponseWriter, r *http.Request) {
 		if h != nil && r.URL.Query().Get("online") == "" {
 			hits = append(hits, *h)
 		}
-		apiJSON(w, hits)
+		answer(hits)
 		return
 	}
 	if r.URL.Query().Get("online") == "only" {
@@ -297,7 +312,7 @@ func (a *Admin) apiReviewSearch(w http.ResponseWriter, r *http.Request) {
 			apiFail(w, err)
 			return
 		}
-		apiJSON(w, append(hits, more...))
+		answer(append(hits, more...))
 		return
 	}
 	if a.matcher() == nil {
@@ -306,7 +321,7 @@ func (a *Admin) apiReviewSearch(w http.ResponseWriter, r *http.Request) {
 			apiFail(w, err)
 			return
 		}
-		apiJSON(w, append(hits, found...))
+		answer(append(hits, found...))
 		return
 	}
 	if q != "" {
@@ -322,7 +337,7 @@ func (a *Admin) apiReviewSearch(w http.ResponseWriter, r *http.Request) {
 			likeliestFirst(meanings, hits)
 		}
 	}
-	apiJSON(w, hits)
+	answer(hits)
 }
 
 // dataSearch looks volumes up in the matching data for a person, the likeliest first,

@@ -168,6 +168,28 @@ func (a copyOf) same(b copyOf) (copyOf, bool) {
 	return copyOf{pick(a.name, b.name), pick(a.volume, b.volume), pick(a.year, b.year)}, ok
 }
 
+// Fitting is how many of a series' comics a volume has an issue for, by its name and
+// the numbers of its issues, and of how many: those that have a number and aren't
+// annuals or the like.
+func Fitting(s *store.Series, issues []store.Issue, volume string, numbers []string) (fits, of int) {
+	k := kindsOf(s, issues)
+	has := make(map[string]bool, len(numbers))
+	for _, n := range numbers {
+		has[NormalizeIssueNumber(n)] = true
+	}
+	for _, i := range issues {
+		number := NormalizeIssueNumber(i.Number)
+		if number == "" || !k.own(i.ID) {
+			continue
+		}
+		of++
+		if _, ok := parse.ByNumber(has, number); ok && k.inVolume(i.ID, volume) {
+			fits++
+		}
+	}
+	return fits, of
+}
+
 // fixExtras takes the details of issue 1 off Annual 1, which older versions
 // gave them to, and off the issue 1 of another series in the folder.
 func (w *Worker) fixExtras() error {

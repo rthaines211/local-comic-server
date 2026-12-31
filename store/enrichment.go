@@ -581,6 +581,7 @@ func blankUnlessTyped(table, col, blank string) string {
 // clearIssueMatchTx is ClearMatchDetails for the issue_enrichment rows that
 // where selects.
 func clearIssueMatchTx(tx *sql.Tx, where, id string) error {
+	where += ` AND ` + notPicked("issue_enrichment.issue_id")
 	for _, q := range []string{
 		`DELETE FROM issue_enrichment WHERE ` + where + ` AND manual_fields IN ('', '[]')`,
 		`UPDATE issue_enrichment SET comicvine_issue_id = 0, cover_date = '', page_count = 0, characters = '[]', creators = '', ` +
@@ -594,15 +595,21 @@ func clearIssueMatchTx(tx *sql.Tx, where, id string) error {
 	return nil
 }
 
-func (s *Store) UpsertIssueEnrichment(e IssueEnrichment) error {
+// UpsertIssueEnrichment gives a comic the details of a match. What someone typed stays,
+// and all of them when someone picked its issue (PickIssue).
+func (s *Store) UpsertIssueEnrichment(e IssueEnrichment) error { return upsertIssueEnrichment(s.db, e) }
+
+func upsertIssueEnrichment(db interface {
+	Exec(string, ...any) (sql.Result, error)
+}, e IssueEnrichment) error {
 	characters := e.Characters
 	if characters == "" {
 		characters = "[]"
 	}
-	_, err := s.db.Exec(`
+	_, err := db.Exec(`
 		INSERT INTO issue_enrichment
 			(issue_id, comicvine_issue_id, title, summary, cover_date, page_count, characters, creators, enriched_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+		SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9 WHERE `+notPicked("?1")+`
 		ON CONFLICT(issue_id) DO UPDATE SET
 			comicvine_issue_id = excluded.comicvine_issue_id,
 			title = `+keepManual("issue_enrichment", "title")+`,

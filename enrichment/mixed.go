@@ -135,3 +135,14 @@ func singleIssues(name string, vines []comicvine.Issue) bool {
 	slices.Sort(apart)
 	return apart[len(apart)/2] < 75*24*time.Hour
 }
+
+// OtherRun tells whether an issue out on a date is of the other of the two series that a
+// folder holds than one of its comics. It is never so for a folder of one series.
+func OtherRun(st *store.Store, s *store.Series, issues []store.Issue) (func(comic, date string) bool, error) {
+	years, err := fileYears(st, s.ID)
+	if err != nil {
+		return nil, err
+	}
+	clashing := clashing(s, issues, years)
+	return func(comic, date string) bool { return clashing[comic] && !near(years[comic], yearOf(date)) }, nil
+}

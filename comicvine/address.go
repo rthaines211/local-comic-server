@@ -28,6 +28,14 @@ func ParseAddress(s string) (volume, issue int, ok bool) {
 	return 0, n, true
 }
 
+// IssueURL is the page about an issue.
+func IssueURL(id int) string {
+	if id <= 0 {
+		return ""
+	}
+	return fmt.Sprintf("https://comicvine.gamespot.com/issue/4000-%d/", id)
+}
+
 // VolumeURL is the page about a volume. ComicVine looks only at the number.
 func VolumeURL(id int) string {
 	if id <= 0 {
