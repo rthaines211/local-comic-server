@@ -24,7 +24,7 @@ var absoluteBatman = []comicvine.Volume{
 }
 
 func TestTheRightYearAndTheMostIssuesComeFirst(t *testing.T) {
-	d := Match("Absolute Batman", 2024, 28, absoluteBatman)
+	d := Match(Wanted{Name: "Absolute Batman", Year: 2024, YearNamed: true, Issues: 28}, absoluteBatman)
 	if d.Auto {
 		t.Fatal("matched by itself, with fewer issues than the series has")
 	}
@@ -42,7 +42,7 @@ func TestTheLikeliestSurvivesTheCut(t *testing.T) {
 	for i := range 7 {
 		vols = append(vols, vol(10+i, "Absolute Batman", 2025, 3))
 	}
-	d := Match("Absolute Batman", 2024, 28, append(vols, absoluteBatman[3]))
+	d := Match(Wanted{Name: "Absolute Batman", Year: 2024, YearNamed: true, Issues: 28}, append(vols, absoluteBatman[3]))
 	if len(d.Candidates) != 5 || d.Candidates[0].ID != 4 {
 		t.Errorf("candidates = %v", ids(d.Candidates))
 	}
@@ -102,7 +102,7 @@ func TestOnlyAClearFirstIsPointedOut(t *testing.T) {
 // A volume a year off with enough issues used to be applied without asking,
 // though the one of the right year was only a little short.
 func TestNoAutoOverALikelierVolume(t *testing.T) {
-	d := Match("Absolute Batman", 2024, 28, []comicvine.Volume{
+	d := Match(Wanted{Name: "Absolute Batman", Year: 2024, YearNamed: true, Issues: 28}, []comicvine.Volume{
 		vol(1, "Absolute Batman", 2025, 30),
 		vol(4, "Absolute Batman", 2024, 25),
 	})
@@ -130,7 +130,7 @@ func TestAutoIsNeverLessCareful(t *testing.T) {
 				if a.ID == b.ID {
 					continue
 				}
-				d := Match("Batman", year, 50, []comicvine.Volume{a, b})
+				d := Match(Wanted{Name: "Batman", Year: year, YearNamed: year > 0, Issues: 50}, []comicvine.Volume{a, b})
 				if !d.Auto {
 					continue
 				}

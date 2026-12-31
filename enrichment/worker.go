@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/rthaines211/gutter-server/comicvine"
+	"github.com/rthaines211/gutter-server/match/parse"
 	"github.com/rthaines211/gutter-server/store"
 )
 
@@ -131,47 +132,63 @@ func (w *Worker) processOne() (bool, error) {
 		return true, err
 	}
 
+	err = w.lookUp(state)
+	if comicvine.Outage(err) {
+		// It would be the same for every series, so wait instead of asking for
+		// each, and don't let it count towards giving this one up.
+		if ferr := w.Store.ForgiveEnrichmentAttempt(state.SeriesID); ferr != nil {
+			log.Printf("enrichment: %v", ferr)
+		}
+		return false, err
+	}
+	return true, err
+}
+
+// lookUp finds a queued series' volume and applies it, or stores the ones a
+// person can choose from. On an error the series stays queued.
+func (w *Worker) lookUp(state *store.EnrichmentState) error {
 	series, err := w.Store.GetSeries(state.SeriesID)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			// Series was deleted; FK cascade usually removes the state row,
 			// but mark it skipped just in case. If that row is also gone, treat as success.
 			if serr := w.Store.SetEnrichmentStatus(state.SeriesID, "skipped"); serr != nil && !errors.Is(serr, store.ErrNotFound) {
-				return true, serr
+				return serr
 			}
-			return true, nil
+			return nil
 		}
 		// Transient error — stay queued; back-off applies since attempt was recorded.
-		return true, err
+		return err
 	}
 
 	// A confirmed match already has its details, and one a person excluded is
 	// to have none. Searching live would write an 'auto' guess over that.
 	if m, err := w.Store.GetSeriesMatch(state.SeriesID); err == nil &&
 		(m.State == store.MatchStateConfirmed || m.DontMatch) {
-		return true, w.Store.SetEnrichmentStatus(state.SeriesID, "skipped")
+		return w.Store.SetEnrichmentStatus(state.SeriesID, "skipped")
 	}
 
 	if state.ChosenVolumeID != 0 {
-		return true, w.apply(series, state.ChosenVolumeID, "confirmed")
+		return w.apply(series, state.ChosenVolumeID, "confirmed")
 	}
 
-	name, year := lookup(series)
-	results, err := w.Client.SearchVolumes(name)
+	want := WantedFor(series)
+	if want.Collected, err = w.collected(series.ID); err != nil {
+		return err
+	}
+	results, err := w.Client.SearchVolumes(want.Name)
 	if w.note(err) != nil {
-		// Stays queued; backoff via recorded attempt. A key or limit problem
-		// is the same for every series, so wait instead of asking for each.
-		return !errors.Is(err, comicvine.ErrKey) && !errors.Is(err, comicvine.ErrLimit), err
+		return err
 	}
 	if !w.stillQueued(series.ID) {
-		return true, nil
+		return nil
 	}
-	d := Match(name, year, series.IssueCount, results)
+	d := Match(want, results)
 	switch {
 	case d.Auto:
-		return true, w.apply(series, d.Volume.ID, "auto")
+		return w.apply(series, d.Volume.ID, "auto")
 	case len(d.Candidates) == 0:
-		return true, w.Store.SetEnrichmentStatus(series.ID, "unmatched")
+		return w.Store.SetEnrichmentStatus(series.ID, "unmatched")
 	default:
 		cands := make([]Candidate, 0, len(d.Candidates))
 		for _, v := range d.Candidates {
@@ -179,10 +196,24 @@ func (w *Worker) processOne() (bool, error) {
 		}
 		buf, err := json.Marshal(cands)
 		if err != nil {
-			return true, err
+			return err
 		}
-		return true, w.Store.SetEnrichmentCandidates(series.ID, string(buf))
+		return w.Store.SetEnrichmentCandidates(series.ID, string(buf))
 	}
+}
+
+// collected is whether every file of a series is a collected edition.
+func (w *Worker) collected(seriesID string) (bool, error) {
+	issues, err := w.Store.ListIssues(seriesID)
+	if err != nil {
+		return false, err
+	}
+	for _, i := range issues {
+		if !parse.ParseFile(i.Filename).IsCollection {
+			return false, nil
+		}
+	}
+	return len(issues) > 0, nil
 }
 
 // NewCandidate is a volume as it's stored and offered.

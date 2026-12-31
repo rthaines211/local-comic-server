@@ -31,12 +31,11 @@ func (s *Server) HandleRenameFolder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if series, err := s.Store.GetSeries(seriesID); err == nil && store.NestedSeries(series.FolderPath) {
+	series, err := s.Store.GetSeries(seriesID)
+	if err == nil && store.NestedSeries(series.FolderPath) {
 		writeJSONError(w, http.StatusConflict, store.NestedRefusal)
 		return
 	} else if err == nil && store.FolderOffline(series.FolderPath) {
-		// The folder is looked up by name in every root: another root's
-		// folder of that name would be renamed in its place.
 		writeJSONError(w, http.StatusConflict, store.OfflineRefusal)
 		return
 	} else if joined, jerr := s.Store.JoinedSeries(seriesID); err == nil && jerr == nil && joined {
@@ -45,12 +44,12 @@ func (s *Server) HandleRenameFolder(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 2. Load issues to get the current folder name and all filenames.
-	issues, err := s.Store.IssuesForTemplateRename(seriesID)
-	if err != nil {
+	issues, ierr := s.Store.IssuesForTemplateRename(seriesID)
+	if ierr != nil {
 		writeJSONError(w, http.StatusInternalServerError, "store error")
 		return
 	}
-	if len(issues) == 0 {
+	if err != nil || len(issues) == 0 {
 		writeJSONError(w, http.StatusNotFound, "series not found")
 		return
 	}
@@ -78,15 +77,8 @@ func (s *Server) HandleRenameFolder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 5. Resolve the absolute path of the old folder from ComicDirs.
-	oldAbsPath := ""
-	for _, root := range s.ComicDirs {
-		candidate := filepath.Join(root, oldFolder)
-		if _, err := os.Stat(candidate); err == nil {
-			oldAbsPath = candidate
-			break
-		}
-	}
+	// 5. The folder the library lists, not another of its name.
+	oldAbsPath := s.seriesFolder(series)
 	if oldAbsPath == "" {
 		writeJSONError(w, http.StatusNotFound, "series folder not found on disk")
 		return

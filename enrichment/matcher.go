@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/rthaines211/gutter-server/comicvine"
+	"github.com/rthaines211/gutter-server/match/parse"
 	"github.com/rthaines211/gutter-server/store"
 )
 
@@ -22,17 +23,19 @@ var (
 // lookup is what to ask ComicVine about a series: its name without the year
 // and other brackets, which would only be more words to match, and the year it
 // began. The year in the folder's name comes before the files' own, which is
-// often the year of one issue. 0 when neither has one.
-func lookup(s *store.Series) (name string, year int) {
+// often the year of one issue: named says it's the folder's. 0 when neither has
+// one.
+func lookup(s *store.Series) (name string, year int, named bool) {
 	year = s.Year
 	if m := yearRe.FindStringSubmatch(s.Name); m != nil {
 		year, _ = strconv.Atoi(m[1])
+		named = true
 	}
 	name = strings.TrimSpace(spaceRe.ReplaceAllString(parenRe.ReplaceAllString(s.Name, " "), " "))
 	if name == "" {
 		name = s.Name
 	}
-	return name, year
+	return name, year, named
 }
 
 // NormalizeName lowercases, drops parenthesized groups ("(2016)") and
@@ -115,29 +118,34 @@ func volumeFacts(v comicvine.Volume) Facts {
 
 // Match scores search results against the scanned series. Auto-apply only
 // when the top candidate hits the full-agreement threshold, clearly beats the
-// runner-up AND is the one a person would be shown first (see Fit); otherwise
-// return the likeliest 5 as review candidates.
-func Match(name string, year, issueCount int, results []comicvine.Volume) MatchDecision {
+// runner-up, is the one a person would be shown first (see Fit) AND no other
+// volume of its name could be meant (see rival); otherwise return the likeliest
+// 5 as review candidates.
+func Match(w Wanted, results []comicvine.Volume) MatchDecision {
 	if len(results) == 0 {
 		return MatchDecision{}
 	}
 	list := append([]comicvine.Volume(nil), results...)
-	Order(Wanted{Name: name, Year: year, Issues: issueCount}, list, volumeFacts)
-	if sure(name, year, issueCount, list) {
+	Order(w, list, volumeFacts)
+	if sure(w, list) {
 		return MatchDecision{Auto: true, Volume: list[0]}
 	}
 	return MatchDecision{Candidates: list[:min(len(list), 5)]}
 }
 
 // sure is whether the first of the ordered list can be applied without asking.
-func sure(name string, year, issueCount int, list []comicvine.Volume) bool {
+func sure(w Wanted, list []comicvine.Volume) bool {
 	// When the name normalizes to empty (e.g. "Vol 1", "(2016)") every volume
 	// receives zero name signal, so a score threshold cannot be trusted.
-	if NormalizeName(name) == "" {
+	if NormalizeName(w.Name) == "" {
+		return false
+	}
+	// Vol. 2 of a series isn't its issue 2, whose title it would be given.
+	if w.Collected && !parse.ParseFile(list[0].Name).IsCollection {
 		return false
 	}
 	threshold := autoThresholdWithYear
-	if year == 0 {
+	if w.Year == 0 {
 		threshold = autoThresholdNoYear
 		// Year-less auto requires at least two results so the margin test is
 		// meaningful — a single result trivially "wins" with no real comparison.
@@ -145,14 +153,34 @@ func sure(name string, year, issueCount int, list []comicvine.Volume) bool {
 			return false
 		}
 	}
-	first := score(name, year, issueCount, list[0])
+	first := score(w.Name, w.Year, w.Issues, list[0])
 	if first < threshold {
 		return false
 	}
 	for _, v := range list[1:] {
-		if first-score(name, year, issueCount, v) < autoMargin {
+		if first-score(w.Name, w.Year, w.Issues, v) < autoMargin || rival(w, list[0], v) {
 			return false
 		}
 	}
 	return true
 }
+
+// rival is whether v could be the series though first scored well ahead of it.
+// The score alone let a volume win because the right one was a few issues
+// short: ComicVine is often behind, and an annual or a special in the folder
+// counts as an issue.
+func rival(w Wanted, first, v comicvine.Volume) bool {
+	if nameScore(w.Name, v.Name) != scoreExactName {
+		return false
+	}
+	if w.YearNamed {
+		return v.StartYear == w.Year && (first.StartYear != w.Year || nearEnough(w, v))
+	}
+	// Without a year in the folder's name, the files' own says when one issue
+	// came out, not when the series began.
+	return nearEnough(w, v)
+}
+
+// nearEnough is whether v has at least half the series' issues. Fewer is a
+// reprint or a miniseries, not a series ComicVine is behind on.
+func nearEnough(w Wanted, v comicvine.Volume) bool { return v.CountOfIssues*2 >= w.Issues }

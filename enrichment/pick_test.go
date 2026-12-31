@@ -22,7 +22,7 @@ func TestLookup(t *testing.T) {
 		{"Night Courier (2019-2021)", 0, "Night Courier", 0},
 		{"(2019)", 0, "(2019)", 2019},
 	} {
-		name, year := lookup(&store.Series{Name: c.in, Year: c.fileYear})
+		name, year, _ := lookup(&store.Series{Name: c.in, Year: c.fileYear})
 		if name != c.name || year != c.year {
 			t.Errorf("lookup(%q, %d) = %q %d, want %q %d", c.in, c.fileYear, name, year, c.name, c.year)
 		}
