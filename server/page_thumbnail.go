@@ -59,7 +59,7 @@ func (s *Server) HandlePageThumbnail(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	absPath, err := s.resolveComicPath(id)
+	absPath, _, err := s.comicToRead(id)
 	if err != nil {
 		s.writeNotFound(w, id, err)
 		return

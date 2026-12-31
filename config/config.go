@@ -21,6 +21,7 @@ type Config struct {
 	BubblesDir      string   `yaml:"bubbles_dir,omitempty"`
 	ScanInterval    string   `yaml:"scan_interval,omitempty"`
 	CBRCacheMaxGB   float64  `yaml:"cbr_cache_max_gb,omitempty"`
+	ReadingCopiesGB float64  `yaml:"reading_copies_max_gb"`
 	ComicVineAPIKey string   `yaml:"comicvine_api_key,omitempty"`
 	LocalCVDBPath   string   `yaml:"localcv_db_path,omitempty"`
 	// GCDDBPath is the offline Grand Comics Database dump, read-only. Unset
@@ -116,6 +117,7 @@ func Load(path string) (*Config, error) {
 		CacheMaxItems:       500,
 		DBPath:              "gutter.db",
 		CBRCacheMaxGB:       2,
+		ReadingCopiesGB:     4,
 		TaggerPauseBetweenS: 30,
 		TaggerMinPages:      60,
 		WritebackDisabled:   true, // set before Unmarshal: yaml.v3 only overwrites keys present

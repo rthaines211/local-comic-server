@@ -184,6 +184,12 @@ func main() {
 
 	srv := server.NewServer(cfg.ComicDirs, db, cache.NewLRU(cfg.CacheMaxItems))
 	srv.CoverDir = cfg.CoverDir
+	if readingDir := filepath.Join(filepath.Dir(cfg.CoverDir), "reading"); cfg.ReadingCopiesGB > 0 {
+		srv.Reading = server.NewReadingCopies(readingDir, int64(cfg.ReadingCopiesGB*(1<<30)))
+		go srv.Reading.Sweep()
+	} else {
+		os.RemoveAll(readingDir)
+	}
 	srv.BubblesDir = cfg.BubblesDir
 	srv.Password, srv.APIKey, srv.AuthOff = cfg.Password, cfg.APIKey, cfg.AuthOff
 	srv.GuestPassword = cfg.GuestPassword
