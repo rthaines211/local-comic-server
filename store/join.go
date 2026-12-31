@@ -137,6 +137,7 @@ func (s *Store) JoinSeries(from, to, folder, name string, carry bool) error {
 		SELECT ?, ?, ?, 0, cover_path, writer, penciller, publisher, year, created_at FROM series WHERE id = ?
 		ON CONFLICT(id) DO NOTHING`, to, name, folder, from)
 	exec(`UPDATE issues SET series_id = ? WHERE series_id = ?`, to, from)
+	exec(`UPDATE removed_issues SET series_id = ? WHERE series_id = ?`, to, from)
 	exec(`UPDATE reading_sessions SET series_id = ? WHERE series_id = ?`, to, from)
 	// A client only re-reads a queue whose updated_at moved.
 	exec(`UPDATE queues SET updated_at = CURRENT_TIMESTAMP WHERE id IN (SELECT queue_id FROM queue_series WHERE series_id = ?)`, from)

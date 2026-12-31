@@ -369,29 +369,43 @@ func (s *Store) ClearMatchDetails(seriesID string) error {
 	}
 	defer tx.Rollback()
 
-	const own = ` AND manual_fields NOT IN ('', '[]')`
-	keep := func(table, col, blank string) string {
-		return col + ` = CASE WHEN ` + table + `.manual_fields LIKE '%"` + col + `"%' THEN ` + col + ` ELSE ` + blank + ` END`
-	}
-	const issues = `issue_id IN (SELECT id FROM issues WHERE series_id = ?)`
 	for _, q := range []string{
 		`DELETE FROM series_enrichment WHERE series_id = ? AND manual_fields IN ('', '[]')`,
 		`UPDATE series_enrichment SET comicvine_volume_id = 0, gcd_series_id = 0, volume_name = '',
 			genre = '', secondary_source = '', status = 'manual', ` +
-			keep("series_enrichment", "description", "''") + `, ` +
-			keep("series_enrichment", "publisher", "''") + `, ` +
-			keep("series_enrichment", "start_year", "0") + `, ` +
-			keep("series_enrichment", "creators", "'[]'") + ` WHERE series_id = ?` + own,
-		`DELETE FROM issue_enrichment WHERE ` + issues + ` AND manual_fields IN ('', '[]')`,
-		`UPDATE issue_enrichment SET comicvine_issue_id = 0, cover_date = '', page_count = 0, characters = '[]', ` +
-			keep("issue_enrichment", "title", "''") + `, ` +
-			keep("issue_enrichment", "summary", "''") + ` WHERE ` + issues + own,
+			blankUnlessTyped("series_enrichment", "description", "''") + `, ` +
+			blankUnlessTyped("series_enrichment", "publisher", "''") + `, ` +
+			blankUnlessTyped("series_enrichment", "start_year", "0") + `, ` +
+			blankUnlessTyped("series_enrichment", "creators", "'[]'") + ` WHERE series_id = ? AND manual_fields NOT IN ('', '[]')`,
 	} {
 		if _, err := tx.Exec(q, seriesID); err != nil {
 			return err
 		}
 	}
+	if err := clearIssueMatchTx(tx, `issue_id IN (SELECT id FROM issues WHERE series_id = ?)`, seriesID); err != nil {
+		return err
+	}
 	return tx.Commit()
+}
+
+func blankUnlessTyped(table, col, blank string) string {
+	return col + ` = CASE WHEN ` + table + `.manual_fields LIKE '%"` + col + `"%' THEN ` + col + ` ELSE ` + blank + ` END`
+}
+
+// clearIssueMatchTx is ClearMatchDetails for the issue_enrichment rows that
+// where selects.
+func clearIssueMatchTx(tx *sql.Tx, where, id string) error {
+	for _, q := range []string{
+		`DELETE FROM issue_enrichment WHERE ` + where + ` AND manual_fields IN ('', '[]')`,
+		`UPDATE issue_enrichment SET comicvine_issue_id = 0, cover_date = '', page_count = 0, characters = '[]', ` +
+			blankUnlessTyped("issue_enrichment", "title", "''") + `, ` +
+			blankUnlessTyped("issue_enrichment", "summary", "''") + ` WHERE ` + where + ` AND manual_fields NOT IN ('', '[]')`,
+	} {
+		if _, err := tx.Exec(q, id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Store) UpsertIssueEnrichment(e IssueEnrichment) error {

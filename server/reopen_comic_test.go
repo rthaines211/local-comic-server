@@ -15,6 +15,7 @@ func openEntry(t *testing.T, path string) *cachedArchive {
 	if err != nil {
 		t.Fatal(err)
 	}
+	c.release()
 	return c
 }
 

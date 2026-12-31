@@ -250,10 +250,11 @@ func (s *Server) kosyncPageCount(comicID string) int {
 	if err != nil {
 		return 0
 	}
-	cached, err := getArchive(abs)
+	cached, err := openComic(abs, false)
 	if err != nil {
 		return 0
 	}
+	defer cached.release()
 	cached.mu.Lock()
 	n := cached.reader.PageCount()
 	cached.mu.Unlock()

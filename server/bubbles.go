@@ -90,6 +90,7 @@ func pageNames(absPath string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	defer cached.release()
 	cached.mu.Lock()
 	defer cached.mu.Unlock()
 	return cached.reader.PageNames(), nil
@@ -101,6 +102,7 @@ func hashPage(absPath string, num int) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	defer cached.release()
 	rc, _, err := cached.pageAt(num)
 	if err != nil {
 		return "", err
@@ -241,6 +243,7 @@ func (s *Server) HandleComicBubbles(w http.ResponseWriter, r *http.Request) {
 		writeInternalError(w, err)
 		return
 	}
+	defer cached.release() // open until every page is hashed
 	cached.mu.Lock()
 	names := cached.reader.PageNames()
 	cached.mu.Unlock()

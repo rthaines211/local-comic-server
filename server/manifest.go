@@ -34,6 +34,7 @@ func (s *Server) HandleComicManifest(w http.ResponseWriter, r *http.Request) {
 			writeInternalError(w, err)
 			return
 		}
+		defer cached.release()
 		cached.mu.Lock()
 		out := make([]manifestPage, cached.reader.PageCount())
 		sizer, _ := cached.reader.(interface{ PageSize(int) (w, h int) })

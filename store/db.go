@@ -475,6 +475,12 @@ func migrate(db *sql.DB) error {
 		"ALTER TABLE issue_file_dates ADD COLUMN summary TEXT NOT NULL DEFAULT ''",
 		// issues.size when the file was read; -1 = only its date was.
 		"ALTER TABLE issue_file_dates ADD COLUMN size INTEGER NOT NULL DEFAULT -1",
+		// When the file was last changed, in ms, 0 = not noted yet: tagging a
+		// comic can leave its size as it was.
+		"ALTER TABLE issues ADD COLUMN mtime INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE issue_file_dates ADD COLUMN mtime INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE issue_file_dates ADD COLUMN number TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE issue_file_dates ADD COLUMN genre TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE enrichment_state ADD COLUMN refresh_tries INTEGER NOT NULL DEFAULT 0",
 	}
 	for _, stmt := range alters {

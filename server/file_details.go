@@ -35,7 +35,7 @@ func ReadFileDetails(st *store.Store, stop func() bool) error {
 				break
 			}
 			path := filepath.Join(store.IssueDir(sr.Folder, iss.ID, iss.Filename), iss.Filename)
-			d, ok := readFileDetails(path)
+			d, ok := readIssueDetails(sr.Folder, path)
 			if !ok && !fileReads(path) {
 				failures[root]++
 				continue // asked again after the next scan
@@ -47,7 +47,7 @@ func ReadFileDetails(st *store.Store, stop func() bool) error {
 			}
 		}
 		if len(details) > 0 {
-			if err := st.SaveFileDetails(sr.ID, details); err != nil {
+			if err := st.SaveFileDetails(sr.ID, sr.First, details); err != nil {
 				return err
 			}
 		}
@@ -87,6 +87,16 @@ func (r *DetailsReader) Wake() {
 	}
 }
 
+// readIssueDetails is readFileDetails for a comic of the series in folder. As in
+// the scan, its number counts only when the name has none.
+func readIssueDetails(folder, path string) (store.FileDetails, bool) {
+	d, ok := readFileDetails(path)
+	if issueNumberFromFilename(filepath.Base(path)) != "" || inSpecials(folder, filepath.Dir(path)) {
+		d.Number = ""
+	}
+	return d, ok
+}
+
 // readFileDetails reads a comic's ComicInfo.xml. ok is false when the file
 // couldn't be opened.
 func readFileDetails(path string) (d store.FileDetails, ok bool) {
@@ -118,7 +128,11 @@ func readFileDetails(path string) (d store.FileDetails, ok bool) {
 }
 
 func fileDetails(info *metadata.ComicInfo) store.FileDetails {
-	d := store.FileDetails{Title: strings.TrimSpace(info.Title), Summary: strings.TrimSpace(info.Summary)}
+	d := store.FileDetails{
+		Title: strings.TrimSpace(info.Title), Summary: strings.TrimSpace(info.Summary), Number: strings.TrimSpace(info.Number),
+		Writer: info.Writer, Penciller: info.Penciller, Publisher: metadata.CanonicalPublisher(info.Publisher),
+		Genres: collectGenres([]string{info.Genre}), Year: info.Year,
+	}
 	if info.Year < 1800 || info.Year > 2200 {
 		return d
 	}
