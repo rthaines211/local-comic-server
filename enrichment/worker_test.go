@@ -21,6 +21,9 @@ type fakeVine struct {
 	refreshed     int
 	volumeOf      map[int]int // by issue
 	lookups       int
+	details       map[int]*comicvine.IssueDetail // nil: no questions about single issues are left
+	detailsAsked  []int
+	detailErr     error
 }
 
 func (f *fakeVine) SearchVolumes(name string) ([]comicvine.Volume, error) {
@@ -56,7 +59,22 @@ func (f *fakeVine) IssueVolume(id int) (int, error) {
 	}
 	return 0, errors.New("comicvine: API error 101: Object Not Found")
 }
-func (f *fakeVine) Available(comicvine.Kind) int { return 999 }
+func (f *fakeVine) GetIssue(id int) (*comicvine.IssueDetail, error) {
+	if f.detailErr != nil {
+		return nil, f.detailErr
+	}
+	f.detailsAsked = append(f.detailsAsked, id)
+	if d := f.details[id]; d != nil {
+		return d, nil
+	}
+	return nil, comicvine.ErrNotFound
+}
+func (f *fakeVine) Available(k comicvine.Kind) int {
+	if k == comicvine.Lookups && f.details == nil {
+		return 0
+	}
+	return 999
+}
 func (f *fakeVine) FreeAt(comicvine.Kind, int) time.Time {
 	return time.Now().Add(20 * time.Minute)
 }
@@ -259,7 +277,7 @@ func TestSnippetRuneSafe(t *testing.T) {
 		}
 		return r
 	}()))
-	got := snippet(s, 200)
+	got := Snippet(s, 200)
 	runes := []rune(got)
 	// Should be 200 runes + the ellipsis character (1 rune).
 	if len(runes) != 201 {

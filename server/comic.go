@@ -177,6 +177,15 @@ func (s *Server) readComicInfo(id string) (*metadata.ComicInfo, error) {
 	return info, nil
 }
 
+// plainPeople is info with its people's names as they are sent (store.PlainNames).
+func plainPeople(info *metadata.ComicInfo) *metadata.ComicInfo {
+	out := *info
+	for _, names := range []*string{&out.Writer, &out.Penciller, &out.Inker, &out.Colorist, &out.Letterer, &out.CoverArtist, &out.Editor} {
+		*names = store.PlainNames(*names)
+	}
+	return &out
+}
+
 func (s *Server) HandleComicInfo(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	// Preserve the prior behavior: path resolution failures → 404, anything else → 500.
@@ -190,6 +199,7 @@ func (s *Server) HandleComicInfo(w http.ResponseWriter, r *http.Request) {
 		s.writeNotOpened(w, path, err)
 		return
 	}
+	info = plainPeople(info)
 	out := struct {
 		*metadata.ComicInfo
 		Error string `json:"error,omitempty"`

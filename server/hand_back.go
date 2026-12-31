@@ -14,7 +14,8 @@ import (
 )
 
 // HandleSeriesDetails tells where a series' details come from: its match, and
-// what someone typed.
+// what someone typed. Sizes are the comics' files, in bytes, by comic id, also
+// those of the annuals shown in the series; one not noted yet is left out.
 func (s *Server) HandleSeriesDetails(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if _, err := s.Store.GetSeries(id); err != nil {
@@ -25,6 +26,7 @@ func (s *Server) HandleSeriesDetails(w http.ResponseWriter, r *http.Request) {
 		admin.MatchInfo
 		Typed  []string            `json:"typed"`
 		Issues map[string][]string `json:"issues"`
+		Sizes  map[string]int64    `json:"sizes"`
 	}
 	var err error
 	if s.Admin != nil {
@@ -34,6 +36,10 @@ func (s *Server) HandleSeriesDetails(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if out.Typed, out.Issues, err = s.Store.TypedFields(id); err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	if out.Sizes, err = s.Store.FileSizes(id); err != nil {
 		writeInternalError(w, err)
 		return
 	}

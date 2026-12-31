@@ -230,8 +230,14 @@ func main() {
 		log.Printf("tagger: disabled (tagger_enabled: false)")
 	}
 
-	data := matchingData{cfg: cfg, db: db, srv: srv, vine: cvClient}
+	arcs := arcsync.NewCVRebuilder(db, nil)
+	data := matchingData{cfg: cfg, db: db, srv: srv, vine: cvClient, arcs: arcs}
 	defer data.close()
+	defer arcs.Stop()
+	if cvClient != nil {
+		arcs.SetDescriptionSource(cvClient)
+		srv.Enrichment.Stories = arcs.Kick
+	}
 	var matchRunner *match.Runner
 	var dataFile admin.DataFile
 	if cfg.LocalCVDBPath != "" {
@@ -243,6 +249,10 @@ func main() {
 		}
 	} else {
 		log.Printf("match: disabled (localcv_db_path not set)")
+	}
+
+	if cvClient != nil {
+		arcs.Start() // with the file, when there is one
 	}
 
 	reqLog := admin.NewRequestLog(200)

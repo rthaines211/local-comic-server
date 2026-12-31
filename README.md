@@ -135,6 +135,18 @@ Specials named after a series do the same: `Giant-Size X-Men (1975)` and
 `Amazing Spider-Man King-Size Special`, `Batman 80-Page Giant (1998)`, and
 `Superman Special (1983)`.
 
+### Books, and two series in one folder
+
+With a ComicVine key, a folder of separate books, such as Watchmen beside The
+Killing Joke, is looked up book by book. A folder of collected volumes gets the
+books' own titles and dates, not those of the single issues.
+
+A folder with two series of one name, such as the Daredevil of 1998 and that of
+2011, waits in the Inbox and says why. Give each its own folder, or pick one:
+the comics of the other then stay without details, because its number 1 is not
+theirs. LCS goes by the years in the file names, or else in the files'
+ComicInfo.xml. For a single odd file you can pick the exact issue by hand.
+
 ## What LCS does
 
 | | |

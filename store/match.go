@@ -390,7 +390,7 @@ func (s *Store) MatchedWithoutDetails(seriesID string) (map[string]string, error
 	rows, err := s.db.Query(`
 		SELECT im.issue_id, im.upstream_id FROM issue_match im JOIN issues i ON i.id = im.issue_id
 		WHERE i.series_id = ? AND im.source = ? AND NOT EXISTS (
-			SELECT 1 FROM issue_enrichment e WHERE e.issue_id = im.issue_id AND e.comicvine_issue_id <> 0)`,
+			SELECT 1 FROM issue_enrichment e WHERE e.issue_id = im.issue_id AND e.comicvine_issue_id <> 0) AND `+notPicked("im.issue_id"),
 		seriesID, SourceComicVine)
 	if err != nil {
 		return nil, err
@@ -504,7 +504,7 @@ func (s *Store) ListIssueMatchesForSeries(seriesID string) ([]IssueMatch, error)
 // comic's id. A book that holds several issues isn't in it.
 func (s *Store) SureIssueMatches() (map[string]string, error) {
 	rows, err := s.db.Query(`SELECT issue_id, MIN(source || ':' || upstream_id) FROM issue_match
-		WHERE state IN (?, ?) AND source = 'comicvine' GROUP BY issue_id HAVING COUNT(*) = 1`, MatchStateConfirmed, MatchStateHighConfidence)
+		WHERE state IN (?, ?) AND source = 'comicvine' AND `+notPicked("issue_match.issue_id")+` GROUP BY issue_id HAVING COUNT(*) = 1`, MatchStateConfirmed, MatchStateHighConfidence)
 	if err != nil {
 		return nil, err
 	}

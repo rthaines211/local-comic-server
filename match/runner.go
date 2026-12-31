@@ -17,6 +17,7 @@ import (
 	"sync"
 
 	"github.com/rthaines211/gutter-server/comicvine"
+	"github.com/rthaines211/gutter-server/enrichment"
 	"github.com/rthaines211/gutter-server/match/gcd"
 	"github.com/rthaines211/gutter-server/match/localcv"
 	"github.com/rthaines211/gutter-server/match/parse"
@@ -182,6 +183,25 @@ func (r *Runner) issuesFor(source string, id int64) ([]localcv.Issue, error) {
 		return r.gcd.IssuesBySeries(id)
 	}
 	return r.cv.IssuesByVolume(id)
+}
+
+// IssuesIn lists a ComicVine volume's issues.
+func (r *Runner) IssuesIn(volumeID int64) ([]localcv.Issue, error) {
+	return r.issuesFor(store.SourceComicVine, volumeID)
+}
+
+// DetailsOf is what a comic gets that is this ComicVine issue.
+func (r *Runner) DetailsOf(id int) (store.IssueEnrichment, error) {
+	iss, err := r.cv.IssueByID(int64(id))
+	if err != nil {
+		return store.IssueEnrichment{}, err
+	}
+	title := iss.IssueName
+	if iss.VolumeIssueCount == 1 { // a book, which is called what its volume is
+		title = iss.VolumeName
+	}
+	return store.IssueEnrichment{VineID: id, Title: title, Summary: iss.Description, CoverDate: iss.CoverDate,
+		Characters: charactersJSON(iss.CharacterNames), Creators: convertCredits(iss.PersonCredits)}, nil
 }
 
 // NumbersIn lists the numbers of a volume's issues.
@@ -359,7 +379,12 @@ func (r *Runner) HasGCD() bool { return r.gcd != nil }
 type unmatchedIssue struct {
 	iss  store.Issue
 	file parse.File
+	// other says that an issue of a date is of the other series in a folder of two of
+	// one name (enrichment.OtherRun). nil: there is just one.
+	other func(comic, date string) bool
 }
+
+func (u unmatchedIssue) isOther(date string) bool { return u.other != nil && u.other(u.iss.ID, date) }
 
 // NewRunner takes the configured library roots so it can tell an unmounted
 // drive from a renamed folder. See libraryGone.
@@ -593,6 +618,10 @@ func (r *Runner) matchSeries(ctx context.Context, s store.Series, forcedSource, 
 	}
 	foreign := foreignEdition(&s, issues)
 	title := seriesTitle(s, issues)
+	other, err := enrichment.OtherRun(r.st, &s, issues)
+	if err != nil {
+		return 0, "", err
+	}
 	// The user picked "Batman Annual" for the folder "Batman Annual (2016)":
 	// its files are that volume's issues, not strays from another one.
 	ownAnnuals := forced != "" && r.annualVolume(folder, forcedSource, forced)
@@ -636,7 +665,7 @@ func (r *Runner) matchSeries(ctx context.Context, s store.Series, forcedSource, 
 			// like an annual hit (Ruling B), casts no vote.
 			if !stray(file) {
 				stateVote[store.MatchStateNoMatch]++
-				unmatched = append(unmatched, unmatchedIssue{iss, file})
+				unmatched = append(unmatched, unmatchedIssue{iss, file, other})
 			}
 			continue
 		}
@@ -657,7 +686,7 @@ func (r *Runner) matchSeries(ctx context.Context, s store.Series, forcedSource, 
 		if errors.Is(err, localcv.ErrNotFound) {
 			if !stray(file) { // see above: annuals bind only by hash
 				stateVote[store.MatchStateNoMatch]++
-				unmatched = append(unmatched, unmatchedIssue{iss, file})
+				unmatched = append(unmatched, unmatchedIssue{iss, file, other})
 			}
 			continue
 		}
@@ -835,7 +864,7 @@ func (r *Runner) matchSeries(ctx context.Context, s store.Series, forcedSource, 
 				items = make([]unmatchedIssue, 0, len(issues))
 				for _, iss := range issues {
 					if f := fileOf(&s, iss, title); !stray(f) {
-						items = append(items, unmatchedIssue{iss, f})
+						items = append(items, unmatchedIssue{iss, f, other})
 					}
 				}
 				// The pass-1 penalties describe a volume that is no longer
@@ -1344,7 +1373,7 @@ func (r *Runner) bindByNumber(ctx context.Context, folder parse.Folder, items []
 		} else if len(upIssues) == 1 {
 			up = &upIssues[0]
 		}
-		if up == nil {
+		if up == nil || u.isOther(up.CoverDate) {
 			if u.file.Number != "" {
 				remaining = append(remaining, u)
 			}
@@ -1409,7 +1438,7 @@ func (r *Runner) liveBind(ctx context.Context, folder parse.Folder, items []unma
 			continue // unnumbered: no provider can number-bind it
 		}
 		up, ok := parse.ByNumber(byNumber, it.file.Number)
-		if !ok {
+		if !ok || it.isOther(up.CoverDate) {
 			leftover = append(leftover, it)
 			continue
 		}
@@ -1475,7 +1504,7 @@ func (r *Runner) metronBind(ctx context.Context, folder parse.Folder, items []un
 			continue
 		}
 		up, ok := parse.ByNumber(byNumber, it.file.Number)
-		if !ok {
+		if !ok || it.isOther(up.CoverDate) {
 			continue
 		}
 		// Same shape liveBind uses: Verify checks what it can (the number

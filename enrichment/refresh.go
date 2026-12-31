@@ -95,8 +95,16 @@ func (w *Worker) saveIssues(seriesID, volumeName string, vines []comicvine.Issue
 		return nil, 0, err
 	}
 
+	picked, err := w.Store.PickedIssues(seriesID)
+	if err != nil {
+		return nil, 0, err
+	}
+
 	now := time.Now().UnixMilli()
 	for _, i := range b.issues {
+		if picked[i.ID] {
+			continue
+		}
 		was := have[i.ID]
 		if onlyNew && was.VineID != 0 {
 			continue
@@ -108,11 +116,17 @@ func (w *Worker) saveIssues(seriesID, volumeName string, vines []comicvine.Issue
 		if !ok {
 			continue
 		}
-		title, summary, date := vi.Title, vi.Summary, vi.CoverDate
+		title, summary, date, creators := vi.Title, vi.Summary, vi.CoverDate, ""
 		if was.VineID == vi.ID {
 			title, summary, date = cmp.Or(title, was.Title), cmp.Or(summary, was.Summary), cmp.Or(date, was.CoverDate)
 			if title == was.Title && summary == was.Summary && date == was.CoverDate {
 				continue
+			}
+			creators = was.Creators
+		}
+		if creators == "" {
+			if creators, err = w.knownPeople(vi.ID); err != nil {
+				return filled, missing, err
 			}
 		}
 		if err := w.Store.UpsertIssueEnrichment(store.IssueEnrichment{
@@ -123,6 +137,7 @@ func (w *Worker) saveIssues(seriesID, volumeName string, vines []comicvine.Issue
 			CoverDate:  date,
 			PageCount:  was.PageCount,
 			Characters: was.Characters,
+			Creators:   creators,
 			EnrichedAt: now,
 		}); err != nil {
 			return filled, missing, err
@@ -141,6 +156,9 @@ type binder struct {
 	byID     map[int]comicvine.Issue
 	kinds    kinds
 	tags     map[string]store.VineTag
+	singles  bool           // it is a series of single issues, not of books
+	years    map[string]int // when each came out, by its name or details
+	clashing map[string]bool
 }
 
 func (w *Worker) binderFor(seriesID, volumeName string, vines []comicvine.Issue) (*binder, error) {
@@ -157,6 +175,11 @@ func (w *Worker) binderFor(seriesID, volumeName string, vines []comicvine.Issue)
 		return nil, err
 	}
 	b.kinds = kindsOf(series, b.issues)
+	b.singles = singleIssues(volumeName, vines)
+	if b.years, err = fileYears(w.Store, seriesID); err != nil {
+		return nil, err
+	}
+	b.clashing = clashing(series, b.issues, b.years)
 	b.tags, err = w.Store.ListVineTags(seriesID)
 	return b, err
 }
@@ -173,7 +196,13 @@ func (b *binder) issueOf(i store.Issue) (vi comicvine.Issue, ok, lacks bool) {
 	if number == "" || !b.kinds.inVolume(i.ID, b.volume) {
 		return vi, false, false
 	}
+	if b.kinds.of[i.ID] == book && b.singles {
+		return vi, false, false // Vol. 2 isn't issue 2
+	}
 	vi, ok = parse.ByNumber(b.byNumber, number)
+	if ok && b.clashing[i.ID] && !near(b.years[i.ID], yearOf(vi.CoverDate)) {
+		return comicvine.Issue{}, false, false // it's the other series' issue of that number
+	}
 	return vi, ok, !ok
 }
 

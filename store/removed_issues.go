@@ -16,6 +16,7 @@ var removedIssueTables = []keptTable{
 	{"issue_enrichment", "issue_id = ?"},
 	{"issue_match", "issue_id = ?"},
 	{"issue_match_before", "issue_id = ?"},
+	{"issue_pick", "issue_id = ?"},
 	{"issue_file_dates", "issue_id = ?"},
 }
 

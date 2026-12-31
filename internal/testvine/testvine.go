@@ -2,6 +2,7 @@
 package testvine
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -20,10 +21,12 @@ import (
 // and that it looks in the other names of a volume.
 type Site struct {
 	Vols   []comicvine.Volume
-	Asked  []string                  // the searches
-	Issues map[int][]comicvine.Issue // by volume
-	Down   bool                      // it doesn't answer
-	Others int                       // questions that weren't searches
+	Asked  []string                    // the searches
+	Issues map[int][]comicvine.Issue   // by volume
+	People map[int][]comicvine.Creator // by issue
+	Arcs   map[int][]comicvine.Named   // by issue
+	Down   bool                        // it doesn't answer
+	Others int                         // questions that weren't searches
 }
 
 // Add makes a volume and returns its id.
@@ -92,7 +95,8 @@ func (s *Site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		for vol, list := range s.Issues {
 			for _, i := range list {
 				if i.ID == n {
-					fmt.Fprintf(w, `{"status_code":1,"results":{"id":%d,"volume":{"id":%d}}}`, n, vol)
+					json.NewEncoder(w).Encode(map[string]any{"status_code": 1, "results": map[string]any{"id": n, "volume": map[string]int{"id": vol},
+						"person_credits": s.People[n], "story_arc_credits": s.Arcs[n]}})
 					return
 				}
 			}
