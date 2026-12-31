@@ -68,3 +68,12 @@ func (q QuietHours) LastEnd(at time.Time) time.Time {
 	}
 	return end
 }
+
+// NextEnd is when they end next, after at; zero when there are none.
+func (q QuietHours) NextEnd(at time.Time) time.Time {
+	last := q.LastEnd(at)
+	if last.IsZero() {
+		return last
+	}
+	return last.AddDate(0, 0, 1)
+}

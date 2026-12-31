@@ -10,6 +10,11 @@
   back exactly what you had.
 - **Choose the cover of a series** from any of its comics. It stays after a scan, wins
   over the picture in the folder, and shows on every device after the next sync.
+- **Stop a scan.** What it found stays, and nothing leaves the library because of it.
+  The next scan goes on from there.
+- **Scan one comics folder** instead of all of them. LCS still looks at everything when
+  a comic is gone or was moved, because only that shows where it went.
+- **LCS says when the next scan is,** with quiet hours counted in.
 - **Change many series at once.** One publisher, writer, artist or set of genres for all
   the series you picked, in one step, with Undo. Your comic files aren't written.
 - **The last fifty changes to matches and details, each with Undo**: what it was, what

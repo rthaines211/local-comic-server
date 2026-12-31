@@ -431,6 +431,11 @@ func (s *Server) HandleRefreshLibrary(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if folder := r.URL.Query().Get("folder"); folder != "" {
+		s.refreshFolder(w, folder)
+		return
+	}
+
 	// Launch scan in background
 	if s.Rescan != nil {
 		go s.Rescan()
@@ -667,6 +672,12 @@ func (s *Server) HandleScanStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	sort.Strings(snap.LockedEPUBs)
 	snap.UnreadableComics, snap.UnreadableComicCount = s.unreadableComics(locked)
+	if s.Admin.Scheduler != nil {
+		if at := s.Admin.Scheduler.Next(); !at.IsZero() {
+			snap.NextScanAt = &at
+		}
+		snap.WaitsForPower = s.Admin.Scheduler.WaitsForPower()
+	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(snap)
 }
