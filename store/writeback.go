@@ -174,7 +174,7 @@ func (s *Store) WritebackSource(comicID string) (*WritebackSource, error) {
 	src.Dir = IssueDir(src.FolderName, comicID, src.Filename, root)
 	// The year in the folder's name is the series', and nothing says it's this
 	// comic's too.
-	if startYear == 0 && src.Year == parse.ParseFolder(filepath.Base(src.FolderName)).Year {
+	if startYear == 0 && src.Year == parse.ParseFolder(filepath.Base(FolderTitle(src.FolderName))).Year {
 		src.Year = 0
 	}
 	src.FolderName = filepath.Base(src.Dir)
@@ -188,7 +188,7 @@ func (s *Store) WritebackSource(comicID string) (*WritebackSource, error) {
 	if volumeName != "" {
 		src.SeriesName = volumeName
 	} else {
-		src.SeriesName = stripYearSuffix(src.SeriesName)
+		src.SeriesName = stripYearSuffix(withoutBookTag(src.Dir, src.SeriesName))
 	}
 	src.CoverYear, src.CoverMonth, src.CoverDay = parseCoverDate(coverDate)
 	if creatorsJSON != "" && creatorsJSON != "[]" {

@@ -191,7 +191,7 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 	abort := func(msg string, err error) error {
 		if ss != nil {
 			ss.AddLog("ERROR", msg)
-			ss.FinishScan(admin.ScanResult{})
+			ss.FinishScan(admin.ScanResult{Failed: true})
 		}
 		return err
 	}
@@ -209,6 +209,10 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		return abort("aborting: cannot read the database", fmt.Errorf("scanner: library folders: %w", err))
 	}
 	comicDirs = store.LibraryRoots()
+	before, err := comicIDs(st)
+	if err != nil {
+		return abort("aborting: cannot read the database", fmt.Errorf("scanner: listing comics: %w", err))
+	}
 
 	// Phase 1: enumerate all series directories, at any depth. Every folder
 	// below a root that holds comics is a series (a parent and its child
@@ -228,7 +232,7 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		partial = true
 		skipped = append(skipped, dir)
 		if ss != nil && !store.RootOffline(dir) { // the user knows about those
-			ss.AddUnreadable(dir)
+			ss.AddSkipped(skippedFolder(dir, err))
 		}
 	}
 	usable := len(comicDirs) // library folders this scan can go by
@@ -296,7 +300,7 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		}
 		seen.add(dir, comics, times)
 		sort.Slice(comics, func(i, j int) bool { return naturalLess(comics[i], comics[j]) })
-		entries = append(entries, seriesEntry{name: name, dir: dir, comics: comics, root: rootOf(dir)})
+		entries = append(entries, seriesEntry{name: folderTitle(dir, comics), dir: dir, comics: comics, root: rootOf(dir)})
 		return true
 	}
 	walk.unfollowed = func(link string, err error) {
@@ -407,6 +411,11 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 			ss.AddLog("INFO", msg)
 		}
 	}
+	var leftOut []store.LeftOut // comics that are listed from another file
+	leave := func(l store.LeftOut) {
+		leftOut = append(leftOut, l)
+		note(leftOutNote(l))
+	}
 	ids, err := readScanIDs(st, coverDir, protected)
 	if err != nil {
 		return abort("aborting: cannot read the database", fmt.Errorf("scanner: reading series ids: %w", err))
@@ -415,7 +424,7 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		return abort("aborting: cannot read the database", fmt.Errorf("scanner: accented names: %w", err))
 	}
 	for i := range entries {
-		entries[i].comics = withoutFormCopies(st, entries[i], seen, note)
+		entries[i].comics = withoutFormCopies(st, entries[i], seen, leave)
 	}
 	if err := followKinds(st, seen, entries, coverDir, protected, note); err != nil {
 		return abort("aborting: cannot follow comics of another kind", fmt.Errorf("scanner: comics of another kind: %w", err))
@@ -482,14 +491,12 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 	}
 	for _, tw := range twins { // entries are in root, then name order
 		p := &deduped[primary[ids.of(tw)]]
-		var msg string
 		if tw.root != p.root && !goesOnIn(st, ids.of(tw), *p, tw) {
-			msg = fmt.Sprintf("skipping %s in %s: same folder name as %s, but another run of the series", tw.name, tw.comicsDir(), p.dir)
+			leave(store.LeftOut{Path: tw.comicsDir(), Why: whyOtherRun, Instead: p.comicsDir()})
 		} else {
 			p.twins = append(p.twins, tw)
-			msg = fmt.Sprintf("merging twin folder %s into series %s", tw.comicsDir(), p.dir)
+			note(fmt.Sprintf("merging twin folder %s into series %s", tw.comicsDir(), p.dir))
 		}
-		note(msg)
 	}
 	entries = deduped
 	for i := range entries {
@@ -507,6 +514,11 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 	if err != nil {
 		return abort("aborting: cannot follow renamed comics", fmt.Errorf("scanner: renamed comics: %w", err))
 	}
+	known, err := comicIDs(st) // under the ids they have now
+	if err != nil {
+		return abort("aborting: cannot read the database", fmt.Errorf("scanner: listing comics: %w", err))
+	}
+
 	// Folders that shared a series come apart here. Its row goes first and lets
 	// go of the others' comics, so they start without the matches and edits they
 	// had as part of the wrong series.
@@ -573,7 +585,7 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		if known && (protected(s) || hasMetadata(s) && s.IssueCount == e.count() && s.FolderPath == e.dir) {
 			return nil
 		}
-		files := e.files(func(string) {})
+		files := e.files(quietly)
 		stored, err := st.ListIssues(id)
 		if err != nil {
 			return nil
@@ -662,7 +674,7 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 				continue
 			}
 		}
-		files := e.files(note)
+		files := e.files(leave)
 		if !isNew && e.hasParts() {
 			if err := adoptPathCase(st, existing, files, coverDir); err != nil {
 				log.Printf("scanner: adopting case in %s: %v", e.dir, err)
@@ -678,6 +690,18 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 			continue
 		}
 		files = inReadingOrder(e, files, stored)
+		if !isNew {
+			if named, err := st.NamePlainFolder(existing, e.name, folderYear(e)); err != nil {
+				log.Printf("scanner: naming %s: %v", e.dir, err)
+			} else if named {
+				note(fmt.Sprintf("%s is called %s now, after the folder above it", e.dir, store.SeriesName(e.name)))
+			}
+			if book := store.BookFormat(e.dir); book != "" {
+				if err := st.SetBookFormat(seriesID, book); err != nil {
+					log.Printf("scanner: marking %s as collected editions: %v", e.dir, err)
+				}
+			}
+		}
 		changed := isNew || renamed[seriesID] || existing.IssueCount != len(files) || existing.FolderPath != e.dir || !sameIssueIDs(stored, e, files)
 		if !changed {
 			problem, again := "", false
@@ -800,6 +824,10 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		}
 		if err := st.ReplaceIssues(seriesID, dbIssues); err != nil {
 			log.Printf("scanner: failed to save issues for %s: %v", seriesID, err)
+		} else if book := store.BookFormat(e.dir); book != "" {
+			if err := st.SetBookFormat(seriesID, book); err != nil {
+				log.Printf("scanner: marking %s as collected editions: %v", e.dir, err)
+			}
 		}
 
 		// Queue for the auto pipeline only what the scan created or whose
@@ -905,12 +933,36 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		log.Printf("scanner: reading titles and dates: %v", err)
 	}
 
+	if err := st.SaveLeftOut(leftOut, func(path string) bool {
+		return slices.ContainsFunc(skipped, func(d string) bool { return inside(path, d) })
+	}); err != nil {
+		log.Printf("scanner: noting what isn't listed: %v", err)
+	}
+
+	newIssues, removedIssues := 0, 0
+	if now, err := comicIDs(st); err != nil {
+		log.Printf("scanner: counting new comics: %v", err)
+	} else {
+		for id := range now {
+			if !before[id] && !known[id] {
+				newIssues++
+			}
+		}
+		for id := range known {
+			if !now[id] {
+				removedIssues++
+			}
+		}
+	}
+
 	if ss != nil {
 		ss.FinishScan(admin.ScanResult{
-			SeriesCount:  len(allIDs),
-			NewCount:     newCount,
-			RemovedCount: removedCount,
-			WarningCount: len(skipped) + damagedCount,
+			SeriesCount:       len(allIDs),
+			NewCount:          newCount,
+			RemovedCount:      removedCount,
+			NewIssueCount:     newIssues,
+			RemovedIssueCount: removedIssues,
+			WarningCount:      len(skipped) + damagedCount,
 		})
 		ss.AddLog("DONE", fmt.Sprintf("scan complete · %d series · %d new · %d removed", len(allIDs), newCount, removedCount))
 	}
@@ -923,6 +975,35 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 	}
 	return nil
 }
+
+// comicIDs is the id of every comic in the library.
+func comicIDs(st *store.Store) (map[string]bool, error) {
+	files, err := st.ListIssueFiles()
+	if err != nil {
+		return nil, err
+	}
+	ids := map[string]bool{}
+	for _, list := range files {
+		for _, f := range list {
+			ids[f.ID] = true
+		}
+	}
+	return ids, nil
+}
+
+// leftOutNote is the line in the log for a comic, or a folder, that isn't listed.
+func leftOutNote(l store.LeftOut) string {
+	switch l.Why {
+	case whyOtherRun:
+		return fmt.Sprintf("skipping %s: same folder name as %s, but another run of the series", l.Path, l.Instead)
+	case whySameFile:
+		return fmt.Sprintf("skipping %s: the same name and size as %s", l.Path, l.Instead)
+	}
+	return fmt.Sprintf("skipping %s: same issue as %s", l.Path, l.Instead)
+}
+
+// quietly is for a second look at what the scan says elsewhere.
+func quietly(store.LeftOut) {}
 
 // restoreReturned puts back what was kept of series whose folder is back.
 func restoreReturned(st *store.Store, ss *admin.ScanState) error {
@@ -978,7 +1059,7 @@ func adoptLetterForms(st *store.Store, entries []seriesEntry, coverDir string, p
 // withoutFormCopies is e's comics without the copies whose names differ only in
 // how accents are stored, which a sync between a Mac and another disk can leave
 // side by side. One that is listed already stays, so nothing is lost.
-func withoutFormCopies(st *store.Store, e seriesEntry, sizes fileSizes, note func(string)) []string {
+func withoutFormCopies(st *store.Store, e seriesEntry, sizes fileSizes, leave func(store.LeftOut)) []string {
 	same := map[string][]string{}
 	twice := false
 	for _, c := range e.comics {
@@ -1004,7 +1085,7 @@ func withoutFormCopies(st *store.Store, e seriesEntry, sizes fileSizes, note fun
 		for _, c := range names {
 			if !slices.Contains(listed, c) && sizes.of(at(c)) == sizes.of(at(listed[0])) {
 				drop[c] = true
-				note(fmt.Sprintf("skipping a second %s in %s: the same name and size", nfc, e.comicsDir()))
+				leave(store.LeftOut{Path: at(c).path(), Why: whySameFile, Instead: at(listed[0]).path()})
 			}
 		}
 	}
@@ -1186,6 +1267,28 @@ func driveGives(path string) (reads, late bool) {
 	}
 }
 
+// folderTitle is store.FolderTitle, but the folder's own name when its comics
+// have that too: "Marvel/1985/1985 001.cbz" is a series called 1985.
+func folderTitle(dir string, comics []string) string {
+	name := filepath.Base(dir)
+	title := store.FolderTitle(dir)
+	if title != name && slices.ContainsFunc(comics, func(c string) bool {
+		return titleKey(store.LooseSeriesName(c, "")) == titleKey(name)
+	}) {
+		return name
+	}
+	return title
+}
+
+// looseRow is the loose series in dir that lists an entry's first comic, nil for
+// none.
+func looseRow(st *store.Store, e seriesEntry, dir string) *store.Series {
+	if len(e.comics) == 0 {
+		return nil
+	}
+	return st.LooseSeriesOf(comicFile{root: e.root, dir: e.comicsDir(), name: e.comics[0]}.id(), dir)
+}
+
 // looseEntries groups the comics that lie in the library folder itself into
 // series by their names. One that is listed already keeps the name it was
 // first given, whatever its first file is called now.
@@ -1195,6 +1298,9 @@ func looseEntries(st *store.Store, root string, comics []string) []seriesEntry {
 	at := map[string]int{} // series id -> index in out
 	for _, c := range comics {
 		name := store.LooseSeriesName(c, filepath.Base(root))
+		if s := st.LooseSeriesOf(comicFile{root: root, dir: root, name: c}.id(), root); s != nil {
+			name = filepath.Base(s.FolderPath)
+		}
 		id := slugify(name)
 		i, ok := at[id]
 		if !ok {
@@ -1485,7 +1591,7 @@ func (f comicFile) id() string {
 // filename, or the same parsed number and format — is listed once, from the
 // primary folder (or the earlier twin); skip is told about each dropped copy.
 // Within one folder nothing is dropped (two #1 variants both stay).
-func (e seriesEntry) files(skip func(string)) []comicFile {
+func (e seriesEntry) files(skip func(store.LeftOut)) []comicFile {
 	if e.hasParts() {
 		return e.joinedFiles(skip)
 	}
@@ -1506,7 +1612,7 @@ func (e seriesEntry) files(skip func(string)) []comicFile {
 				}
 			}
 			if dup != "" && !e.bothListed(filepath.Join(dir, c), dup) {
-				skip(fmt.Sprintf("skipping %s: same issue as %s", filepath.Join(dir, c), dup))
+				skip(store.LeftOut{Path: filepath.Join(dir, c), Why: whySameIssue, Instead: dup})
 				continue
 			}
 			for _, k := range keys {

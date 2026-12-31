@@ -86,7 +86,6 @@ func followMoves(st *store.Store, ids scanIDs, sizes fileSizes, entries []series
 	}
 	var open []newFolder
 	holders := map[int64][]int{} // size -> indexes in open
-	quiet := func(string) {}
 	for _, e := range entries {
 		id := ids.of(e)
 		s := rows[id]
@@ -96,7 +95,7 @@ func followMoves(st *store.Store, ids scanIDs, sizes fileSizes, entries []series
 		if has, ok := byFolder[e.dir]; ok && has != id {
 			continue // listed under another id; two rows can't have one folder
 		}
-		files := e.files(quiet)
+		files := e.files(quietly)
 		if s != nil && holdsItsIssues(files, sizes, issues[id]) {
 			continue // another library folder, same ids: the scan handles that
 		}
@@ -344,7 +343,7 @@ func noteFiles(st *store.Store, sizes fileSizes, times map[string]int64, entries
 	}
 	changed := map[string]store.FileStamp{}
 	for _, e := range entries {
-		for _, f := range e.files(func(string) {}) {
+		for _, f := range e.files(quietly) {
 			id := f.id()
 			now := store.FileStamp{Size: sizes.of(f), MTime: times[comicKey(filepath.Join(f.dir, f.name))]}
 			if now.Size > 0 {

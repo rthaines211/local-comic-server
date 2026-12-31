@@ -415,7 +415,7 @@ func migrate(db *sql.DB) error {
 	if err != nil {
 		return err
 	}
-	if _, err := db.Exec(removedSchema + looksSchema); err != nil {
+	if _, err := db.Exec(removedSchema + looksSchema + leftOutSchema); err != nil {
 		return err
 	}
 	if err := migrateAnnounced(db); err != nil {
@@ -563,6 +563,19 @@ func migrate(db *sql.DB) error {
 			return err
 		}
 		if _, err := db.Exec(`INSERT INTO migrations (name, done_at) VALUES ('tidy_names', ?)`, time.Now().Unix()); err != nil {
+			return err
+		}
+	}
+
+	var reread int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM migrations WHERE name = 'reread_numbers'`).Scan(&reread); err != nil {
+		return err
+	}
+	if reread == 0 {
+		if err := rereadNumbers(db); err != nil {
+			return err
+		}
+		if _, err := db.Exec(`INSERT INTO migrations (name, done_at) VALUES ('reread_numbers', ?)`, time.Now().Unix()); err != nil {
 			return err
 		}
 	}

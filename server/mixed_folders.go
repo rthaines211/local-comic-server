@@ -30,6 +30,9 @@ import (
 // split says the folder was taken apart before, so it stays so.
 func mixedTitles(e seriesEntry, comics []string, split bool) (titles map[string]string, ok bool) {
 	folder := parse.ParseFolder(e.name)
+	if store.PlainFolder(filepath.Base(e.dir)) {
+		folder.Year = 0 // "Weekly/2016": the year isn't a series'
+	}
 	issues := make([]store.Issue, len(comics))
 	for i, c := range comics {
 		issues[i].Filename = c
