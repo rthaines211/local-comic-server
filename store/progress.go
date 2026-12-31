@@ -66,17 +66,52 @@ func repairPlaces(db *sql.DB) error {
 // read_at counts from when it arrived.
 const placeTime = `COALESCE(reading_progress.read_at, CAST(strftime('%s', reading_progress.updated_at) AS INTEGER) * 1000)`
 
-// putPlace stores a reading place unless the stored one is newer. A place
-// without a read_at always counts as new.
+// putPlace stores a reading place unless the stored one is newer, or the comic
+// was marked unread after it. A place without a read_at always counts as new.
 const putPlace = `
 	INSERT INTO reading_progress (comic_id, current_page, total_pages, updated_at, read_at)
-	VALUES (?, ?, ?, CURRENT_TIMESTAMP, ?)
+	SELECT ?1, ?2, ?3, CURRENT_TIMESTAMP, ?4
+	WHERE ?4 IS NULL OR NOT EXISTS (SELECT 1 FROM unread_marks WHERE comic_id = ?1 AND at >= ?4)
 	ON CONFLICT(comic_id) DO UPDATE SET
 		current_page = excluded.current_page,
 		total_pages = excluded.total_pages,
 		updated_at = CURRENT_TIMESTAMP,
 		read_at = excluded.read_at
-	WHERE excluded.read_at IS NULL OR excluded.read_at > ` + placeTime
+	WHERE excluded.read_at IS NULL OR excluded.read_at > ` + placeTime + `
+`
+
+// unreadSchema keeps when a comic was marked unread, for as long as it is: a page
+// that another device saved before that must not bring the old place back.
+const unreadSchema = `
+	CREATE TABLE IF NOT EXISTS unread_marks (
+		comic_id TEXT PRIMARY KEY,
+		at       INTEGER NOT NULL -- unix ms
+	);`
+
+// putPlaceTx does putPlace and reports whether the place was new enough.
+func putPlaceTx(tx *sql.Tx, p Progress) (bool, error) {
+	p.ComicID = currentID(tx, movedComic, p.ComicID)
+	if err := realPages(tx, &p); err != nil {
+		return false, err
+	}
+	res, err := tx.Exec(putPlace, p.ComicID, p.CurrentPage, p.TotalPages, notAhead(p.ReadAt))
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil || n == 0 {
+		return false, err
+	}
+	_, err = tx.Exec(`DELETE FROM unread_marks WHERE comic_id = ?`, p.ComicID)
+	return true, err
+}
+
+// repairAhead takes back the times from a device whose clock was ahead, stored
+// before notAhead: until then nothing newer would count.
+func repairAhead(db *sql.DB) error {
+	_, err := db.Exec(`UPDATE reading_progress SET read_at = NULL WHERE read_at > ?`, time.Now().UnixMilli())
+	return err
+}
 
 // realPages gives a comic marked as read its own number of pages. A device that
 // never opened it doesn't know that, and says page 1 of 1. A comic that is cut
@@ -114,21 +149,17 @@ func (s *Store) UpsertProgress(p Progress) error {
 	if err := p.check(); err != nil {
 		return err
 	}
-	if err := realPages(s.db, &p); err != nil {
-		return err
-	}
-	res, err := s.db.Exec(putPlace, p.ComicID, p.CurrentPage, p.TotalPages, notAhead(p.ReadAt))
+	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
-	n, err := res.RowsAffected()
-	if err != nil {
+	defer tx.Rollback()
+	if ok, err := putPlaceTx(tx, p); err != nil {
 		return err
-	}
-	if n == 0 {
+	} else if !ok {
 		return ErrStaleWrite
 	}
-	return nil
+	return tx.Commit()
 }
 
 // GetProgressForComics returns progress for every given comic id in one
@@ -223,11 +254,6 @@ func (s *Store) BatchUpsertProgress(items []Progress) error {
 		return err
 	}
 	defer tx.Rollback()
-	dated, err := tx.Prepare(putPlace)
-	if err != nil {
-		return err
-	}
-	defer dated.Close()
 	stamp, err := tx.Prepare(`UPDATE reading_progress SET read_at = ? WHERE comic_id = ?`)
 	if err != nil {
 		return err
@@ -235,10 +261,8 @@ func (s *Store) BatchUpsertProgress(items []Progress) error {
 	defer stamp.Close()
 	now := time.Now().UnixMilli()
 	for _, p := range items {
-		if err := realPages(tx, &p); err != nil {
-			return err
-		}
-		if _, err := dated.Exec(p.ComicID, p.CurrentPage, p.TotalPages, notAhead(p.ReadAt)); err != nil {
+		p.ComicID = currentID(tx, movedComic, p.ComicID)
+		if _, err := putPlaceTx(tx, p); err != nil {
 			return err
 		}
 		if p.ReadAt == nil {
@@ -251,7 +275,8 @@ func (s *Store) BatchUpsertProgress(items []Progress) error {
 }
 
 // BatchDeleteProgress marks comics unread. With readAt (unix ms), when the
-// marks were made, a place read after that stays.
+// marks were made, a place read after that stays. A place from before it that
+// comes in later is refused.
 func (s *Store) BatchDeleteProgress(comicIDs []string, readAt *int64) error {
 	if len(comicIDs) == 0 {
 		return nil
@@ -266,8 +291,19 @@ func (s *Store) BatchDeleteProgress(comicIDs []string, readAt *int64) error {
 		return err
 	}
 	defer stmt.Close()
+	readAt = notAhead(readAt)
+	at := time.Now().UnixMilli()
+	if readAt != nil {
+		at = *readAt
+	}
 	for _, id := range comicIDs {
+		id = currentID(tx, movedComic, id)
 		if _, err := stmt.Exec(id, readAt, readAt); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`INSERT INTO unread_marks (comic_id, at)
+			SELECT ?1, ?2 WHERE NOT EXISTS (SELECT 1 FROM reading_progress WHERE comic_id = ?1)
+			ON CONFLICT(comic_id) DO UPDATE SET at = MAX(at, excluded.at)`, id, at); err != nil {
 			return err
 		}
 	}

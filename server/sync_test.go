@@ -48,8 +48,9 @@ func TestSyncFullPull(t *testing.T) {
 func TestSyncDelta(t *testing.T) {
 	srv, _ := setupLibraryTest(t)
 
-	// A `since` far in the future returns no changes but still full ID lists.
-	req := httptest.NewRequest("GET", fmt.Sprintf("/sync?since=%d", (int64(1)<<40)*1000), nil)
+	// Nothing changed since: no changes, but still full ID lists.
+	since := syncedLongAfter(t, srv)
+	req := httptest.NewRequest("GET", fmt.Sprintf("/sync?since=%d", since), nil)
 	w := httptest.NewRecorder()
 	srv.HandleSync(w, req)
 	var resp SyncResponse
@@ -62,20 +63,47 @@ func TestSyncDelta(t *testing.T) {
 	}
 }
 
+// syncedLongAfter makes everything in the library an hour old, and gives a since
+// that all of it is older than.
+func syncedLongAfter(t *testing.T, srv *Server) int64 {
+	t.Helper()
+	for _, table := range []string{"series", "story_arcs", "queues", "reading_progress"} {
+		if _, err := srv.Store.DB().Exec(`UPDATE ` + table + ` SET updated_at = datetime('now', '-1 hour')`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return time.Now().UnixMilli()
+}
+
 // After the library went back to a copy, a device that synced since that copy
-// was made has things that aren't true any more, and is told everything.
+// was made has things that aren't true any more, and is told everything. An app
+// that can is first asked for what it has, unless the owner chose the copy's
+// places.
 func TestSyncAfterARestoreSendsEverything(t *testing.T) {
 	srv, _ := setupLibraryTest(t)
-	back := time.Now().Add(time.Hour)
-	if err := srv.Store.CameBack(back); err != nil {
-		t.Fatal(err)
-	}
-	for after, want := range map[time.Duration]int{-time.Minute: 2, time.Minute: 0} {
-		w := httptest.NewRecorder()
-		srv.HandleSync(w, httptest.NewRequest("GET", fmt.Sprintf("/sync?since=%d", back.Add(after).UnixMilli()), nil))
-		var resp SyncResponse
-		if err := json.NewDecoder(w.Body).Decode(&resp); err != nil || len(resp.Series) != want {
-			t.Errorf("synced %v after: %d series, want %d (%v)", after, len(resp.Series), want, err)
+	syncedLongAfter(t, srv)
+	back := time.Now().Add(-time.Minute)
+	for _, itsPlaces := range []bool{false, true} {
+		if err := srv.Store.CameBack(back, itsPlaces); err != nil {
+			t.Fatal(err)
+		}
+		for _, with := range []string{"", "&with=restore"} {
+			for after, want := range map[time.Duration]int{-30 * time.Second: 2, 30 * time.Second: 0} {
+				w := httptest.NewRecorder()
+				srv.HandleSync(w, httptest.NewRequest("GET", fmt.Sprintf("/sync?since=%d%s", back.Add(after).UnixMilli(), with), nil))
+				var resp struct {
+					SyncResponse
+					WentBack bool `json:"went_back"`
+				}
+				err := json.NewDecoder(w.Body).Decode(&resp)
+				asks := with != "" && !itsPlaces && after < 0
+				if asks {
+					want = 0
+				}
+				if err != nil || len(resp.Series) != want || resp.WentBack != asks {
+					t.Errorf("synced %v after (its places %v, %q): %d series, want %d, went back %v (%v)", after, itsPlaces, with, len(resp.Series), want, resp.WentBack, err)
+				}
+			}
 		}
 	}
 }

@@ -281,7 +281,8 @@ func (s *Store) TakePlaces(damaged string) (int, error) {
 	for _, p := range found {
 		res, err := tx.Exec(`
 			INSERT INTO reading_progress (comic_id, current_page, total_pages, updated_at, read_at)
-			VALUES (?, ?, ?, ?, ?)
+			SELECT ?1, ?2, ?3, ?4, ?5 WHERE NOT EXISTS (SELECT 1 FROM unread_marks
+				WHERE comic_id = ?1 AND at >= COALESCE(?5, CAST(strftime('%s', ?4) AS INTEGER) * 1000))
 			ON CONFLICT(comic_id) DO UPDATE SET
 				current_page = excluded.current_page,
 				total_pages = excluded.total_pages,

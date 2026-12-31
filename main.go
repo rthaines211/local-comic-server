@@ -84,7 +84,7 @@ func main() {
 		stop(reasonSettings, "failed to load config", err)
 	}
 	if *backup != "" || *restore != "" {
-		said, err := runBackup(cfg.DBPath, *backup, *restore, *backupPlaces, time.Now())
+		said, err := runBackup(cfg, *backup, *restore, *backupPlaces, time.Now())
 		if err != nil {
 			fmt.Println(err)
 			os.Exit(1)
@@ -417,13 +417,18 @@ func main() {
 			}
 		}
 	}
-	scanFn := func() {
+	tryScan := func() bool {
 		if !scanMu.TryLock() {
-			log.Printf("scan: already running, skipped")
-			return
+			return false
 		}
 		defer scanMu.Unlock()
 		afterLock("")
+		return true
+	}
+	scanFn := func() {
+		if !tryScan() {
+			log.Printf("scan: already running, skipped")
+		}
 	}
 	again = server.NewFollowUp(scanFn)
 	srv.Rescan = scanFn
@@ -438,6 +443,10 @@ func main() {
 		}()
 		return true
 	}
+	srv.Changes = server.NewChangeWatch(
+		// A rename of whole folders tells of itself, and a scan then does nothing.
+		func() bool { return !scanState.IsOrganizeRunning() && tryScan() },
+		func() bool { return cfg.Snapshot().ScanInterval != "off" })
 	scheduler := admin.NewScheduler(scanFn)
 	scheduler.LastScan = scanState.LastScan
 	scheduler.Start(cfg.ScanInterval)

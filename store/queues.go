@@ -1,6 +1,8 @@
 package store
 
 import (
+	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 )
@@ -17,10 +19,22 @@ type Queue struct {
 	UpdatedAt time.Time
 }
 
+const queueItems = `SELECT series_id FROM queue_series WHERE queue_id = ? ORDER BY position ASC`
+
+func (q Queue) state(seriesIDs []string) ListState {
+	return ListState{Name: q.Name, Icon: q.Icon, Color: q.Color, Position: q.Position, Items: seriesIDs}
+}
+
 // UpsertQueue creates or replaces a queue and its ordered membership in one
 // transaction. seriesIDs is stored in the given order; a series named twice is
 // kept once, in its first place.
 func (s *Store) UpsertQueue(q Queue, seriesIDs []string) error {
+	return s.SaveQueue(q, seriesIDs, ListFrom{})
+}
+
+// SaveQueue takes a queue as a device has it now. What others changed since that
+// device last had it stays: see mergeList. ErrListDeleted when it is gone.
+func (s *Store) SaveQueue(q Queue, seriesIDs []string, from ListFrom) error {
 	if q.ID == "" {
 		return fmt.Errorf("store: UpsertQueue: queue ID must not be empty")
 	}
@@ -35,6 +49,35 @@ func (s *Store) UpsertQueue(q Queue, seriesIDs []string) error {
 		return err
 	}
 	defer tx.Rollback()
+
+	var ours *ListState
+	var was Queue
+	err = tx.QueryRow(`SELECT name, icon, color, position FROM queues WHERE id = ?`, q.ID).Scan(&was.Name, &was.Icon, &was.Color, &was.Position)
+	if err == nil {
+		ids, err := idsTx(tx, queueItems, q.ID)
+		if err != nil {
+			return err
+		}
+		o := was.state(ids)
+		ours = &o
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	parents, err := annualParentsTx(tx)
+	if err != nil {
+		return err
+	}
+	list, err := mergeFromTx(tx, listQueue, q.ID, from, ours, q.state(seriesIDs), func(id string) string {
+		id = currentID(tx, movedSeries, id)
+		if p := parents[id]; p != "" && from != (ListFrom{}) {
+			return p // devices get it as the series it is shown in
+		}
+		return id
+	})
+	if err != nil {
+		return err
+	}
+	q.Name, q.Icon, q.Color, q.Position, seriesIDs = list.Name, list.Icon, list.Color, list.Position, list.Items
 
 	if _, err := tx.Exec(`
 		INSERT INTO queues (id, name, icon, color, position, updated_at)
@@ -68,8 +111,18 @@ func (s *Store) UpsertQueue(q Queue, seriesIDs []string) error {
 }
 
 func (s *Store) DeleteQueue(id string) error {
-	_, err := s.db.Exec(`DELETE FROM queues WHERE id = ?`, id)
-	return err
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`DELETE FROM queues WHERE id = ?`, id); err != nil {
+		return err
+	}
+	if err := deleteListTx(tx, listQueue, id, time.Now().UnixMilli()); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Store) ListQueues() ([]Queue, error) {
@@ -106,21 +159,7 @@ func (s *Store) queryQueues(query string, args ...interface{}) ([]Queue, error) 
 }
 
 func (s *Store) ListQueueSeriesIDs(queueID string) ([]string, error) {
-	rows, err := s.db.Query(
-		`SELECT series_id FROM queue_series WHERE queue_id = ? ORDER BY position ASC`, queueID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	ids := []string{}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	return ids, rows.Err()
+	return s.listIDs(queueItems, queueID)
 }
 
 func (s *Store) ListQueueIDs() ([]string, error) {

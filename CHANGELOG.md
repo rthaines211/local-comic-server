@@ -30,16 +30,43 @@
   failed with a server error.
 - **The Logs page shows what the server says,** with the reason a scan failed, and
   not only what it was asked.
+- **Changes on several devices all last.** Three iPads can each change the same
+  queue or reading order, offline too, and every change stays. Before, the last
+  one to send its list replaced the others'. A list that was deleted stays
+  deleted. This works with every SpinRack there is.
+- **Unread stays unread.** A page that another device saved before the comic was
+  marked unread, and sent late, no longer brings the old place back.
+- **A device with a wrong clock can't block the others.** Places it saved for a
+  day in the future are put right, once, when LCS is updated.
+- **A reading session counts once** when a device sends it again because it didn't
+  hear that it arrived. Ones that were counted twice are taken out.
+- **Pages read before a rename still count.** LCS keeps what a renamed comic or
+  series was called, for a device that was offline then.
+- **Status checks leave your drives alone.** The one SpinRack makes every 30
+  seconds no longer looks in the comics folder, and `/healthz` answers within
+  about three seconds when a network drive hangs.
+- **For the next SpinRack:** `GET /sync?with=moved,bookmarks,lists,restore` also
+  gives renamed ids, bookmarks, collections and smart lists with their series, and
+  says when the library is an older copy. `POST /bookmarks` takes bookmarks that
+  were added or removed. A queue or reading order can be sent with a `base`, what
+  it was before the change.
+- **New comics show within a minute (Mac app).** macOS tells LCS when something in
+  your comics folders changes, and LCS looks right away instead of at the next
+  scan. A comic that is still being copied is waited for. Not when scans are set
+  to "only when I ask", and not for what another computer puts on a network drive.
 - **A guest password.** Someone who signs in with it reads your comics and can't
   change anything: no names, matches, deletions, reading lists or places. They
   don't see your places or history either.
 - **Back up and restore.** `-backup <file>` saves the library anywhere, also while
-  LCS runs, and `-restore <file>` puts it back, on another computer too. The
+  LCS runs, and `-restore <file>` puts it back, on another computer too. There it
+  brings the scan settings along and names the folders to add. No password or
+  key is in the file. The
   library it replaces is always kept, and so are newer reading places.
 - **Smaller pages on request.** `?width=1200` on a page's address gives it that
   wide, for a slow connection.
 - **After going back to a copy of the library** devices get all of it again.
-  Before, they kept showing what had changed since the copy.
+  Before, they kept showing what had changed since the copy. This works too
+  when you put the file back yourself.
 - **One tap from the server's page to SpinRack.** Open that page in Safari on an
   iPhone or iPad and a bar at its top gets SpinRack from the App Store, or opens it.
 - **A faster first scan of a network drive.** With 10,000 comics on a slow drive it

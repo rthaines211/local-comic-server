@@ -5,6 +5,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/rthaines211/gutter-server/server/admin"
@@ -20,7 +21,7 @@ func (s *Server) HandleHealthz(w http.ResponseWriter, r *http.Request) {
 		if store.RootOffline(dir) {
 			continue // known to be away: restarting the server won't bring it back
 		}
-		if _, err := os.ReadDir(dir); err != nil {
+		if err := folderAnswers(dir); err != nil {
 			// Anyone can ask this page, so which folder and why are for the log.
 			if _, told := s.healthTold.Swap(dir, true); !told {
 				log.Printf("healthz: can't read the comics folder %s: %v", dir, err)
@@ -69,5 +70,46 @@ func (s *Server) writeServerID(w http.ResponseWriter) {
 	}
 	if id, err := s.Store.ServerID(); err == nil {
 		fmt.Fprintf(w, "server_id: %s\n", id)
+	}
+}
+
+// healthWait is how long a health check waits for a comics folder. A var for tests.
+var healthWait = 3 * time.Second
+
+var (
+	healthMu     sync.Mutex
+	healthAsking = map[string]*folderAsk{} // folders that haven't answered yet
+	readFolder   = os.ReadDir              // a var for tests
+)
+
+type folderAsk struct {
+	done chan struct{}
+	err  error // once done is closed
+}
+
+// folderAnswers reads the folder, and gives up on one that hangs: the check has to
+// say which LCS this is all the same. One that hasn't answered isn't asked again
+// until it has, because each question holds on to a thread.
+func folderAnswers(dir string) error {
+	healthMu.Lock()
+	a := healthAsking[dir]
+	if a == nil {
+		a = &folderAsk{done: make(chan struct{})}
+		healthAsking[dir] = a
+		read := readFolder
+		go func() {
+			_, a.err = read(dir)
+			healthMu.Lock()
+			delete(healthAsking, dir)
+			healthMu.Unlock()
+			close(a.done)
+		}()
+	}
+	healthMu.Unlock()
+	select {
+	case <-a.done:
+		return a.err
+	case <-time.After(healthWait):
+		return errDriveStuck
 	}
 }

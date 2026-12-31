@@ -338,6 +338,7 @@ func migrate(db *sql.DB) error {
 		created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 	);
 	CREATE INDEX IF NOT EXISTS idx_sessions_started ON reading_sessions(started_at);
+	CREATE INDEX IF NOT EXISTS idx_sessions_comic ON reading_sessions(comic_id, started_at);
 	CREATE INDEX IF NOT EXISTS idx_sessions_series ON reading_sessions(series_id);
 
 	CREATE TABLE IF NOT EXISTS reader_presets (
@@ -499,7 +500,8 @@ func migrate(db *sql.DB) error {
 	if err != nil {
 		return err
 	}
-	if _, err := db.Exec(removedSchema + looksSchema + copiesSchema + leftOutSchema + aliasesSchema + matchBeforeSchema + pageChecksSchema); err != nil {
+	if _, err := db.Exec(removedSchema + looksSchema + copiesSchema + leftOutSchema + aliasesSchema + matchBeforeSchema + pageChecksSchema +
+		movedSchema + listsSchema + unreadSchema + syncClockSchema); err != nil {
 		return err
 	}
 	if err := migrateAnnounced(db); err != nil {
@@ -511,6 +513,13 @@ func migrate(db *sql.DB) error {
 
 	// Columns that came later. Only the ones already there are passed over.
 	alters := []string{
+		// See store/bookmarks.go.
+		"ALTER TABLE bookmarks ADD COLUMN at INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE bookmarks ADD COLUMN changed_at INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE bookmarks ADD COLUMN gone INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE bookmarks ADD COLUMN sent_by TEXT NOT NULL DEFAULT ''",
+		// The owner chose the copy's reading places over newer ones.
+		"ALTER TABLE restored ADD COLUMN places INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE inner_mounts ADD COLUMN linked INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE series ADD COLUMN publisher TEXT",
 		"ALTER TABLE series ADD COLUMN year INTEGER",
@@ -682,6 +691,18 @@ func migrate(db *sql.DB) error {
 		return err
 	}
 	if err := once(db, "repair_places", repairPlaces); err != nil {
+		return err
+	}
+	if err := once(db, "repair_ahead", repairAhead); err != nil {
+		return err
+	}
+	if err := once(db, "sessions_once", dropRepeatedSessions); err != nil {
+		return err
+	}
+	if err := once(db, "lists_seen", seedListsSeen); err != nil {
+		return err
+	}
+	if err := noteStart(db, time.Now().UnixMilli()); err != nil {
 		return err
 	}
 

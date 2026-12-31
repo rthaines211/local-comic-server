@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/rthaines211/gutter-server/comicvine"
@@ -55,6 +56,11 @@ type SyncResponse struct {
 	// because SpinRack before 1.3 locks by it; a newer one shows the other. All
 	// of them every time, so it doesn't matter which was updated first.
 	PublisherNames map[string]string `json:"publisher_names"`
+
+	// Only for who asks for them: see syncExtras.
+	Moved     *SyncMoved                `json:"moved,omitempty"`
+	Bookmarks map[string][]SyncBookmark `json:"bookmarks,omitzero"`
+	Lists     *SyncLists                `json:"lists,omitempty"`
 
 	// In place of the four lists of ids, for who asks with ids=digest.
 	Digests *SyncDigests `json:"id_digests,omitempty"`
@@ -106,12 +112,29 @@ func (s *Server) HandleSync(w http.ResponseWriter, r *http.Request) {
 	if err != nil || sinceMs < 0 {
 		sinceMs = 0
 	}
-	// The library went back to a copy after this device synced: what it has may
-	// be newer than what is true here now, so it gets everything.
-	if back, err := s.Store.CameBackAt(); err != nil {
+	serverTime := time.Now().UnixMilli()
+	with := strings.Split(r.URL.Query().Get("with"), ",")
+	// The library went back to a copy after this device synced. LCS did that
+	// itself (CameBackAt), or found it out from the time the device has.
+	restored, itsPlaces, err := s.Store.CameBackAt()
+	if err != nil {
 		writeInternalError(w, err)
 		return
-	} else if !back.IsZero() && sinceMs <= back.UnixMilli() {
+	}
+	known := sinceMs > 0 && !restored.IsZero() && sinceMs <= restored.UnixMilli()
+	back := known
+	if !known {
+		if back, err = s.Store.WentBack(sinceMs, serverTime); err != nil {
+			writeInternalError(w, err)
+			return
+		}
+	}
+	if back && !(known && itsPlaces) && !isGuest(r) && slices.Contains(with, "restore") {
+		s.sendWentBack(w)
+		return
+	}
+	if known {
+		// What the device has may be newer than what is true here now.
 		sinceMs = 0
 	}
 	since := sinceMs / 1000
@@ -121,9 +144,15 @@ func (s *Server) HandleSync(w http.ResponseWriter, r *http.Request) {
 		// upserts are idempotent, so re-sending is harmless.
 		since--
 	}
-	serverTime := time.Now().UnixMilli()
+	seriesSince := since
+	if back {
+		// An app that can't send what it has gets the comics again. What was
+		// read or put in a list since that copy is only there, so that stays.
+		seriesSince = 0
+	}
+	s.giveSyncTime(serverTime)
 
-	changed, err := s.Store.ListShownSeriesUpdatedSince(since)
+	changed, err := s.Store.ListShownSeriesUpdatedSince(seriesSince)
 	if err != nil {
 		writeInternalError(w, err)
 		return
@@ -249,11 +278,14 @@ func (s *Server) HandleSync(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	changedArcs, err := s.Store.ListArcsUpdatedSince(since)
+	changedArcs, err := s.Store.ListArcsUpdatedSince(seriesSince)
 	if err != nil {
 		writeInternalError(w, err)
 		return
 	}
+	changedArcs = slices.DeleteFunc(changedArcs, func(a store.Arc) bool {
+		return a.Source == "user" && a.UpdatedAt.Unix() <= since
+	})
 	arcIDsForIssues := make([]string, len(changedArcs))
 	for i, a := range changedArcs {
 		arcIDsForIssues[i] = a.ID
@@ -323,6 +355,13 @@ func (s *Server) HandleSync(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("ids") == "digest" {
 		resp.Digests = &SyncDigests{idDigest(seriesIDs), idDigest(progressIDs), idDigest(queueIDs), idDigest(arcIDs)}
 		resp.SeriesIDs, resp.ProgressIDs, resp.QueueIDs, resp.ArcIDs = nil, nil, nil, nil
+	}
+	if err := s.syncExtras(&resp, r, with, sinceMs); err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	if !isGuest(r) { // whose changes are refused
+		s.noteSentLists(r, sinceMs, &resp)
 	}
 	json.NewEncoder(w).Encode(resp)
 }
