@@ -6,6 +6,7 @@ import (
 
 	"github.com/rthaines211/gutter-server/comicvine"
 	"github.com/rthaines211/gutter-server/match/parse"
+	"github.com/rthaines211/gutter-server/metadata"
 	"github.com/rthaines211/gutter-server/store"
 )
 
@@ -166,8 +167,8 @@ func TestForeignName(t *testing.T) {
 		"Saga 01 (Urban Comics) (2013).cbz": true, "Star Wars 001 (Panini Verlag).cbz": true, "Saga 001 (Español).cbz": true,
 		"Saga (Edition Française)": true,
 	} {
-		if got := foreignName(name); got != want {
-			t.Errorf("foreignName(%q) = %v", name, got)
+		if got := metadata.ForeignName(name); got != want {
+			t.Errorf("metadata.ForeignName(%q) = %v", name, got)
 		}
 	}
 }

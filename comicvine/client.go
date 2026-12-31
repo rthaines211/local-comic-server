@@ -432,10 +432,21 @@ var (
 	spaceRe = regexp.MustCompile(`\s+`)
 )
 
-// StripHTML turns ComicVine HTML descriptions into trimmed plain text.
+var (
+	tableRe  = regexp.MustCompile(`(?is)<table\b.*?(?:</table>|$)`)
+	coversRe = regexp.MustCompile(`(?i)\blist of covers and their creators\s*:?`)
+)
+
+// StripHTML turns ComicVine HTML descriptions into trimmed plain text. Many issues
+// have a table of covers and who drew them under the story, which isn't part of it.
 func StripHTML(s string) string {
 	if s == "" {
 		return ""
+	}
+	if tableRe.MatchString(s) {
+		s = coversRe.ReplaceAllString(tableRe.ReplaceAllString(s, " "), " ")
+	} else if at := coversRe.FindStringIndex(s); at != nil {
+		s = s[:at[0]] // saved by an older version, with the table's words after it
 	}
 	s = tagRe.ReplaceAllString(s, " ")
 	s = html.UnescapeString(s)

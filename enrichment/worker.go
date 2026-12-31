@@ -326,21 +326,21 @@ func (w *Worker) lookUp(state *store.EnrichmentState) error {
 }
 
 // search is the volumes ComicVine finds for a series' name. ComicVine takes "&"
-// for a character like any other, so when none has the name, it is asked for once
-// more with the joiner written the other way.
+// for a character like any other, and "2000AD" for one word, so when none has the
+// name, it is asked for once more, written another way.
 func (w *Worker) search(name string) ([]comicvine.Volume, error) {
 	vols, err := w.Client.SearchVolumes(name)
 	if w.note(err) != nil {
 		return nil, err
 	}
-	other := parse.OtherJoiner(name)
-	if other == "" || slices.ContainsFunc(vols, func(v comicvine.Volume) bool { return nameScore(name, v.Name) == scoreExactName }) {
+	others := parse.OtherSpellings(name)
+	if len(others) == 0 || slices.ContainsFunc(vols, func(v comicvine.Volume) bool { return nameScore(name, v.Name) == scoreExactName }) {
 		return vols, nil
 	}
 	if err := w.room(comicvine.Searches); err != nil {
 		return nil, err
 	}
-	more, err := w.Client.SearchVolumes(other)
+	more, err := w.Client.SearchVolumes(others[0])
 	if w.note(err) != nil {
 		return nil, err
 	}

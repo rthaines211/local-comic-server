@@ -190,7 +190,7 @@ func nameScore(name, volume string) int {
 		// no name signal — award nothing (empty normalized name matches everything
 		// via HasPrefix and would produce spurious auto-matches)
 		return 0
-	case vn == n:
+	case vn == n, strings.ReplaceAll(vn, " ", "") == strings.ReplaceAll(n, " ", ""): // "Spiderman" is Spider-Man
 		return scoreExactName
 	case strings.HasPrefix(vn, n) || strings.HasPrefix(n, vn):
 		return scorePrefixName

@@ -19,7 +19,13 @@ func TestLookup(t *testing.T) {
 		{"Night Courier (2019)", 2021, "Night Courier", 2019}, // an issue's own year
 		{"Night Courier", 2021, "Night Courier", 2021},
 		{"Night (UK) Courier  (2019) ", 0, "Night Courier", 2019},
-		{"Night Courier (2019-2021)", 0, "Night Courier", 0},
+		{"Night Courier (2019-2021)", 0, "Night Courier", 2019},
+		{"Night Courier (2019-)", 2021, "Night Courier", 2019},
+		{"Night Courier [2019]", 0, "Night Courier", 2019},
+		{"Night Courier v2019", 0, "Night Courier", 2019},
+		{"Night Courier, Vol. 1 (2019)", 0, "Night Courier", 2019},
+		{"Vol. 1", 0, "Vol. 1", 0},
+		{"Courier 2049", 0, "Courier 2049", 0},
 		{"(2019)", 0, "(2019)", 2019},
 	} {
 		name, year, _ := lookup(&store.Series{Name: c.in, Year: c.fileYear})

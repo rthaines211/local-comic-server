@@ -317,7 +317,11 @@ func (r *Runner) mergeSecondaryEnrichment(seriesID string) error {
 		return nil
 	}
 	folder := parse.ParseFolder(store.SeriesFolderName(series))
-	secID := r.pinByName(folder, nil, secondary) // "" unless exact-unique
+	comics, err := r.st.ListIssues(seriesID)
+	if err != nil {
+		return nil
+	}
+	secID := r.pinByName(folder, foreignEdition(series, comics), nil, secondary) // "" unless exact-unique
 	if secID == "" {
 		return nil
 	}
@@ -348,15 +352,11 @@ func (r *Runner) mergeSecondaryEnrichment(seriesID string) error {
 	}
 
 	// Merge issue rows, joining local issues to secondary issues by number.
-	locals, err := r.st.ListIssues(seriesID)
-	if err != nil {
-		return nil
-	}
 	primIssues, err := r.st.ListIssueEnrichmentForSeries(seriesID)
 	if err != nil {
 		return nil
 	}
-	for _, li := range locals {
+	for _, li := range comics {
 		pe, ok := primIssues[li.ID]
 		if !ok {
 			continue // unmatched primary issue — nothing to supplement
