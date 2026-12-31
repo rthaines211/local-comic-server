@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -159,7 +160,7 @@ func TestReadFileDetailsStopsAndGoesOn(t *testing.T) {
 	if err != nil || len(left) != 1 || len(left[0].Issues) < 3 {
 		t.Fatalf("left %+v, %v", left, err)
 	}
-	r := StartDetailsReader(srv.Store, func() bool { return false })
+	r := StartDetailsReader(srv.Store, func() bool { return false }, nil)
 	defer close(r.wake)
 	for end := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
 		left, err := srv.Store.ListUnreadFiles()
@@ -240,6 +241,7 @@ func TestIssueAddedToAMatchedSeriesGetsItsDetails(t *testing.T) {
 	}
 	srv := newTestServer(t)
 	client := comicvine.New("key", t.TempDir())
+	client.NoPause()
 	client.BaseURL = vine.URL
 	worker := enrichment.NewWorker(srv.Store, client)
 	worker.Start()
@@ -265,4 +267,54 @@ func TestIssueAddedToAMatchedSeriesGetsItsDetails(t *testing.T) {
 	wantShown(t, shown(t, srv, 0), "Saga 006.cbz", "From the file |  | ")
 	worker.Kick()
 	until("Saga 006.cbz", "Chapter 6 | What happens. | 2012-08-14")
+}
+
+// Task 319, whole: a comic ComicTagger tagged, in a folder whose name says
+// nothing, from the disk to the match. The worker is as main.go sets it up.
+func TestATaggedComicInAnOddFolderIsMatched(t *testing.T) {
+	var searched atomic.Bool
+	vine := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		volume := map[string]any{"id": 49019, "name": "Saga", "start_year": "2012", "count_of_issues": 66}
+		var results any = []any{}
+		switch r.URL.Path {
+		case "/search/":
+			searched.Store(true)
+		case "/issue/4000-317966/":
+			results = map[string]any{"id": 317966, "volume": volume}
+		case "/volume/4050-49019/":
+			results = volume
+		case "/issues/":
+			results = []any{map[string]any{"id": 317966, "issue_number": "1", "name": "Chapter One", "cover_date": "2012-03-14"}}
+		}
+		json.NewEncoder(w).Encode(map[string]any{"status_code": 1, "number_of_total_results": 1, "results": results})
+	}))
+	defer vine.Close()
+
+	root := t.TempDir()
+	tagged(t, root, "from old laptop/from old laptop 001.cbz",
+		"<Notes>Tagged with ComicTagger 1.6.0 using info from Comic Vine on 2024-05-01 10:00:00.  [Issue ID 317966]</Notes>")
+	srv := newTestServer(t)
+	client := comicvine.New("key", t.TempDir())
+	client.NoPause()
+	client.BaseURL = vine.URL
+	worker := enrichment.NewWorker(srv.Store, client)
+	details := StartDetailsReader(srv.Store, func() bool { return false }, worker.Kick)
+	worker.Reading = details.Busy
+	details.Wake()
+	worker.Start()
+	defer worker.Stop()
+	mustScan(t, srv, root)
+	details.Wake()
+	worker.Kick()
+
+	var got string
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		if got = shown(t, srv, 0)["from old laptop 001.cbz"]; got == "Chapter One |  | 2012-03-14" {
+			if searched.Load() {
+				t.Error("it searched for the folder's name first")
+			}
+			return
+		}
+	}
+	t.Fatalf("%q", got)
 }

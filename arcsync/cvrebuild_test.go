@@ -125,6 +125,7 @@ func TestRunOnceFetchesArcDescriptions(t *testing.T) {
 	}))
 	defer srv.Close()
 	cvClient := comicvine.New("test-key", t.TempDir())
+	cvClient.NoPause()
 	cvClient.BaseURL = srv.URL
 
 	r := NewCVRebuilder(s, cv)
@@ -192,6 +193,7 @@ func TestRunOnceRederivesStaleDescriptionVersion(t *testing.T) {
 	}))
 	defer srv.Close()
 	cvClient := comicvine.New("test-key", t.TempDir())
+	cvClient.NoPause()
 	cvClient.BaseURL = srv.URL
 	r.SetDescriptionSource(cvClient)
 
@@ -229,6 +231,7 @@ func TestRunOnceLeavesFetchedAtZeroOnFetchError(t *testing.T) {
 	}))
 	defer srv.Close()
 	cvClient := comicvine.New("test-key", t.TempDir())
+	cvClient.NoPause()
 	cvClient.BaseURL = srv.URL
 
 	r := NewCVRebuilder(s, cv)

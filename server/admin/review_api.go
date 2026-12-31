@@ -105,7 +105,7 @@ func apiFail(w http.ResponseWriter, err error) {
 	case errors.Is(err, comicvine.ErrKey):
 		apiError(w, http.StatusBadGateway, "ComicVine didn't accept the API key.")
 	case errors.Is(err, comicvine.ErrLimit):
-		apiError(w, http.StatusTooManyRequests, "ComicVine's lookups for this hour are used up. Try again in a few minutes.")
+		apiError(w, http.StatusTooManyRequests, "ComicVine's lookups for this hour are used up. Try again within the hour.")
 	case errors.Is(err, errVine):
 		log.Printf("review api: %v", err)
 		apiError(w, http.StatusBadGateway, "Couldn't reach ComicVine. Try again.")

@@ -74,6 +74,7 @@ func newKeyEnv(t *testing.T) *keyEnv {
 	srv := httptest.NewServer(site)
 	t.Cleanup(srv.Close)
 	client := comicvine.New("k", t.TempDir())
+	client.NoPause()
 	client.BaseURL = srv.URL
 	a := &Admin{Store: st, Vine: enrichment.NewWorker(st, client), CoverDir: t.TempDir(), ScanState: NewScanState()}
 	mux := http.NewServeMux()
@@ -447,5 +448,80 @@ func TestDataPickOutranksAHash(t *testing.T) {
 	e.post(t, "/review/"+id+"/volume", `{"volume_id":"70000"}`, 204)
 	if got := e.title(t, id, issue); got != "The Other One" {
 		t.Errorf("title = %q", got)
+	}
+}
+
+// everything is a series' match and its issues', without when it was written.
+func (e *reviewEnv) everything(t *testing.T, id string) string {
+	t.Helper()
+	m, err := e.st.GetSeriesMatch(id)
+	must(t, err)
+	m.UpdatedAt = 0
+	ims, err := e.st.ListIssueMatchesForSeries(id)
+	must(t, err)
+	return fmt.Sprintf("%+v %+v", *m, ims)
+}
+
+// Task 343: Undo sends reset. The rejected series used to stay as LCS's guess.
+func TestDataUndoAfterAWrongPickBringsTheGuessBack(t *testing.T) {
+	for _, state := range []string{store.MatchStateAmbiguous, store.MatchStateHighConfidence} {
+		t.Run(state, func(t *testing.T) {
+			e := newReviewEnv(t)
+			addSagaTwo(t, e)
+			id, issue := e.seed(t, "Saga", state, "49019", "317966")
+			before := e.everything(t, id)
+			for range 2 {
+				e.post(t, "/review/"+id+"/volume", `{"volume_id":"70000"}`, 204)
+				e.post(t, "/review/"+id+"/reset", "", 204)
+				if after := e.everything(t, id); after != before {
+					t.Fatalf("after Undo\n%s\nbefore the pick\n%s", after, before)
+				}
+				if e.match(t, id).State != matchUnsure || e.list(t).Count != 1 || e.title(t, id, issue) != "" {
+					t.Errorf("%+v, %d listed, title %q", e.match(t, id), e.list(t).Count, e.title(t, id, issue))
+				}
+			}
+			// A wrong pick, another over it, and then no match at all.
+			e.post(t, "/review/"+id+"/volume", `{"volume_id":"70000"}`, 204)
+			e.post(t, "/review/"+id+"/volume", `{"volume_id":"49019","replace":true}`, 204)
+			e.post(t, "/review/"+id+"/dont-match", "", 204)
+			if e.match(t, id).State != matchSkipped {
+				t.Errorf("%+v", e.match(t, id))
+			}
+			e.post(t, "/review/"+id+"/reset", "", 204)
+			if after := e.everything(t, id); after != before {
+				t.Errorf("after no match and reset\n%s\nbefore\n%s", after, before)
+			}
+		})
+	}
+}
+
+func TestDataUndoOfAPickWithoutAGuess(t *testing.T) {
+	e := newReviewEnv(t)
+	must(t, e.st.UpsertSeries(store.Series{ID: "saga", Name: "Saga", FolderPath: "/lib/Saga", IssueCount: 1}))
+	must(t, e.st.ReplaceIssues("saga", []store.Issue{{ID: "s1", SeriesID: "saga", Filename: "Saga 001.cbz", Number: "1"}}))
+	e.post(t, "/review/saga/volume", `{"volume_id":"49019"}`, 204)
+	e.post(t, "/review/saga/reset", "", 204)
+	m, err := e.st.GetSeriesMatch("saga")
+	must(t, err)
+	ims, err := e.st.ListIssueMatchesForSeries("saga")
+	must(t, err)
+	if m.VolumeID != "" || m.State != store.MatchStateNoMatch || len(ims) != 0 {
+		t.Errorf("%+v %+v", m, ims)
+	}
+}
+
+// With a key only, the choices are as they were.
+func TestKeyUndoBringsTheChoicesBack(t *testing.T) {
+	e := newKeyEnv(t)
+	before := `[{"volume_id":12,"name":"Night Courier"},{"volume_id":11,"name":"Night Courier"}]`
+	_, err := e.st.EnqueueMissingEnrichment()
+	must(t, err)
+	must(t, e.st.SetEnrichmentCandidates("nc", before))
+	e.post(t, "/review/nc/volume", `{"source":"comicvine","volume_id":"11"}`, 204)
+	e.post(t, "/review/nc/reset", "", 204)
+	st, err := e.st.GetEnrichmentState("nc")
+	must(t, err)
+	if st.Status != "pending_review" || st.ChosenVolumeID != 0 || st.Candidates != before || e.titles(t) != "|" {
+		t.Errorf("%+v, titles %q", st, e.titles(t))
 	}
 }

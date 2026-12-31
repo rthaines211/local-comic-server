@@ -18,6 +18,8 @@ type fakeVine struct {
 	volumeErr     error
 	refreshErr    error
 	refreshed     int
+	volumeOf      map[int]int // by issue
+	lookups       int
 }
 
 func (f *fakeVine) SearchVolumes(name string) ([]comicvine.Volume, error) {
@@ -44,7 +46,14 @@ func (f *fakeVine) RefreshVolumeIssues(id int) ([]comicvine.Issue, error) {
 	}
 	return f.issues[id], nil
 }
-func (f *fakeVine) Available() int { return 999 }
+func (f *fakeVine) IssueVolume(id int) (int, error) {
+	f.lookups++
+	if v, ok := f.volumeOf[id]; ok {
+		return v, nil
+	}
+	return 0, errors.New("comicvine: API error 101: Object Not Found")
+}
+func (f *fakeVine) Available(comicvine.Kind) int { return 999 }
 
 func newWorkerTest(t *testing.T) (*store.Store, *fakeVine, *Worker) {
 	t.Helper()

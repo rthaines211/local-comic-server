@@ -55,6 +55,17 @@ func (s *Store) YearTyped(seriesID string) (bool, error) {
 	return typed, err
 }
 
+// GenresTyped is whether someone typed a series' genres.
+func (s *Store) GenresTyped(seriesID string) (bool, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	typed, err := typedInTx(tx, seriesID)
+	return err == nil && typed("genres"), err
+}
+
 // noteTyped fills in manual_fields for rows made by typing before the columns
 // were noted, so that a match keeps what was typed. Which of the credits and
 // genres were typed isn't known, so both count.
@@ -68,7 +79,8 @@ func noteTyped(db *sql.DB) error {
 }
 
 // typedInTx tells which series_enrichment columns of a series someone typed in.
-// "creators" is its writer and artist together.
+// "creators" is its writer and artist together, for either of which it answers
+// yes too.
 func typedInTx(tx *sql.Tx, seriesID string) (func(col string) bool, error) {
 	var raw, status string
 	err := tx.QueryRow(`SELECT manual_fields, status FROM series_enrichment WHERE series_id = ?`, seriesID).Scan(&raw, &status)
@@ -80,5 +92,7 @@ func typedInTx(tx *sql.Tx, seriesID string) (func(col string) bool, error) {
 	// Only typing makes a row "manual"; before columns were noted, it could
 	// have been any.
 	any := status == "manual" && len(set) == 0
-	return func(col string) bool { return any || slices.Contains(set, col) }, nil
+	return func(col string) bool {
+		return any || slices.Contains(set, col) || (col == "writer" || col == "penciller") && slices.Contains(set, "creators")
+	}, nil
 }

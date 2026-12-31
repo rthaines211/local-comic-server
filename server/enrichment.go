@@ -42,7 +42,7 @@ func (s *Server) HandleEnrichmentStatus(w http.ResponseWriter, r *http.Request) 
 	resp := EnrichmentStatusResponse{Worker: "no-key", Counts: counts}
 	if s.Enrichment != nil {
 		resp.Worker = "running"
-		resp.BudgetRemaining = s.Enrichment.Client.Available()
+		resp.BudgetRemaining = s.Enrichment.Client.Available(comicvine.Searches)
 		p, err := s.Enrichment.Progress()
 		if err != nil {
 			writeInternalError(w, err)
@@ -119,11 +119,11 @@ func (s *Server) HandleEnrichmentMatch(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, "volume_id must be >= 0")
 		return
 	}
-	// Note: the two writes below (DeleteSeriesEnrichment + SetEnrichmentStatus)
+	// Note: the two writes below (ClearMatchDetails + SetEnrichmentStatus)
 	// are not atomic, but the partial state is self-healing — a series with
-	// deleted enrichment but no status update will simply reappear in review.
+	// cleared enrichment but no status update will simply reappear in review.
 	if body.VolumeID == 0 {
-		if err := s.Store.DeleteSeriesEnrichment(id); err != nil {
+		if err := s.Store.ClearMatchDetails(id); err != nil {
 			writeInternalError(w, err)
 			return
 		}
@@ -146,7 +146,7 @@ func (s *Server) HandleEnrichmentMatch(w http.ResponseWriter, r *http.Request) {
 
 // HandleEnrichmentRequeue clears applied enrichment and re-matches from
 // scratch (recovery from a bad auto match). Note: a concurrent worker apply
-// can win the race between DeleteSeriesEnrichment and RequeueEnrichment; the
+// can win the race between ClearMatchDetails and RequeueEnrichment; the
 // user can simply requeue again if that happens.
 func (s *Server) HandleEnrichmentRequeue(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
@@ -158,7 +158,7 @@ func (s *Server) HandleEnrichmentRequeue(w http.ResponseWriter, r *http.Request)
 		writeInternalError(w, err)
 		return
 	}
-	if err := s.Store.DeleteSeriesEnrichment(id); err != nil {
+	if err := s.Store.ClearMatchDetails(id); err != nil {
 		writeInternalError(w, err)
 		return
 	}
