@@ -10,12 +10,13 @@ import (
 	"testing"
 
 	"github.com/rthaines211/gutter-server/comicvine"
+	"github.com/rthaines211/gutter-server/match/parse"
 )
 
 // Site answers searches the way ComicVine was seen to on 2026-12-31: at most
 // 100 at a time, volumes named just what was asked for first, further pages by
 // page and not by offset. Any of the words is enough. That names with more of
-// the words come before others is a guess.
+// the words come before others is a guess, and so is that accents don't matter.
 type Site struct {
 	Vols  []comicvine.Volume
 	Asked []string // the searches
@@ -72,11 +73,11 @@ func (s *Site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Asked = append(s.Asked, q.Get("query"))
-	words := strings.Fields(strings.ToLower(q.Get("query")))
+	words := strings.Fields(parse.Fold(q.Get("query")))
 	ranks := make([][]string, len(words)+2)
 	total := 0
 	for _, v := range s.Vols {
-		name, n := strings.ToLower(v.Name), 0
+		name, n := parse.Fold(v.Name), 0
 		for _, word := range words {
 			if strings.Contains(name, word) {
 				n++

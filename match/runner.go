@@ -167,6 +167,21 @@ type SearchHit struct {
 	Source string
 }
 
+// withoutArticle leaves out the article a search begins or ends with, which
+// CanonicalKey leaves out of a volume's name. A search for just "The" keeps it.
+func withoutArticle(words []string) []string {
+	article := func(w string) bool {
+		return strings.EqualFold(w, "the") || strings.EqualFold(w, "a") || strings.EqualFold(w, "an")
+	}
+	if len(words) > 1 && article(words[0]) {
+		words = words[1:]
+	}
+	if n := len(words) - 1; n > 0 && strings.EqualFold(words[n], "the") {
+		words = words[:n]
+	}
+	return words
+}
+
 // SearchVolumes finds volumes in both dumps whose canonical name contains
 // every word of q, up to limit from each, ComicVine first, for the console's
 // manual pin. fit says how well one fits what's looked for, and the best are
@@ -175,7 +190,7 @@ type SearchHit struct {
 func (r *Runner) SearchVolumes(q string, limit int, fit func(localcv.Volume) int) ([]SearchHit, error) {
 	// "&" is left out, and "and" finds it too.
 	keysOf := func(q string) (words []string) {
-		for _, w := range strings.Fields(q) {
+		for _, w := range withoutArticle(strings.Fields(parse.ArticleFirst(strings.TrimSpace(q)))) {
 			if k := parse.CanonicalKey(w); k != "" {
 				words = append(words, k)
 			}
@@ -465,6 +480,7 @@ func (r *Runner) matchSeries(ctx context.Context, s store.Series, forcedSource, 
 	}
 
 	folder := parse.ParseFolder(store.SeriesFolderName(&s))
+	foreign := foreignEdition(&s, issues)
 	title := seriesTitle(s, issues)
 	// The user picked "Batman Annual" for the folder "Batman Annual (2016)":
 	// its files are that volume's issues, not strays from another one.
@@ -605,7 +621,7 @@ func (r *Runner) matchSeries(ctx context.Context, s store.Series, forcedSource, 
 		}
 		if pinnedVolume != "" {
 			seriesMethod = MethodFileTag
-		} else if pinnedVolume = r.pinByName(folder, unmatched, store.SourceComicVine); pinnedVolume != "" {
+		} else if pinnedVolume = r.pinByName(folder, foreign, unmatched, store.SourceComicVine); pinnedVolume != "" {
 			seriesMethod = MethodNameYear
 		}
 	}
@@ -691,7 +707,7 @@ func (r *Runner) matchSeries(ctx context.Context, s store.Series, forcedSource, 
 		(forcedGCD || (forced == "" && pv == "" && len(unmatched) > 0)) {
 		gid, method := forced, MethodHumanVolume
 		if !forcedGCD {
-			gid, method = r.pinByName(folder, unmatched, store.SourceGCD), MethodNameYear
+			gid, method = r.pinByName(folder, foreign, unmatched, store.SourceGCD), MethodNameYear
 		}
 		if id, err := strconv.ParseInt(gid, 10, 64); gid != "" && err == nil {
 			upIssues, err := r.gcd.IssuesBySeries(id)
@@ -875,7 +891,11 @@ func majorityVolume(votes map[string]int) (volumeID, split string) {
 // A folder of collections ignores the year when the name is unique: the
 // folder names the collected material's year ("Avengers vs. X-Men Omnibus
 // (2012)"), the dumps the print's (2022). Uniqueness is the whole guard.
-func (r *Runner) pinByName(folder parse.Folder, items []unmatchedIssue, source string) string {
+//
+// An edition in another language counts only when nothing else is left: it often
+// has the folder's year when the original began a year earlier. foreign says that
+// the comics are such an edition themselves (foreignEdition).
+func (r *Runner) pinByName(folder parse.Folder, foreign bool, items []unmatchedIssue, source string) string {
 	if folder.Series == "" {
 		return ""
 	}
@@ -888,7 +908,11 @@ func (r *Runner) pinByName(folder parse.Folder, items []unmatchedIssue, source s
 	if len(cands) == 1 && allCollections(items) {
 		return strconv.FormatInt(cands[0].VolumeID, 10)
 	}
-	var pick, exact []localcv.Volume
+	var pick []localcv.Volume
+	exact := func(v localcv.Volume) bool {
+		y, err := strconv.Atoi(v.StartYear)
+		return err == nil && folder.Year != 0 && y == folder.Year
+	}
 	for _, v := range cands {
 		if folder.Year != 0 {
 			y, err := strconv.Atoi(v.StartYear)
@@ -898,14 +922,17 @@ func (r *Runner) pinByName(folder parse.Folder, items []unmatchedIssue, source s
 			if d := folder.Year - y; d > yearSlack || d < -yearSlack {
 				continue
 			}
-			if y == folder.Year {
-				exact = append(exact, v)
-			}
 		}
 		pick = append(pick, v)
 	}
-	if len(exact) == 1 {
-		pick = exact
+	if !foreign {
+		reprint := func(v localcv.Volume) bool { return metadata.ReprintPublisher(v.Publisher) }
+		if own := slices.DeleteFunc(slices.Clone(pick), reprint); len(own) > 0 {
+			pick = own
+		}
+	}
+	if same := slices.DeleteFunc(slices.Clone(pick), func(v localcv.Volume) bool { return !exact(v) }); len(same) == 1 {
+		pick = same
 	}
 	if len(pick) > 1 {
 		pick = r.tieBreakByFiles(pick, items, source)
@@ -916,6 +943,18 @@ func (r *Runner) pinByName(folder parse.Folder, items []unmatchedIssue, source s
 		return ""
 	}
 	return strconv.FormatInt(pick[0].VolumeID, 10)
+}
+
+// foreignEdition is whether a series' comics are an edition in another language, as
+// its folder, half of its files or the publisher in them say.
+func foreignEdition(s *store.Series, issues []store.Issue) bool {
+	n := 0
+	for _, i := range issues {
+		if metadata.ForeignName(i.Filename) {
+			n++
+		}
+	}
+	return metadata.ForeignName(filepath.Base(s.FolderPath)) || metadata.ReprintPublisher(s.Publisher) || n > 0 && 2*n >= len(issues)
 }
 
 func allCollections(items []unmatchedIssue) bool {

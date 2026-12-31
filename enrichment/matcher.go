@@ -20,6 +20,11 @@ var (
 	punctRe = regexp.MustCompile(`[^\p{L}\p{N}]+`)
 	spaceRe = regexp.MustCompile(`\s+`)
 	yearRe  = regexp.MustCompile(`\(((?:19|20)\d\d)\)`)
+	// How a folder's name says when a series began: "(2016)", "(2016-)",
+	// "(2016-2019)", "[2016]", and "v2016" or "Vol. 2016" as comic apps write it.
+	beganRe = regexp.MustCompile(`(?i)[(\[]\s*((?:19|20)\d\d)\s*(?:[-–]\s*(?:(?:19|20)\d\d|present|now)?\s*)?[)\]]|\b(?:v|vol\.?|volume)\s*((?:19|20)\d\d)\b`)
+	// "Low, Vol. 1": which volume of its own it is, which ComicVine doesn't say.
+	volumeOfRe = regexp.MustCompile(`(?i)[\s,]*\b(?:v|vol\.?|volume)\s*\d+\b`)
 )
 
 // lookup is what to ask ComicVine about a series: its name without the year
@@ -29,11 +34,15 @@ var (
 // one.
 func lookup(s *store.Series) (name string, year int, named bool) {
 	year = s.Year
-	if m := yearRe.FindStringSubmatch(s.Name); m != nil {
-		year, _ = strconv.Atoi(m[1])
+	if m := beganRe.FindStringSubmatch(s.Name); m != nil {
+		year, _ = strconv.Atoi(m[1] + m[2])
 		named = true
 	}
-	name = strings.TrimSpace(spaceRe.ReplaceAllString(parenRe.ReplaceAllString(s.Name, " "), " "))
+	name = parenRe.ReplaceAllString(beganRe.ReplaceAllString(s.Name, " "), " ")
+	if without := volumeOfRe.ReplaceAllString(name, " "); NormalizeName(without) != "" {
+		name = without
+	}
+	name = strings.TrimSpace(spaceRe.ReplaceAllString(name, " "))
 	name = parse.ArticleFirst(name) // "Flash, The" is The Flash
 	if name == "" {
 		name = s.Name
@@ -43,7 +52,8 @@ func lookup(s *store.Series) (name string, year int, named bool) {
 
 // NormalizeName lowercases, drops parenthesized groups ("(2016)") and
 // volume suffixes ("Vol. 2", "v3"), makes letters plain (parse.Fold), and
-// collapses punctuation/whitespace. "&" and "+" between names are "and"
+// collapses punctuation/whitespace. A number and the
+// letters beside it are two words (parse.SplitNumbers). "&" and "+" between names are "and"
 // (parse.Joined). It leaves out a leading The, as people do in the names of folders.
 func NormalizeName(s string) string {
 	s = spelled(s)
@@ -61,6 +71,7 @@ func spelled(s string) string {
 	s = parse.ArticleFirst(strings.TrimSpace(s))
 	s = parse.Joined(s)
 	s = punctRe.ReplaceAllString(s, " ")
+	s = parse.SplitNumbers(s) // "2000AD" is 2000 AD
 	return spaceRe.ReplaceAllString(strings.TrimSpace(s), " ")
 }
 
