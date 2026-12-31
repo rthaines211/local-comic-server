@@ -16,17 +16,36 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/rthaines211/gutter-server/store"
 )
 
+// logBuffer is what a running program says, read while it goes on.
+type logBuffer struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (l *logBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *logBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
 // liveServer is the real program as the Mac app starts it, on any system.
 type liveServer struct {
 	t         *testing.T
 	base, dir string
-	out       *strings.Builder
+	out       *logBuffer
 	pid       int
 }
 
@@ -43,7 +62,7 @@ func startLiveIn(t *testing.T, dir, key string, env []string, folders ...string)
 	}
 	port := l.Addr().(*net.TCPAddr).Port
 	l.Close()
-	s := &liveServer{t: t, base: fmt.Sprintf("http://127.0.0.1:%d", port), dir: dir, out: &strings.Builder{}}
+	s := &liveServer{t: t, base: fmt.Sprintf("http://127.0.0.1:%d", port), dir: dir, out: &logBuffer{}}
 	cfg := filepath.Join(dir, "config.yaml")
 	os.WriteFile(cfg, []byte(fmt.Sprintf("port: %d\ndb_path: %s\ncover_dir: %s\nwriteback_disabled: true\n",
 		port, filepath.Join(dir, "gutter.db"), filepath.Join(dir, "covers"))), 0o600)
