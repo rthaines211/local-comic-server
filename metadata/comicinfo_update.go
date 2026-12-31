@@ -32,7 +32,7 @@ func UpdateComicInfo(old []byte, set *ComicInfo) ([]byte, error) {
 
 	var out bytes.Buffer
 	out.WriteString(xml.Header)
-	fields := set.fields()
+	fields := set.Fields()
 	written := map[string]bool{}
 	d := xml.NewDecoder(bytes.NewReader(text))
 	depth, copied, child, root := 0, 0, 0, false
@@ -92,10 +92,12 @@ func UpdateComicInfo(old []byte, set *ComicInfo) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-var fieldOrder = []string{"Title", "Series", "Number", "Volume", "Summary", "Year", "Month", "Day", "Writer", "Penciller",
+// FieldOrder is the fields UpdateComicInfo can set, as they are written.
+var FieldOrder = []string{"Title", "Series", "Number", "Volume", "Summary", "Year", "Month", "Day", "Writer", "Penciller",
 	"Inker", "Colorist", "Letterer", "CoverArtist", "Editor", "Publisher", "Genre", "PageCount", "Format"}
 
-func (ci *ComicInfo) fields() map[string]string {
+// Fields is what each of FieldOrder says, "" for nothing.
+func (ci *ComicInfo) Fields() map[string]string {
 	num := func(n int) string {
 		if n <= 0 {
 			return ""
@@ -119,7 +121,7 @@ func writeField(out *bytes.Buffer, name, value string) {
 
 // writeMissing adds the fields the file didn't have, each on a line of its own.
 func writeMissing(out *bytes.Buffer, fields map[string]string, written map[string]bool) {
-	for _, name := range fieldOrder {
+	for _, name := range FieldOrder {
 		if fields[name] != "" && !written[name] {
 			out.WriteString("\n  ")
 			writeField(out, name, fields[name])

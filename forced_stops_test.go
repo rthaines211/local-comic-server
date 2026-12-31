@@ -162,7 +162,8 @@ func (s *realServer) ask(method, path, body string) (int, []byte) {
 	return res.StatusCode, b
 }
 
-// scan scans the library and waits for the end.
+// scan scans the library and waits for the end. With the race detector on a slow
+// machine, damaged pictures alone can take a scan more than a minute.
 func (s *realServer) scan() {
 	s.t.Helper()
 	var st struct {
@@ -178,13 +179,13 @@ func (s *realServer) scan() {
 		return st.LastScan
 	}
 	idle := func() {
-		for end := time.Now().Add(time.Minute); status() != "" && st.Scanning || st.Scanning; time.Sleep(20 * time.Millisecond) {
+		for end := time.Now().Add(4 * time.Minute); status() != "" && st.Scanning || st.Scanning; time.Sleep(20 * time.Millisecond) {
 			if time.Now().After(end) {
 				s.t.Fatalf("a scan doesn't end:\n%s", s.out)
 			}
 		}
 	}
-	end := time.Now().Add(time.Minute)
+	end := time.Now().Add(4 * time.Minute)
 	for ; ; time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(end) {
 			s.t.Fatalf("no scan ended:\n%s", s.out)

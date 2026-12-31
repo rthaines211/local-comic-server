@@ -160,6 +160,10 @@ func TestKeyPickReplacesAWrongMatch(t *testing.T) {
 	if !strings.Contains(en.Creators, "Ben New") || strings.Contains(en.Creators, "Ada Old") {
 		t.Errorf("creators = %s", en.Creators)
 	}
+	// Both comics wait to be written, for when writing is turned on.
+	if n, _, err := e.st.WritebackWaiting(); err != nil || n != 2 {
+		t.Errorf("%d comics wait to be written %v, want 2", n, err)
+	}
 	e.untouched(t)
 }
 
@@ -172,9 +176,6 @@ func (e *keyEnv) untouched(t *testing.T) {
 	}
 	if b, err := os.ReadFile(e.file); err != nil || string(b) != "made up" {
 		t.Errorf("the comic file changed: %q %v", b, err)
-	}
-	if job, ok, _ := e.st.NextWritebackJob(); ok {
-		t.Errorf("queued %s for writing", job)
 	}
 }
 
