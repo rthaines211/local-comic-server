@@ -36,7 +36,8 @@ type ComicInfo struct {
 	PageCount   int       `xml:"-" json:"page_count"`
 	Chapters    []Chapter `xml:"-" json:"chapters,omitempty"`
 
-	// ReadingDirection is "rtl" when the book itself says so (an ePUB can).
+	// ReadingDirection is "rtl" when the comic itself says so: an ePUB, or
+	// RightToLeft below.
 	ReadingDirection string `xml:"-" json:"reading_direction,omitempty"`
 
 	// Incomplete says that the comic's file was cut off, so that pages are missing,
@@ -44,8 +45,8 @@ type ComicInfo struct {
 	Incomplete   bool  `xml:"-" json:"incomplete,omitempty"`
 	DamagedPages []int `xml:"-" json:"damaged_pages,omitempty"`
 
-	// RightToLeft is what a manga's details say. It isn't sent: SpinRack asks
-	// for ReadingDirection.
+	// RightToLeft is what a manga's details say (Manga is YesAndRightToLeft).
+	// It isn't sent: SpinRack asks for ReadingDirection.
 	RightToLeft bool `xml:"-" json:"-"`
 
 	// VineIssue and VineVolume are ComicVine's numbers, when a tagging app left

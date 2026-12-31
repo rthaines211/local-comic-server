@@ -133,7 +133,7 @@ func (s *Server) readComicInfo(id string) (*metadata.ComicInfo, error) {
 	if s.Store != nil {
 		notePages(s.Store, id, absPath, stamp, incomplete) // the scan may not have seen this file yet
 	}
-	if epub != nil && epub.RightToLeft {
+	if info.RightToLeft || epub != nil && epub.RightToLeft {
 		info.ReadingDirection = "rtl"
 	}
 	s.Cache.Set(cacheKey, info)

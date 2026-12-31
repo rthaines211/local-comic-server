@@ -87,7 +87,24 @@ func TestEPUBSeriesFromScanToPage(t *testing.T) {
 	}
 }
 
-// A comic says nothing of its direction unless it's an ePUB that does.
+// A manga whose ComicInfo.xml says that it is read from right to left tells
+// SpinRack so, and one that only says it is a manga doesn't.
+func TestInfoHasTheDirectionInTheDetails(t *testing.T) {
+	_, _, get := scanPDFs(t, func(dir string) {
+		for name, manga := range map[string]string{"1": "YesAndRightToLeft", "2": " yesandrighttoleft ", "3": "Yes", "4": "No"} {
+			writeZipOf(t, filepath.Join(dir, "M", "M "+name+".cbz"), "1.jpg", []byte("x"),
+				"ComicInfo.xml", []byte("<ComicInfo><Manga>"+manga+"</Manga></ComicInfo>"))
+		}
+	})
+	for name, want := range map[string]bool{"1": true, "2": true, "3": false, "4": false} {
+		b := get("/comics/" + pathToID("M/M "+name+".cbz") + "/info").Body.String()
+		if got := strings.Contains(b, `"reading_direction":"rtl"`); got != want {
+			t.Errorf("M %s: %s", name, b)
+		}
+	}
+}
+
+// Any other comic says nothing of its direction.
 func TestInfoHasNoDirectionForOthers(t *testing.T) {
 	_, _, get := scanPDFs(t, func(dir string) {
 		addComics(t, dir, "A/A 001.cbz")

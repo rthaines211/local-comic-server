@@ -4,6 +4,9 @@
 
 ### New
 
+- **Manga opens from right to left.** A comic whose ComicInfo.xml says
+  `YesAndRightToLeft` opens that way in LCS and SpinRack, whatever kind of file
+  it is. Only ePUBs did. A direction you picked for a series stays.
 - **More kinds of pages.** Comics scanned as JPEG XL, BMP, TIFF or HEIC open and
   have covers. LCS sends those pages as JPEG, so every device shows them. HEIC,
   and a few rare kinds of TIFF, are turned into JPEG only on a Mac.
