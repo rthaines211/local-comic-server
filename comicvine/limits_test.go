@@ -174,3 +174,18 @@ func TestAnAnswerCutShortOnDiskIsAskedForAgain(t *testing.T) {
 		t.Errorf("%v, asked %d", err, asked["/search/"])
 	}
 }
+
+func TestWhenRequestsGoAgain(t *testing.T) {
+	now := time.Now()
+	l := newLimits(t.TempDir() + "/requests.json")
+	l.now, l.pace = func() time.Time { return now }, 0
+	for i := range hourly {
+		l.sent[Searches] = append(l.sent[Searches], now.Add(time.Duration(i-hourly)*time.Second).UnixMilli())
+	}
+	if at := l.free(Searches, 20).Sub(now); at < 56*time.Minute || at > 58*time.Minute {
+		t.Errorf("20 go in %s", at) // the 20th was sent 161 seconds ago
+	}
+	if !l.free(Lists, 20).Equal(now) {
+		t.Error("lists can go now")
+	}
+}

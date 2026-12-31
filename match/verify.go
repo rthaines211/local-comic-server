@@ -26,6 +26,10 @@ type Verdict struct {
 	Format string
 }
 
+func sameTitle(a, b string) bool {
+	return parse.CanonicalKey(a) == parse.CanonicalKey(b) || parse.JoinedKey(a) == parse.JoinedKey(b)
+}
+
 // Verify compares a resolved ComicVine issue against the local names.
 //
 // An MD5 hit is an exact-bytes match, so this is a guard against a mis-tagged
@@ -39,8 +43,7 @@ func Verify(folder parse.Folder, file parse.File, iss *localcv.Issue) Verdict {
 		localSeries = folder.Series
 	}
 	if localSeries != "" && iss.VolumeName != "" {
-		if parse.CanonicalKey(localSeries) != parse.CanonicalKey(iss.VolumeName) &&
-			parse.CanonicalKey(folder.Series) != parse.CanonicalKey(iss.VolumeName) {
+		if !sameTitle(localSeries, iss.VolumeName) && !sameTitle(folder.Series, iss.VolumeName) {
 			pen["series"] = fmt.Sprintf("local %q vs ComicVine %q", localSeries, iss.VolumeName)
 		}
 	}

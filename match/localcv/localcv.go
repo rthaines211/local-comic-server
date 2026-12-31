@@ -6,8 +6,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io/fs"
+	"os"
 
-	_ "github.com/mattn/go-sqlite3"
+	"github.com/mattn/go-sqlite3"
 )
 
 var ErrNotFound = errors.New("localcv: not found")
@@ -52,11 +55,62 @@ func Open(path string) (*DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := db.Ping(); err != nil {
+	if err := check(db, path); err != nil {
 		db.Close()
 		return nil, err
 	}
 	return &DB{db: db}, nil
+}
+
+// Why a file can't be used, for errors.Is. Any other error from Open means that
+// it is there and can't be read.
+var (
+	ErrMissing = errors.New("the file isn't there")
+	ErrNotData = errors.New("it isn't a matching data file")
+	ErrDamaged = errors.New("the file is damaged")
+)
+
+// check reads a little of all that matching reads. SQLite opens any file, and
+// says what is wrong with it only when it is asked for something.
+func check(db *sql.DB, path string) error {
+	fi, err := os.Stat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("%w: %s", ErrMissing, path)
+	}
+	if err != nil {
+		return err
+	}
+	if fi.IsDir() || fi.Size() == 0 {
+		return ErrNotData
+	}
+	f, err := os.Open(path) // SQLite only says that it couldn't
+	if err != nil {
+		return err
+	}
+	f.Close()
+	for _, q := range []string{
+		issueSelect + ` LIMIT 1`,
+		`SELECT id, name, start_year, publisher_id, count_of_issues, description FROM cv_volume LIMIT 1`,
+		`SELECT cvid, first_page_md5 FROM comic_files LIMIT 1`,
+	} {
+		rows, err := db.Query(q)
+		if err == nil {
+			rows.Next()
+			err = rows.Err()
+			rows.Close()
+		}
+		var bad sqlite3.Error
+		switch {
+		case err == nil:
+		case errors.As(err, &bad) && bad.Code == sqlite3.ErrCorrupt:
+			return fmt.Errorf("%w: %v", ErrDamaged, err)
+		case errors.As(err, &bad) && (bad.Code == sqlite3.ErrNotADB || bad.Code == sqlite3.ErrError): // no such table
+			return fmt.Errorf("%w: %v", ErrNotData, err)
+		default:
+			return err
+		}
+	}
+	return nil
 }
 
 func (d *DB) Close() error { return d.db.Close() }

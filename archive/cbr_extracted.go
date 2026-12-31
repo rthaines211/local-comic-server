@@ -196,7 +196,10 @@ func extractCBRToDisk(archivePath, extractDir, stamp string) error {
 	var pages []rawPage
 	n, damaged, cut, err := walkPages(archivePath, func(name string, info bool, write func(io.Writer) error) error {
 		dst := filepath.Join(extractDir, "comicinfo.xml")
-		if !info {
+		switch {
+		case info && isMetronInfo(name):
+			dst = filepath.Join(extractDir, "metroninfo.xml")
+		case !info:
 			ext := strings.ToLower(filepath.Ext(name))
 			if imageExts[ext] == "" {
 				ext = unnamedPage
@@ -282,6 +285,7 @@ func loadExtractedCBR(extractDir string) (*ExtractedCBRReader, error) {
 		return nil, fmt.Errorf("reading extract dir: %w", err)
 	}
 
+	var info details
 	r := &ExtractedCBRReader{cacheDir: extractDir, close: useExtraction(extractDir)}
 	if b, err := os.ReadFile(filepath.Join(extractDir, ".state")); err == nil {
 		json.Unmarshal(b, &r.state)
@@ -294,10 +298,10 @@ func loadExtractedCBR(extractDir string) (*ExtractedCBRReader, error) {
 		name := e.Name()
 		lower := strings.ToLower(name)
 
-		if lower == "comicinfo.xml" {
+		if isDetails(lower) {
 			data, err := os.ReadFile(filepath.Join(extractDir, name))
 			if err == nil {
-				r.comicXML = data
+				info.set(lower, data)
 			}
 			continue
 		}
@@ -310,6 +314,7 @@ func loadExtractedCBR(extractDir string) (*ExtractedCBRReader, error) {
 		}
 	}
 
+	r.comicXML = info.xml()
 	sort.Slice(r.pages, func(i, j int) bool {
 		return PageLess(r.pages[i].name, r.pages[j].name)
 	})
@@ -511,7 +516,7 @@ func dirSize(path string) int64 {
 // extractMarkerVersion starts the .extracted marker's content; the size and time
 // of the file follow. Bump it when the
 // extracted layout or page order changes so old extractions are redone.
-const extractMarkerVersion = "v8-more-pages"
+const extractMarkerVersion = "v9-metroninfo"
 
 // extractionCurrent reports whether extractDir holds a finished extraction with
 // this stamp. Any other is removed so it can be redone cleanly.

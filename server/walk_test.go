@@ -177,3 +177,80 @@ func TestLinkedDriveGone(t *testing.T) {
 		})
 	}
 }
+
+func TestLcsignoreKeepsAFolderOut(t *testing.T) {
+	srv, root := newTestServer(t), t.TempDir()
+	addComics(t, root, "Saga/Saga 001.cbz", "Private/Diary/Diary 001.cbz", "Private/Diary 002.cbz", "Old/Old 001.cbz")
+	mustScan(t, srv, root)
+	addUserRows(t, srv.Store)
+	all := library(t, srv.Store)
+
+	mark := filepath.Join(root, "Private", ".lcsignore")
+	os.WriteFile(mark, nil, 0o644)
+	os.WriteFile(filepath.Join(root, "Old", ".lcsignore.txt"), nil, 0o644) // as TextEdit saves it
+	for range 3 {                                                          // and it doesn't come back by itself
+		mustScan(t, srv, root)
+		wantLibrary(t, srv.Store, "saga: Saga 001.cbz")
+	}
+	why := func(path string) notListed {
+		t.Helper()
+		out, err := srv.whyNotListed(t.Context(), path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	for _, p := range []string{"Private", "Private/Diary", "Private/Diary/Diary 001.cbz", "Old/Old 001.cbz"} {
+		if got := why(filepath.Join(root, p)); got.Code != whyIgnored || !strings.Contains(got.Text, ".lcsignore") {
+			t.Errorf("%s: %+v", p, got)
+		}
+	}
+	w := httptest.NewRecorder()
+	srv.HandleBrowse(w, httptest.NewRequest("GET", "/browse?path=", nil))
+	if body := w.Body.String(); strings.Contains(body, "Private") || !strings.Contains(body, "Saga") {
+		t.Errorf("browse: %s", body)
+	}
+
+	os.Remove(mark)
+	os.Remove(filepath.Join(root, "Old", ".lcsignore.txt"))
+	mustScan(t, srv, root)
+	wantLibrary(t, srv.Store, all...)
+	var places int
+	srv.Store.DB().QueryRow(`SELECT COUNT(*) FROM reading_progress p JOIN issues i ON i.id = p.comic_id`).Scan(&places)
+	if places != 4 {
+		t.Errorf("%d reading places came back, want 4", places)
+	}
+}
+
+func TestLcsignoreInOddPlaces(t *testing.T) {
+	srv, root, other, away := newTestServer(t), t.TempDir(), t.TempDir(), t.TempDir()
+	addComics(t, root, "Saga/Saga 001.cbz", "Dir/Dir 001.cbz")
+	addComics(t, other, "Batman/Batman 001.cbz")
+	addComics(t, away, "Linked/Linked 001.cbz")
+	os.WriteFile(filepath.Join(other, ".lcsignore"), nil, 0o644) // a whole comics folder
+	os.WriteFile(filepath.Join(away, "Linked", ".lcsignore"), nil, 0o644)
+	link(t, filepath.Join(away, "Linked"), filepath.Join(root, "Linked"))
+	os.Mkdir(filepath.Join(root, "Dir", ".lcsignore"), 0o755) // a folder says nothing
+	mustScan(t, srv, root, other)
+	wantLibrary(t, srv.Store, "saga: Saga 001.cbz", "dir: Dir 001.cbz")
+}
+
+func TestScanReadsEachFolderOnce(t *testing.T) {
+	srv, root := newTestServer(t), t.TempDir()
+	addComics(t, root, "Loose 001.cbz", "Saga/Saga 001.cbz", "DC/Batman/Batman 001.cbz", "DC/Batman/Vol 2/Batman 002.cbz")
+	if err := os.Mkdir(filepath.Join(root, "Empty"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	real, reads := readComicDir, map[string]int{}
+	readComicDir = func(dir string) ([]os.DirEntry, error) { reads[dir]++; return real(dir) }
+	t.Cleanup(func() { readComicDir = real })
+	mustScan(t, srv, root)
+	if len(reads) != 6 {
+		t.Errorf("read %d folders, want 6: %v", len(reads), reads)
+	}
+	for dir, n := range reads {
+		if n != 1 {
+			t.Errorf("%s was read %d times", dir, n)
+		}
+	}
+}

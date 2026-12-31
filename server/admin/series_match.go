@@ -88,6 +88,12 @@ func (a *Admin) fillMatch(info *SeriesMatchInfo) error {
 			info.Match.Name, info.Match.Year, info.Match.Publisher = v.Name, v.StartYear, v.Publisher
 			info.Match.IssueCount = v.IssueCount
 			info.Match.CoverURL = a.Match.VolumeCoverURL(m.Source, m.VolumeID)
+		} else if e, err := a.Store.GetSeriesEnrichment(info.SeriesID); err == nil && strconv.Itoa(e.VolumeID) == m.VolumeID {
+			// Matched with a ComicVine key, and newer than the file.
+			info.Match.Name, info.Match.Publisher = e.VolumeName, e.Publisher
+			if e.StartYear > 0 {
+				info.Match.Year = strconv.Itoa(e.StartYear)
+			}
 		}
 	case m.State == store.MatchStateNoMatch:
 		info.State = matchNone
@@ -257,7 +263,7 @@ func vineErr(err error) error {
 
 func vineHit(c enrichment.Candidate) VolumeHit {
 	h := VolumeHit{Source: store.SourceComicVine, VolumeID: strconv.Itoa(c.VolumeID), Name: c.Name,
-		Publisher: c.Publisher, IssueCount: c.IssueCount, CoverURL: c.CoverURL}
+		Publisher: c.Publisher, IssueCount: c.IssueCount, CoverURL: c.CoverURL, books: enrichment.Books(c.Snippet)}
 	if c.StartYear > 0 {
 		h.Year = strconv.Itoa(c.StartYear)
 	}
@@ -268,9 +274,15 @@ func vineHit(c enrichment.Candidate) VolumeHit {
 // order here, not only when they were looked up, because the series may have
 // more issues since.
 func (a *Admin) vineCandidates(st store.EnrichmentState, s *store.Series) []VolumeHit {
+	hits, _ := a.vineChoices(st, s)
+	return hits
+}
+
+// vineChoices is vineCandidates, and whether the first is nearly sure.
+func (a *Admin) vineChoices(st store.EnrichmentState, s *store.Series) ([]VolumeHit, bool) {
 	var cands []enrichment.Candidate
 	if err := json.Unmarshal([]byte(st.Candidates), &cands); err != nil {
-		return nil
+		return nil, false
 	}
 	out := make([]VolumeHit, 0, len(cands))
 	for _, c := range cands {
@@ -279,10 +291,10 @@ func (a *Admin) vineCandidates(st store.EnrichmentState, s *store.Series) []Volu
 	want, err := enrichment.WantedFor(a.Store, s)
 	if err != nil {
 		log.Printf("match: %s: %v", s.ID, err)
-		return out
+		return out, false
 	}
 	likeliestFirst([]enrichment.Wanted{want}, out)
-	return out
+	return out, enrichment.NearlySure(want, factsOf(out))
 }
 
 func (a *Admin) vineReviewList(w http.ResponseWriter) {
@@ -299,7 +311,7 @@ func (a *Admin) vineReviewList(w http.ResponseWriter) {
 		}
 		it := ReviewItem{SeriesID: s.ID, Name: s.Name, State: store.MatchStateNoMatch, LocalCoverURL: "/library/" + s.ID + "/cover"}
 		if st.Status == "pending_review" {
-			it.Candidates = a.vineCandidates(st, s)
+			it.Candidates, it.Likely = a.vineChoices(st, s)
 		}
 		if len(it.Candidates) > 0 {
 			g := it.Candidates[0]
@@ -316,8 +328,12 @@ func (a *Admin) vineReviewList(w http.ResponseWriter) {
 		return
 	}
 	out := map[string]any{"count": len(items), "items": items, "waiting": waiting}
-	if p := a.Vine.Problem(); errors.Is(p, comicvine.ErrKey) {
-		out["problem"] = "key"
+	if p := enrichment.ProblemCode(a.Vine.Problem()); p != "" {
+		out["problem"] = p
+		// When it's tried again by itself, in unix ms.
+		if progress, err := a.Vine.Progress(); err == nil && progress.ContinuesAt > 0 {
+			out["continues_at"] = progress.ContinuesAt
+		}
 	}
 	apiJSON(w, out)
 }
@@ -339,6 +355,19 @@ func (a *Admin) vineFillMatch(info *SeriesMatchInfo) error {
 	}
 	e, err := a.Store.GetSeriesEnrichment(info.SeriesID)
 	if errors.Is(err, store.ErrNotFound) || err == nil && e.VolumeID == 0 {
+		if st != nil && st.Status == "queued" && st.ChosenVolumeID != 0 {
+			// Accepted, and its details are still to come.
+			info.State = matchMatched
+			info.Match = &VolumeHit{Source: store.SourceComicVine, VolumeID: strconv.Itoa(st.ChosenVolumeID)}
+			if s, err := a.Store.GetSeries(info.SeriesID); err == nil {
+				for _, h := range a.vineCandidates(*st, s) {
+					if h.VolumeID == info.Match.VolumeID {
+						h.Likely = false
+						info.Match = &h
+					}
+				}
+			}
+		}
 		return nil
 	}
 	if err != nil {

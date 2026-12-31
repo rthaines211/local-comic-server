@@ -42,6 +42,7 @@ type Admin struct {
 	ServerLog  *LineRing
 	Config     *config.Config
 	Match      *match.Runner
+	DataFile   DataFile
 	Scheduler  *Scheduler
 	// OnRun, when set, is called (in its own goroutine) with every recorded
 	// pipeline run — the push-notification hook.
@@ -57,12 +58,13 @@ type Admin struct {
 	// real matcher.
 	runMatch func(context.Context) error
 
-	// matchRunning guards handleMatchRun. A full pass is ~4 minutes of I/O
-	// against an external drive, so a double-click or a second tab must not
-	// start a concurrent one.
 	// Vine matches series with only a ComicVine API key; nil without one. Where
 	// Match is set too, Match decides and Vine only fills in.
 	Vine *enrichment.Worker
+
+	// matchRunning guards handleMatchRun. A full pass is ~4 minutes of I/O
+	// against an external drive, so a double-click or a second tab must not
+	// start a concurrent one.
 	// ponytail: in-memory, single-process. A run cannot outlive the process
 	// holding the flag, so there is nothing to recover on restart.
 	matchRunning atomic.Bool
@@ -328,14 +330,14 @@ func (a *Admin) Register(root *http.ServeMux) {
 	mux.HandleFunc("POST /_admin/match/review/skip", a.handleMatchReviewSkip)
 	mux.HandleFunc("GET /_admin/match", a.handleMatch)
 	mux.HandleFunc("POST /_admin/match/run", a.handleMatchRun)
-	mux.HandleFunc("POST /_admin/match/confirm", a.handleMatchConfirm)
-	mux.HandleFunc("POST /_admin/match/confirm-all", a.handleMatchConfirmAll)
-	mux.HandleFunc("POST /_admin/match/dont-match", a.handleMatchDontMatch)
-	mux.HandleFunc("POST /_admin/match/unconfirm", a.handleMatchUnconfirm)
+	mux.HandleFunc("POST /_admin/match/confirm", a.deciding(a.handleMatchConfirm))
+	mux.HandleFunc("POST /_admin/match/confirm-all", a.deciding(a.handleMatchConfirmAll))
+	mux.HandleFunc("POST /_admin/match/dont-match", a.deciding(a.handleMatchDontMatch))
+	mux.HandleFunc("POST /_admin/match/unconfirm", a.deciding(a.handleMatchUnconfirm))
 	mux.HandleFunc("POST /_admin/match/writeback", a.handleMatchWriteback)
-	mux.HandleFunc("POST /_admin/match/set-volume", a.handleMatchSetVolume)
-	mux.HandleFunc("POST /_admin/match/mark-collection", a.handleMatchMarkCollection)
-	mux.HandleFunc("POST /_admin/match/repin", a.handleMatchRepin)
+	mux.HandleFunc("POST /_admin/match/set-volume", a.deciding(a.handleMatchSetVolume))
+	mux.HandleFunc("POST /_admin/match/mark-collection", a.deciding(a.handleMatchMarkCollection))
+	mux.HandleFunc("POST /_admin/match/repin", a.deciding(a.handleMatchRepin))
 	mux.HandleFunc("GET /_admin/organize", a.handleOrganize)
 	mux.HandleFunc("POST /_admin/organize/apply", a.handleOrganizeApply)
 	mux.HandleFunc("POST /_admin/organize/undo", a.handleOrganizeUndo)

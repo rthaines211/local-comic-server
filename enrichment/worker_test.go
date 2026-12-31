@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rthaines211/gutter-server/comicvine"
 	"github.com/rthaines211/gutter-server/store"
@@ -54,6 +55,9 @@ func (f *fakeVine) IssueVolume(id int) (int, error) {
 	return 0, errors.New("comicvine: API error 101: Object Not Found")
 }
 func (f *fakeVine) Available(comicvine.Kind) int { return 999 }
+func (f *fakeVine) FreeAt(comicvine.Kind, int) time.Time {
+	return time.Now().Add(20 * time.Minute)
+}
 
 func newWorkerTest(t *testing.T) (*store.Store, *fakeVine, *Worker) {
 	t.Helper()

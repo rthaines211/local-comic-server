@@ -118,7 +118,13 @@ func (a *Admin) RunPipeline(ctx context.Context) error {
 				event(nil, id, "error", err.Error())
 				continue
 			}
-			if a.pipelineMatch(ctx, s, event) {
+			organize, before := false, len(run.Events)
+			_ = a.Match.Alone(ctx, func(ctx context.Context) error {
+				run.Events = run.Events[:before] // of a try that a person's decision broke off
+				organize = a.pipelineMatch(ctx, s, event)
+				return ctx.Err()
+			})
+			if organize {
 				toOrganize = append(toOrganize, id)
 			}
 		}

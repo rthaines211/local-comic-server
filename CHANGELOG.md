@@ -14,6 +14,12 @@
   wide, for a slow connection.
 - **After going back to a copy of the library** devices get all of it again.
   Before, they kept showing what had changed since the copy.
+- **One tap from the server's page to SpinRack.** Open that page in Safari on an
+  iPhone or iPad and a bar at its top gets SpinRack from the App Store, or opens it.
+- **The server's own page shows an address that works.** Opened on the computer
+  LCS runs on, it told you to type `localhost` into your iPad. Now it shows the
+  computer's address on your network. Its App Store and website links are
+  today's too.
 - **A better copy shows at once.** Swap a comic for another file of the same name
   and its new pages, previews, cover, page count and title show the next time
   you open it, without a scan and also when the new file has an older date. A
@@ -77,6 +83,24 @@
   and less often. One you took a match off, or said has none, is left alone.
 - **Titles and dates added later show up.** A series that still comes out is looked
   up again every month. What you typed stays, and a finished series is left alone.
+- **The Inbox fills by itself with a ComicVine dump.** LCS matches the whole
+  library once with a new file, and after each scan what is new. It only makes
+  guesses for you to check: no file is renamed or moved, and nothing you chose
+  changes. Titles of new comics in series you confirmed are filled in, too.
+- **Accept every likely match at once.** `/review` marks the guesses LCS is
+  nearly sure of (`likely`). `POST /review/accept` takes up to 100 of them, only
+  as you saw them, and `POST /review/accept/undo` takes them back.
+- **Why the Inbox stands still.** `/review` gives `problem` ("key", "limit" or
+  "down") and `continues_at`, when LCS tries ComicVine again.
+- **"and", "&" and "+" are the same word** when LCS matches: Batman & Robin.
+- **More series match by themselves with a key:** one without a year when
+  ComicVine has exactly one series by that name with enough issues, and a few
+  issues of a series that ComicVine also lists as books. A series that waits in
+  the Inbox is looked up again when it gets more comics or a publisher.
+- **A dump that is a bit behind still matches.** A series with a few issues more
+  than the dump has gets a guess instead of no match.
+- **A dump that can't be read is named.** `/admin/match/data` says which file and
+  why, and LCS no longer asks for a ComicVine key instead.
 - **How far ComicVine lookups have come.** `/enrichment/status` also gives
   `total` and `waiting` series, `problem` ("key" when ComicVine refuses the API
   key, "limit" or "down") and `continues_at` while the lookups are paused.
@@ -155,6 +179,25 @@
 - **Bills and manuals stay out.** A PDF that is clearly a document isn't listed
   any more, unless you read, matched or named it. When it isn't clear, it stays.
   `list_all_pdfs: true` lists them all again.
+- **Keep a folder out of the library.** Put a file named `.lcsignore` in it, and
+  the next scan leaves out that folder and all that is in it. Delete the file and
+  the series come back, for 30 days with their matches and reading places. See
+  [Scanning](docs/CONFIG.md#scanning).
+- **A scan reads each folder once**, where it read them twice. That helps most
+  with comics on a network share.
+- **Bookmarks in a PDF and the contents of an ePUB are its chapters** in
+  SpinRack's Chapters. Bookmarks in the comic's own details (ComicInfo.xml) still
+  come first. A list with a line for nearly every page is left out.
+- **The page marked as front cover is the cover.** Tagging apps can mark one in
+  ComicInfo.xml; LCS always took the first page. The order of the pages stays.
+  All covers are made once more in the background.
+- **Details from MetronInfo.xml.** A comic with that file and no ComicInfo.xml
+  shows its title, date, credits and summary. When LCS writes details into such a
+  comic, the new ComicInfo.xml keeps what MetronInfo.xml says.
+- **Story arcs from the comics themselves.** Two or more comics that name the
+  same story arc in their details make a reading order, by the numbers they give,
+  else by date. One you made, or one from Mylar or ComicVine, with the same name
+  comes first.
 - **Folders inside a comic are its chapters.** A volume with its pages in folders
   such as `Chapter 1` and `Chapter 2` lists them by name in SpinRack's Chapters.
   Bookmarks in the comic's own details go first when it has some.
