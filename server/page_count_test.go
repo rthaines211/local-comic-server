@@ -109,3 +109,37 @@ func TestOpenComicsThatTradeNames(t *testing.T) {
 		t.Errorf("1: %s 2: %s", one, two)
 	}
 }
+
+// Opening a long series in another reader app reads none of its comics: the scan
+// counted their pages. One that changed since is counted again.
+func TestOPDSSeriesOpensNoComics(t *testing.T) {
+	const comics = 600 // more than the cache holds
+	srv := newTestServer(t)
+	root := srv.ComicDirs[0]
+	file := func(i int) string { return filepath.Join(root, "Saga", fmt.Sprintf("Saga %03d.cbz", i)) }
+	for i := range comics {
+		addPages(t, file(i), 3, "")
+	}
+	mustScan(t, srv, root)
+	for i := range comics {
+		if err := os.WriteFile(file(i), []byte("no comic"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := srv.NewRouter()
+	if n := strings.Count(get(h, "/opds/series/saga").Body.String(), `count="3"`); n != comics {
+		t.Errorf("%d comics have their pages, want %d", n, comics)
+	}
+	id := pathToID("Saga/Saga 001.cbz")
+	if n := srv.kosyncPageCount(id); n != 3 {
+		t.Errorf("KOReader is told %d pages", n)
+	}
+	addPages(t, file(1), 8, "")
+	mustScan(t, srv, root)
+	if n := srv.opdsPageCount(id, "Saga 001.cbz", nil); n != 8 {
+		t.Errorf("%d pages after the comic changed", n)
+	}
+	if n := srv.opdsPageCount(pathToID("Saga/Saga 002.cbz"), "Saga 002.cbz", nil); n != 0 {
+		t.Errorf("%d pages in a damaged comic", n)
+	}
+}

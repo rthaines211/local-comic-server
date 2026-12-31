@@ -158,7 +158,7 @@ func (s *Server) readComicInfo(id string) (*metadata.ComicInfo, error) {
 		}
 		s.noticeSwap(id, absPath, stamp)
 	}
-	if epub != nil && epub.RightToLeft {
+	if info.RightToLeft || epub != nil && epub.RightToLeft {
 		info.ReadingDirection = "rtl"
 	}
 	s.Cache.Set(cacheKey, info)

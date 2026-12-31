@@ -22,6 +22,30 @@
   Before, they kept showing what had changed since the copy.
 - **One tap from the server's page to SpinRack.** Open that page in Safari on an
   iPhone or iPad and a bar at its top gets SpinRack from the App Store, or opens it.
+- **It says why it can't start.** When the server stops by itself, the last line
+  of its log is the reason in plain words and what to do: the disk is full, the
+  port is taken, a folder can't be opened.
+- **The log holds what matters.** The status checks that apps make every few
+  seconds are left out, unless one fails.
+- **iPads sync with far less data.** Lists and details go out squeezed to every
+  app that takes gzip, which all of them do by themselves. The first sync of a
+  big library is a small part of what it was, which counts most away from home.
+- **A sync in which nothing changed can be under 1 KB.** `GET /sync` always lists
+  every series and finished comic, so that a device can drop what is gone. With
+  `ids=digest` it sends a short sum of each list instead (`id_digests`), and the
+  app asks for the lists only when its own sum differs. Apps that don't ask get
+  the lists as before.
+- **Reading lists and story arcs keep up with a renamed folder.** After some
+  renames an iPad kept a list that pointed at a series that was gone.
+- **Reading counts on the day you read.** Pages per day went by London time, so an
+  evening in America landed on the next day. A streak is no longer cut in two when
+  the clocks change.
+- **Impossible reading places are refused** with status 400 and a reason: a page
+  below zero, a comic without pages, a session of more than a day or in the
+  future. A comic saved as page 0 of 0 showed as finished; those are cleaned up.
+- **Long series open at once in other reader apps.** Over OPDS, LCS opened every
+  comic of a series to count its pages, and again the next time for a series of
+  more than 500. It now uses the count from the scan.
 - **Comics you own twice.** The browser page lists comics that are there more than
   once in your folders, with their sizes, so you can clear space yourself. LCS
   deletes nothing.
@@ -393,6 +417,9 @@
   and "Superman Special" are listed in X-Men, Batman and Superman, as annuals
   are, when it's clear which run they belong to. You can take them out, and a
   scan leaves that as it is.
+- **Manga opens from right to left.** A comic whose ComicInfo.xml says
+  `YesAndRightToLeft` opens that way in LCS and SpinRack, whatever kind of file
+  it is. Only ePUBs did. A direction you picked for a series stays.
 
 ### Fixed
 

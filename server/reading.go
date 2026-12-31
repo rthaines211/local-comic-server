@@ -99,7 +99,10 @@ func (s *Server) HandleBatchReading(w http.ResponseWriter, r *http.Request) {
 			ReadAt:      cmp.Or(item.ReadAt, req.ReadAt),
 		}
 	}
-	if err := s.Store.BatchUpsertProgress(items); err != nil {
+	if err := s.Store.BatchUpsertProgress(items); errors.Is(err, store.ErrImpossiblePlace) {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	} else if err != nil {
 		writeInternalError(w, err)
 		return
 	}
@@ -129,12 +132,30 @@ func (s *Server) HandleBatchDeleteReading(w http.ResponseWriter, r *http.Request
 	json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
 }
 
+// placeForChapters fills in the place of a request that has only chapters: the
+// stored one, or the start of the comic. Devices get chapters along with a place.
+func (s *Server) placeForChapters(id string, req *PutReadingRequest) {
+	if p, err := s.Store.GetProgress(id); err == nil {
+		req.CurrentPage, req.TotalPages = p.CurrentPage, p.TotalPages
+		return
+	}
+	req.TotalPages = s.kosyncPageCount(id)
+	for _, c := range *req.Chapters { // its drive may be away; opening it puts this right
+		req.TotalPages = max(req.TotalPages, c.PageNum+1, 1)
+	}
+}
+
 func (s *Server) HandlePutReading(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	var req PutReadingRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid JSON")
 		return
+	}
+	asked := req
+	if req.Chapters != nil && req.CurrentPage == 0 && req.TotalPages == 0 {
+		// SpinRack found chapters in a comic nobody opened on that device.
+		s.placeForChapters(id, &req)
 	}
 	if err := s.Store.UpsertProgress(store.Progress{
 		ComicID: id, CurrentPage: req.CurrentPage, TotalPages: req.TotalPages, ReadAt: req.ReadAt,
@@ -143,10 +164,14 @@ func (s *Server) HandlePutReading(w http.ResponseWriter, r *http.Request) {
 			writeJSONError(w, http.StatusConflict, "stale progress write")
 			return
 		}
+		if errors.Is(err, store.ErrImpossiblePlace) {
+			writeJSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 		writeInternalError(w, err)
 		return
 	}
-	s.noteDeviceReading(r, id, req)
+	s.noteDeviceReading(r, id, asked)
 	for _, bm := range req.Bookmarks {
 		if err := s.Store.AddBookmark(store.Bookmark{ComicID: id, PageNum: bm.PageNum, Note: bm.Note}); err != nil {
 			writeInternalError(w, err)
