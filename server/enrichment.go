@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/rthaines211/gutter-server/comicvine"
 	"github.com/rthaines211/gutter-server/enrichment"
 	"github.com/rthaines211/gutter-server/store"
 )
@@ -13,6 +14,15 @@ type EnrichmentStatusResponse struct {
 	Worker          string         `json:"worker"` // "running" | "no-key"
 	Counts          map[string]int `json:"counts"`
 	BudgetRemaining int            `json:"budget_remaining"`
+
+	// How far the library's lookups have come (only while the worker runs).
+	Total   int `json:"total"`
+	Waiting int `json:"waiting"`
+	// Why ComicVine didn't answer last time: "key" (it refused the API key),
+	// "limit" (the hour's requests are used up) or "down".
+	Problem string `json:"problem,omitempty"`
+	// When a paused worker goes on, in unix ms.
+	ContinuesAt int64 `json:"continues_at,omitempty"`
 }
 
 type PendingMatchResponse struct {
@@ -33,6 +43,20 @@ func (s *Server) HandleEnrichmentStatus(w http.ResponseWriter, r *http.Request) 
 	if s.Enrichment != nil {
 		resp.Worker = "running"
 		resp.BudgetRemaining = s.Enrichment.Client.Available()
+		p, err := s.Enrichment.Progress()
+		if err != nil {
+			writeInternalError(w, err)
+			return
+		}
+		resp.Total, resp.Waiting, resp.ContinuesAt = p.Total, p.Waiting, p.ContinuesAt
+		switch problem := s.Enrichment.Problem(); {
+		case errors.Is(problem, comicvine.ErrKey):
+			resp.Problem = "key"
+		case errors.Is(problem, comicvine.ErrLimit):
+			resp.Problem = "limit"
+		case errors.Is(problem, comicvine.ErrDown):
+			resp.Problem = "down"
+		}
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(resp)

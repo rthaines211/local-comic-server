@@ -2,10 +2,13 @@ package server
 
 import (
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/rthaines211/gutter-server/comicvine"
+	"github.com/rthaines211/gutter-server/enrichment"
 	"github.com/rthaines211/gutter-server/store"
 )
 
@@ -48,6 +51,53 @@ func TestEnrichmentStatus(t *testing.T) {
 	}
 	if resp.Counts["pending_review"] != 1 {
 		t.Fatalf("expected 1 pending_review, got %v", resp.Counts)
+	}
+}
+
+func TestEnrichmentStatusSaysHowFarAndWhyNot(t *testing.T) {
+	refuse := false
+	vine := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if refuse {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		w.Write([]byte(`{"status_code":1,"results":[]}`))
+	}))
+	defer vine.Close()
+	srv := newTestServer(t)
+	seedEnrichmentSeries(t, srv) // one looked up
+	if err := srv.Store.UpsertSeries(store.Series{ID: "saga", Name: "Saga", FolderPath: "/saga"}); err != nil {
+		t.Fatal(err)
+	}
+	client := comicvine.New("k", t.TempDir())
+	client.BaseURL = vine.URL
+	srv.Enrichment = enrichment.NewWorker(srv.Store, client)
+
+	status := func() (got EnrichmentStatusResponse) {
+		w := httptest.NewRecorder()
+		srv.HandleEnrichmentStatus(w, httptest.NewRequest("GET", "/enrichment/status", nil))
+		if err := json.NewDecoder(w.Body).Decode(&got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got := status(); got.Total != 2 || got.Waiting != 1 || got.Problem != "" {
+		t.Fatalf("%+v", got)
+	}
+	refuse = true
+	srv.Enrichment.Search("saga")
+	if got := status(); got.Problem != "key" {
+		t.Fatalf("a refused key: %+v", got)
+	}
+	refuse = false
+	srv.Enrichment.Search("saga")
+	if got := status(); got.Problem != "" {
+		t.Fatalf("answered again: %+v", got)
+	}
+	vine.Close()
+	srv.Enrichment.Search("other")
+	if got := status(); got.Problem != "down" {
+		t.Fatalf("no answer: %+v", got)
 	}
 }
 
