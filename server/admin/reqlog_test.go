@@ -1,8 +1,11 @@
 package admin
 
 import (
+	"bytes"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -82,5 +85,33 @@ func TestResponseRecorderForwardsFlush(t *testing.T) {
 	flusher.Flush()
 	if !inner.flushed {
 		t.Fatal("Flush was not forwarded to the underlying ResponseWriter")
+	}
+}
+
+// Twenty minutes of the Mac app's questions leave the one real error in view.
+func TestStatusChecksStayOutOfTheLog(t *testing.T) {
+	var out bytes.Buffer
+	reqLogger.SetOutput(&out)
+	defer reqLogger.SetOutput(os.Stderr)
+	rl := NewRequestLog(200)
+	h := rl.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Has("fail") {
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+	}))
+	ask := func(method, url string) { h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(method, url, nil)) }
+	ask("GET", "/comics/a/pages/1?fail")
+	for range 240 {
+		for p := range statusChecks {
+			ask("GET", p)
+		}
+	}
+	ask("GET", "/library/refresh/status?fail")
+	ask("POST", "/library/refresh")
+	if n := strings.Count(out.String(), "\n"); n != 3 {
+		t.Errorf("%d lines in the log, want 3:\n%.600s", n, out.String())
+	}
+	if got := rl.Recent(200); len(got) != 3 || got[2].Path != "/comics/a/pages/1" {
+		t.Errorf("recent requests = %+v", got)
 	}
 }

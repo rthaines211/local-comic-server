@@ -74,14 +74,14 @@ func main() {
 
 	cfg, err := config.Load(*configPath)
 	if err != nil {
-		log.Fatalf("failed to load config: %v", err)
+		stop(reasonSettings, "failed to load config", err)
 	}
 	if len(bookmarks)+len(offline) > 0 {
 		dirs, off, err := launchDirs(bookmarks, offline, macbridge.Open)
 		if err != nil {
 			// Fatal, not skipped: a dropped root would scan as complete
 			// and prune every series in it.
-			log.Fatalf("macbridge: %v", err)
+			stop(reasonFolder, "macbridge", err)
 		}
 		cfg.ComicDirs = dirs
 		store.SetOfflineRoots(off)
@@ -101,7 +101,7 @@ func main() {
 		}()
 	}
 	if err := cfg.Validate(); err != nil {
-		log.Fatal(err)
+		stop("The server has no password yet, or still the example one. Set your own.", "config", err)
 	}
 	if cfg.AuthOff {
 		log.Printf("WARNING: auth is OFF (GUTTER_AUTH=off) — anyone who can reach this port can read and change your library")
@@ -112,7 +112,7 @@ func main() {
 
 	db, err := openLibrary(cfg, time.Now())
 	if err != nil {
-		log.Fatalf("failed to open database: %v", err)
+		stop(reasonLibrary, "failed to open database", err)
 	}
 	defer db.Close()
 	go db.KeepNightlyCopies(cfg.DBPath)
@@ -121,20 +121,20 @@ func main() {
 	}
 	go server.RecordRootDevices(db, cfg.ComicDirs) // a stat on a slow NAS must not hold the start
 	if err := db.UseLibraryRoots(cfg.ComicDirs); err != nil {
-		log.Fatalf("failed to read the library: %v", err)
+		stop(reasonLibrary, "failed to read the library", err)
 	}
 	if err := db.RebaseSeries(); err != nil {
 		log.Printf("library folders: %v", err) // each scan tries again
 	}
 
 	if err := os.MkdirAll(cfg.CoverDir, 0755); err != nil {
-		log.Fatalf("failed to create cover directory: %v", err)
+		stop(reasonCovers, "failed to create cover directory", err)
 	}
 
 	// Set up the page cache (unpacked CBRs, drawn PDF pages) alongside covers
 	cbrCacheDir := filepath.Join(filepath.Dir(cfg.CoverDir), "cbr_cache")
 	if err := os.MkdirAll(cbrCacheDir, 0755); err != nil {
-		log.Fatalf("failed to create CBR cache directory: %v", err)
+		stop(reasonCovers, "failed to create CBR cache directory", err)
 	}
 	archive.SetCBRCacheDir(cbrCacheDir)
 	archive.SetCBRCacheMaxGB(cfg.CBRCacheMaxGB)
@@ -153,7 +153,7 @@ func main() {
 	if cfg.ComicVineAPIKey != "" {
 		enrichCacheDir := filepath.Join(filepath.Dir(cfg.CoverDir), "enrichment_cache")
 		if err := os.MkdirAll(enrichCacheDir, 0755); err != nil {
-			log.Fatalf("failed to create enrichment cache directory: %v", err)
+			stop(reasonCovers, "failed to create enrichment cache directory", err)
 		}
 		cvClient = comicvine.New(cfg.ComicVineAPIKey, enrichCacheDir)
 		srv.Enrichment = enrichment.NewWorker(db, cvClient) // started below
@@ -451,7 +451,10 @@ func main() {
 		IdleTimeout:  120 * time.Second,
 	}
 	if err := httpServer.ListenAndServe(); err != nil {
-		log.Fatalf("server failed: %v", err)
+		// Not stop: "not allowed" is about the port here, not a file.
+		log.Printf("server failed: %v", err)
+		log.Print(stopPrefix + portReason(cfg.Port, err))
+		os.Exit(1)
 	}
 }
 
