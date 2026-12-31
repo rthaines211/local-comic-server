@@ -2,6 +2,8 @@ package server
 
 import (
 	"net/http/httptest"
+	"slices"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -11,26 +13,34 @@ import (
 func TestChangeWatch(t *testing.T) {
 	type rig struct {
 		w     *ChangeWatch
-		scans *[]time.Duration // when each scan began
+		scans func() []time.Duration // when each scan began
 	}
 	start := func(on bool, scan func() bool) rig {
 		began := time.Now()
-		at := &[]time.Duration{}
+		var mu sync.Mutex
+		var at []time.Duration
 		return rig{NewChangeWatch(func() bool {
-			*at = append(*at, time.Since(began))
+			mu.Lock()
+			at = append(at, time.Since(began))
+			mu.Unlock()
 			return scan()
-		}, func() bool { return on }), at}
+		}, func() bool { return on }), func() []time.Duration {
+			mu.Lock()
+			defer mu.Unlock()
+			return slices.Clone(at)
+		}}
 	}
 	yes := func() bool { return true }
 	check := func(t *testing.T, r rig, want ...time.Duration) {
 		t.Helper()
 		time.Sleep(10 * time.Minute)
-		if len(*r.scans) != len(want) {
-			t.Fatalf("scans at %v, want %v", *r.scans, want)
+		synctest.Wait()
+		if len(r.scans()) != len(want) {
+			t.Fatalf("scans at %v, want %v", r.scans(), want)
 		}
 		for i := range want {
-			if (*r.scans)[i] != want[i] {
-				t.Fatalf("scans at %v, want %v", *r.scans, want)
+			if r.scans()[i] != want[i] {
+				t.Fatalf("scans at %v, want %v", r.scans(), want)
 			}
 		}
 	}
@@ -52,15 +62,17 @@ func TestChangeWatch(t *testing.T) {
 				r.w.Changed()
 				time.Sleep(time.Second)
 			}
-			if got := (*r.scans)[0]; got != 30*time.Second {
+			synctest.Wait()
+			if got := r.scans()[0]; got != 30*time.Second {
 				t.Fatalf("first scan after %v", got)
 			}
-			if len(*r.scans) != 1 {
-				t.Fatalf("scans at %v", *r.scans)
+			if len(r.scans()) != 1 {
+				t.Fatalf("scans at %v", r.scans())
 			}
 			time.Sleep(time.Minute)
-			if len(*r.scans) != 2 { // for what came after it
-				t.Fatalf("scans at %v", *r.scans)
+			synctest.Wait()
+			if len(r.scans()) != 2 { // for what came after it
+				t.Fatalf("scans at %v", r.scans())
 			}
 		})
 	})

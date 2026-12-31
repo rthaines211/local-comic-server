@@ -23,7 +23,7 @@ func TestRequireAuth(t *testing.T) {
 	}{
 		{"no creds", "GET", "/library", "", "", 401},
 		{"healthz open", "GET", "/healthz", "", "", 200},
-		{"options open", "OPTIONS", "/library", "", "", 200},
+		{"options without a password", "OPTIONS", "/library", "", "", 401},
 		{"basic ok any user", "GET", "/library", basic("whoever", "p:ss wörd"), "", 200},
 		{"basic wrong", "GET", "/library", basic("x", "nope"), "", 401},
 		{"bearer ok", "GET", "/library", "Bearer key123", "", 200},
@@ -116,12 +116,31 @@ func TestRequireAuthEmptyAPIKeyNeverMatches(t *testing.T) {
 	}
 }
 
-func TestRouterCORSAllowsAuthorization(t *testing.T) {
-	s := &Server{Password: "pw"}
-	rec := httptest.NewRecorder()
-	s.NewRouter().ServeHTTP(rec, httptest.NewRequest("OPTIONS", "/library", nil))
-	if rec.Code != 200 || !strings.Contains(rec.Header().Get("Access-Control-Allow-Headers"), "Authorization") {
-		t.Fatalf("code=%d headers=%q", rec.Code, rec.Header().Get("Access-Control-Allow-Headers"))
+// No part of LCS or SpinRack runs in a web page of another site, so none may
+// read an answer, also not where the browser asks first.
+func TestNoOtherSiteReadsAnswers(t *testing.T) {
+	for _, authOff := range []bool{false, true} {
+		h := (&Server{Password: "pw", AuthOff: authOff}).NewRouter()
+		for _, method := range []string{"GET", "OPTIONS"} {
+			for _, path := range []string{"/healthz", "/library", "/kosync/healthcheck"} {
+				req := httptest.NewRequest(method, path, nil)
+				req.Header.Set("Origin", "https://elsewhere.example")
+				req.Header.Set("Access-Control-Request-Method", "GET")
+				if method == "GET" && path == "/library" {
+					req.Header.Set("Authorization", basic("x", "wrong"))
+				}
+				rec := httptest.NewRecorder()
+				func() {
+					defer func() { recover() }() // no Store: only the headers matter
+					h.ServeHTTP(rec, req)
+				}()
+				for name := range rec.Header() {
+					if strings.HasPrefix(name, "Access-Control-") {
+						t.Errorf("authOff=%v %s %s sends %s", authOff, method, path, name)
+					}
+				}
+			}
+		}
 	}
 }
 

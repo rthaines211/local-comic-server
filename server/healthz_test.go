@@ -22,6 +22,10 @@ func TestHealthzUnreadableRoot(t *testing.T) {
 	if rec.Code != 503 {
 		t.Fatalf("want 503 for unreadable root, got %d", rec.Code)
 	}
+	// Anyone can ask, without a password.
+	if strings.Contains(rec.Body.String(), "nonexistent") {
+		t.Errorf("it tells where the folder is: %s", rec.Body)
+	}
 }
 
 func TestHealthzDBDown(t *testing.T) {

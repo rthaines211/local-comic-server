@@ -120,6 +120,8 @@ func main() {
 			for range time.Tick(2 * time.Second) {
 				if os.Getppid() == 1 {
 					log.Print("macbridge: parent app exited, stopping")
+					appGone <- struct{}{}
+					time.Sleep(5 * time.Second) // still starting, or stuck
 					os.Exit(0)
 				}
 			}
@@ -509,9 +511,10 @@ func main() {
 		IdleTimeout:  120 * time.Second,
 	}
 	ready()
-	if err := httpServer.Serve(listener); err != nil {
+	if err := serve(httpServer, listener, db); err != nil {
 		stopPort(cfg.Port, err)
 	}
+	os.Exit(0) // not the defers: they wait for work that the next start goes on with
 }
 
 func lastScanText(at time.Time) string {

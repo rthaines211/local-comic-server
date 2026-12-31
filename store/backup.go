@@ -111,6 +111,7 @@ const nightlyHour = 3
 // KeepNightlyCopies makes a copy of the library each night, for as long as the
 // program runs.
 func (s *Store) KeepNightlyCopies(dbPath string) {
+	s.mendIndexes(dbPath)
 	for {
 		if path, err := s.copyTonight(dbPath, time.Now()); err != nil {
 			log.Printf("store: WARNING: tonight's copy of the library could not be made: %v", err)
@@ -135,6 +136,14 @@ func (s *Store) copyTonight(dbPath string, now time.Time) (string, error) {
 	var used bool
 	if err := s.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM series) OR EXISTS (SELECT 1 FROM reading_progress)`).Scan(&used); err != nil || !used {
 		return "", err
+	}
+	day := now.Format(nightlyCopy.layout)
+	if s.damageDay == day {
+		return "", nil // told already
+	}
+	if damage := s.checkLibrary(dbPath, now); damage != "" {
+		s.damageDay = day
+		return "", fmt.Errorf("the library file is damaged: %s", damage)
 	}
 	return copyLibrary(s.db, dbPath, nightlyCopy, now)
 }

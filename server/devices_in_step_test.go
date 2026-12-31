@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -505,9 +506,9 @@ func TestDevicesAndAnOlderCopy(t *testing.T) {
 func TestHealthChecksDontWaitForAStuckFolder(t *testing.T) {
 	srv, _ := setupLibraryTest(t)
 	stuck := make(chan struct{})
-	asked := 0
+	var asked atomic.Int32
 	was, wait := readFolder, healthWait
-	readFolder = func(string) ([]os.DirEntry, error) { asked++; <-stuck; return nil, nil }
+	readFolder = func(string) ([]os.DirEntry, error) { asked.Add(1); <-stuck; return nil, nil }
 	healthWait = 20 * time.Millisecond
 	defer func() { readFolder, healthWait = was, wait }()
 
@@ -519,8 +520,8 @@ func TestHealthChecksDontWaitForAStuckFolder(t *testing.T) {
 			t.Errorf("%d after %s: %s", rec.Code, time.Since(start), rec.Body)
 		}
 	}
-	if asked != 1 {
-		t.Errorf("the stuck folder was asked %d times", asked)
+	if n := asked.Load(); n != 1 {
+		t.Errorf("the stuck folder was asked %d times", n)
 	}
 	close(stuck)
 
