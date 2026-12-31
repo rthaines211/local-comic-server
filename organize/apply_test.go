@@ -214,43 +214,6 @@ func TestApplyConflictSkipsAndContinues(t *testing.T) {
 	mustNotExist(t, seriesDir)                                  // folder rename still applied
 }
 
-// caseOnlySame must require actual same-file identity (os.SameFile), not
-// just EqualFold: on a case-sensitive filesystem "a" and "A" can be two
-// distinct real entries, and bypassing the conflict skip there would let
-// os.Rename silently replace the target.
-func TestCaseOnlySameRequiresIdentity(t *testing.T) {
-	dir := t.TempDir()
-	a := filepath.Join(dir, "book.cbz")
-	mustWriteFile(t, a)
-
-	variant := filepath.Join(dir, "Book.cbz")
-	if _, err := os.Stat(variant); err == nil {
-		// Case-insensitive FS (APFS): variant resolves to a — same file, so
-		// the bypass is allowed.
-		if !caseOnlySame(a, variant) {
-			t.Error("case-variant path to the same file should satisfy caseOnlySame")
-		}
-	} else {
-		// Case-sensitive FS: create a REAL distinct file at the variant path.
-		// EqualFold holds but SameFile must not — bypass refused.
-		mustWriteFile(t, variant)
-		if caseOnlySame(a, variant) {
-			t.Error("two distinct files differing only by case must NOT satisfy caseOnlySame")
-		}
-	}
-
-	// Different names never qualify, regardless of FS.
-	b := filepath.Join(dir, "other.cbz")
-	mustWriteFile(t, b)
-	if caseOnlySame(a, b) {
-		t.Error("distinct files with different names must not satisfy caseOnlySame")
-	}
-	// Missing target never qualifies.
-	if caseOnlySame(a, filepath.Join(dir, "Missing.cbz")) {
-		t.Error("nonexistent path must not satisfy caseOnlySame")
-	}
-}
-
 // Production loop (Oct 2026): the library sits on a case-insensitive host
 // volume reached through virtiofs, where a case-only folder rename reported
 // success but the scanner kept listing the old spelling. Each organize

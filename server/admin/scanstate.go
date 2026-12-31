@@ -41,6 +41,7 @@ type ScanSnapshot struct {
 type ScanState struct {
 	mu               sync.RWMutex
 	isScanning       bool
+	renaming         bool // a rename has the files; a scan waits for it
 	scanned          int
 	total            int
 	scanStartedAt    time.Time
@@ -103,12 +104,35 @@ func (ss *ScanState) IsPipelineRunning() bool {
 	return ss.pipelineRunning.Load()
 }
 
+// beginRename keeps scans from starting, unless one is running.
+func (ss *ScanState) beginRename() bool {
+	ss.mu.Lock()
+	defer ss.mu.Unlock()
+	if ss.isScanning || ss.renaming {
+		return false
+	}
+	ss.renaming = true
+	return true
+}
+
+func (ss *ScanState) endRename() {
+	ss.mu.Lock()
+	ss.renaming = false
+	ss.mu.Unlock()
+}
+
 func NewScanState() *ScanState {
 	return &ScanState{}
 }
 
+// StartScan begins a scan, once a rename that is going on is done.
 func (ss *ScanState) StartScan() {
 	ss.mu.Lock()
+	for ss.renaming {
+		ss.mu.Unlock()
+		time.Sleep(10 * time.Millisecond)
+		ss.mu.Lock()
+	}
 	ss.isScanning = true
 	ss.scanStartedAt = time.Now()
 	ss.scanned = 0

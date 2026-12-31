@@ -159,8 +159,8 @@ func holdsLibrary(st *store.Store, root string) bool {
 	return total == 0 || there*2 > total
 }
 
-// existsFold reports whether rel exists under dir, ignoring case: a folder
-// renamed only in case is still there, and the scan adopts its new spelling.
+// existsFold reports whether rel exists under dir, ignoring case and how accents
+// are stored: such a folder is still there, and the scan adopts its new spelling.
 // listings caches the folders it had to read.
 func existsFold(dir, rel string, listings map[string][]os.DirEntry) bool {
 	if _, err := os.Stat(filepath.Join(dir, rel)); err == nil {
@@ -172,7 +172,7 @@ func existsFold(dir, rel string, listings map[string][]os.DirEntry) bool {
 			entries, _ = os.ReadDir(dir) // unreadable: nothing found there
 			listings[dir] = entries
 		}
-		i := slices.IndexFunc(entries, func(e os.DirEntry) bool { return strings.EqualFold(e.Name(), part) })
+		i := slices.IndexFunc(entries, func(e os.DirEntry) bool { return store.FoldName(e.Name()) == store.FoldName(part) })
 		if i < 0 {
 			return false
 		}

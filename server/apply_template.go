@@ -26,6 +26,13 @@ type applyTemplateResult struct {
 func (s *Server) HandleApplyTemplate(w http.ResponseWriter, r *http.Request) {
 	seriesID := r.PathValue("id")
 	dryRun := r.URL.Query().Get("dry_run") == "1"
+	if !dryRun {
+		done, ok := s.holdFiles(w)
+		if !ok {
+			return
+		}
+		defer done()
+	}
 
 	series, seriesErr := s.Store.GetSeries(seriesID)
 	if err := seriesErr; err == nil && store.NestedSeries(series.FolderPath) {
@@ -144,8 +151,9 @@ func (s *Server) HandleApplyTemplate(w http.ResponseWriter, r *http.Request) {
 		}
 
 		// Disk conflict (existing file with that name that is not one we are renaming).
+		oldAbsPath := filepath.Join(seriesFolder, iss.Filename)
 		newAbsPath := filepath.Join(seriesFolder, res.NewName)
-		if _, err := os.Stat(newAbsPath); err == nil {
+		if !rename.Free(oldAbsPath, newAbsPath) {
 			res.Conflict = true
 			continue
 		}
@@ -155,7 +163,6 @@ func (s *Server) HandleApplyTemplate(w http.ResponseWriter, r *http.Request) {
 		}
 
 		// Apply: rename on disk.
-		oldAbsPath := filepath.Join(seriesFolder, iss.Filename)
 		if err := os.Rename(oldAbsPath, newAbsPath); err != nil {
 			log.Printf("apply-template rename %s -> %s: %v", oldAbsPath, newAbsPath, err)
 			res.Conflict = true

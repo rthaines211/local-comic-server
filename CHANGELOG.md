@@ -98,6 +98,23 @@
 
 ### Fixed
 
+- **Fix only the capitals of a name.** Making `batman` into `Batman` was refused
+  on a Mac, because its disk said that name was taken. It works now for a
+  comic, a series' folder and a rename template.
+- **A series name you typed stays when its folder is renamed**, in LCS or by an
+  organize. It was replaced by the folder's new name.
+- **A comic can't be renamed out of the library.** A name that starts with a dot
+  makes a file hidden, and the next scan dropped the comic. Such a name is
+  refused, with the reason.
+- **Renaming waits for a scan.** A scan that was going on took the renamed comic
+  or series for one that was gone. A rename now waits up to 12 seconds for it,
+  and is then refused with nothing changed (503, "LCS is scanning your
+  comics"). A scan waits for a rename in the same way.
+- **Names with accents survive another disk.** `Astérix` can be stored in two
+  ways that look the same, and a copy to another disk or a network share can
+  change which. Every such comic then counted as new, without its reading
+  progress, match and details. Now both ways are the same name, so all of it
+  stays, and a comic that is there in both ways is listed once.
 - **Issues are in number order.** A series was listed by file name, so an odd
   name (`Absolute Batman #11.cbz`, `AbsBat-15.cbz`) came first or last. Now
   number 11 comes after 10, whatever the file is called, and a number you type

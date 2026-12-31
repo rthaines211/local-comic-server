@@ -26,10 +26,20 @@ func (s *Server) HandleRenameFolder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	newName, err := rename.SanitizeFilename(body.Name)
-	if err != nil || newName == "" {
-		writeJSONError(w, http.StatusBadRequest, "invalid folder name")
+	if err != nil {
+		msg := "invalid folder name"
+		if err.Error() == rename.DotRefusal {
+			msg = rename.DotRefusal
+		}
+		writeJSONError(w, http.StatusBadRequest, msg)
 		return
 	}
+
+	done, ok := s.holdFiles(w)
+	if !ok {
+		return
+	}
+	defer done()
 
 	series, err := s.Store.GetSeries(seriesID)
 	if err == nil && store.NestedSeries(series.FolderPath) {
@@ -88,13 +98,16 @@ func (s *Server) HandleRenameFolder(w http.ResponseWriter, r *http.Request) {
 	newAbsPath := filepath.Join(libRoot, newName)
 
 	// 6. Check for disk conflict.
-	if _, err := os.Stat(newAbsPath); err == nil {
+	if !rename.Free(oldAbsPath, newAbsPath) {
 		writeJSONError(w, http.StatusConflict, "target folder already exists")
 		return
 	}
 
 	// 7. Compute new IDs.
 	newSeriesID := slugify(newName)
+	if newSeriesID == slugify(oldFolder) {
+		newSeriesID = seriesID // only capitals or signs changed; it can have an older id
+	}
 	newFolderPath := newAbsPath // folder_path is stored as absolute path
 
 	// 7a. Guard against slug collision with a different existing series.
@@ -127,7 +140,8 @@ func (s *Server) HandleRenameFolder(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 9. Migrate all DB rows.
-	if err := s.Store.MigrateSeriesFolder(seriesID, newSeriesID, newFolderPath, newName, pairs); err != nil {
+	name := store.NameAfterRename(series, newName)
+	if err := s.Store.MigrateSeriesFolder(seriesID, newSeriesID, newFolderPath, name, pairs); err != nil {
 		log.Printf("rename-folder: MigrateSeriesFolder %s -> %s: %v", seriesID, newSeriesID, err)
 		// Rollback disk rename.
 		if rerr := os.Rename(newAbsPath, oldAbsPath); rerr != nil {
@@ -154,6 +168,6 @@ func (s *Server) HandleRenameFolder(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]string{
 		"id":   newSeriesID,
-		"name": newName,
+		"name": name,
 	})
 }

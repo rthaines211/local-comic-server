@@ -342,7 +342,7 @@ func (e seriesEntry) joinedFiles(skip func(string)) []comicFile {
 			rel, _ := filepath.Rel(s.comicsDir(), dir)
 			for _, c := range comics {
 				f := placed{comicFile: comicFile{root: s.root, dir: dir, name: c}, rank: 1, twin: i}
-				where := "folder:" + strings.ToLower(rel)
+				where := "folder:" + store.FoldName(rel)
 				switch kind {
 				case volumeFolder:
 					f.rank, f.volume = 0, volume
@@ -360,7 +360,7 @@ func (e seriesEntry) joinedFiles(skip func(string)) []comicFile {
 					}
 				}
 				path := filepath.Join(dir, c)
-				keys := []string{where + "/name:" + strings.ToLower(c)}
+				keys := []string{where + "/name:" + store.FoldName(c)}
 				if p := parse.ParseFile(c); p.Number != "" {
 					keys = append(keys, where+"/num:"+p.Format+"#"+parse.TrimNumber(p.Number))
 				}

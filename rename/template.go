@@ -2,6 +2,7 @@
 package rename
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -111,6 +112,10 @@ func Resolve(tpl string, fields map[string]string) string {
 	return out
 }
 
+// DotRefusal is the user-facing reason a name is refused. A scan passes over
+// such files and folders, so the comic or series would leave the library.
+const DotRefusal = "The name can't start with a dot. Files and folders that do are hidden, and LCS doesn't list them."
+
 // SanitizeFilename makes a template result safe as a single path element.
 func SanitizeFilename(name string) (string, error) {
 	// Path separators become dashes, not nothing: team-up volumes are named
@@ -130,7 +135,7 @@ func SanitizeFilename(name string) (string, error) {
 		return "", fmt.Errorf("empty filename after sanitization")
 	}
 	if strings.HasPrefix(name, ".") {
-		return "", fmt.Errorf("filename may not start with a dot")
+		return "", errors.New(DotRefusal)
 	}
 	if len(name) > 200 {
 		cut := 200

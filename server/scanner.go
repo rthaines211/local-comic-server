@@ -20,6 +20,7 @@ import (
 	"github.com/rthaines211/gutter-server/metadata"
 	"github.com/rthaines211/gutter-server/server/admin"
 	"github.com/rthaines211/gutter-server/store"
+	"golang.org/x/text/unicode/norm"
 )
 
 const scanFileTimeout = 30 * time.Second
@@ -58,13 +59,16 @@ func entryID(e seriesEntry) string {
 }
 
 // scanIDs gives each folder's series id during one scan: entryID, or the id
-// its row has from before names in other scripts got a hash. Read once at the
-// start, so an id doesn't change while the scan moves rows around.
-type scanIDs map[string]string
+// its row has from an older version. Read once at the start, so an id doesn't
+// change while the scan moves rows around.
+type scanIDs store.KeptIDs
 
 func (ids scanIDs) of(e seriesEntry) string {
+	if id, ok := ids.ByFolder[e.dir]; ok {
+		return id
+	}
 	id := entryID(e)
-	if old, ok := ids[id]; ok {
+	if old, ok := ids.ByID[id]; ok {
 		return old
 	}
 	return id
@@ -73,24 +77,24 @@ func (ids scanIDs) of(e seriesEntry) string {
 // readScanIDs reads the ids to keep, after giving each row without a usable one
 // the id its folder has now.
 func readScanIDs(st *store.Store, coverDir string, protected func(*store.Series) bool) (scanIDs, error) {
-	old, unnamed, err := st.OldSeriesIDs()
+	old, err := st.OldSeriesIDs()
 	if err != nil {
-		return nil, err
+		return scanIDs{}, err
 	}
-	for _, u := range unnamed {
+	for _, u := range old.Unnamed {
 		s, err := st.GetSeries(u.OldID)
 		if err != nil {
-			return nil, err
+			return scanIDs{}, err
 		}
 		taken, err := st.SeriesExists(u.NewID)
 		if err != nil {
-			return nil, err
+			return scanIDs{}, err
 		}
 		if taken || protected(s) {
 			continue
 		}
 		if err := st.MigrateSeriesFolder(u.OldID, u.NewID, u.Folder, u.Name, nil); err != nil {
-			return nil, err
+			return scanIDs{}, err
 		}
 		if err := st.TouchSeries(u.NewID); err != nil {
 			log.Printf("scanner: touching %s: %v", u.NewID, err)
@@ -99,7 +103,7 @@ func readScanIDs(st *store.Store, coverDir string, protected func(*store.Series)
 			os.Remove(filepath.Join(coverDir, "series_"+u.OldID+".jpg"))
 		}
 	}
-	return old, nil
+	return scanIDs(old), nil
 }
 
 // issueNumber is a comic's number from its name (parse.IssueNumber), else from
@@ -350,6 +354,12 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 	ids, err := readScanIDs(st, coverDir, protected)
 	if err != nil {
 		return abort("aborting: cannot read the database", fmt.Errorf("scanner: reading series ids: %w", err))
+	}
+	if err := adoptLetterForms(st, entries, coverDir, protected); err != nil {
+		return abort("aborting: cannot read the database", fmt.Errorf("scanner: accented names: %w", err))
+	}
+	for i := range entries {
+		entries[i].comics = withoutFormCopies(st, entries[i], seen, note)
 	}
 	entries, split, err := splitMixed(st, ids, entries, isRoot, coverDir, protected, note)
 	if err != nil {
@@ -721,6 +731,68 @@ func restoreReturned(st *store.Store, ss *admin.ScanState) error {
 // naturalLess is the shared natural, case-insensitive order (issues and pages).
 var naturalLess = archive.NaturalLess
 
+// adoptLetterForms has the rows follow a disk that stores accents another way.
+func adoptLetterForms(st *store.Store, entries []seriesEntry, coverDir string, protected func(*store.Series) bool) error {
+	var disk store.DiskPaths
+	for _, e := range entries {
+		if rel, err := filepath.Rel(e.root, e.dir); err == nil {
+			disk.Folders = append(disk.Folders, rel)
+		}
+		if rel, err := filepath.Rel(e.root, e.comicsDir()); err == nil {
+			for _, c := range e.comics {
+				disk.Comics = append(disk.Comics, filepath.Join(rel, c))
+			}
+		}
+	}
+	old, err := st.AdoptLetterForms(disk, protected)
+	if len(old) > 0 {
+		log.Printf("scanner: %d comics have their accents stored another way now, keeping what they had", len(old))
+	}
+	for _, id := range old {
+		if coverDir != "" { // made again when asked for
+			os.Remove(filepath.Join(coverDir, "comic_"+id+".jpg"))
+			os.RemoveAll(pageThumbDir(coverDir, id))
+		}
+	}
+	return err
+}
+
+// withoutFormCopies is e's comics without the copies whose names differ only in
+// how accents are stored, which a sync between a Mac and another disk can leave
+// side by side. One that is listed already stays, so nothing is lost.
+func withoutFormCopies(st *store.Store, e seriesEntry, sizes fileSizes, note func(string)) []string {
+	same := map[string][]string{}
+	twice := false
+	for _, c := range e.comics {
+		k := norm.NFC.String(c)
+		same[k] = append(same[k], c)
+		twice = twice || len(same[k]) > 1
+	}
+	if !twice {
+		return e.comics
+	}
+	drop := map[string]bool{}
+	for nfc, names := range same {
+		if len(names) < 2 {
+			continue
+		}
+		at := func(c string) comicFile { return comicFile{root: e.root, dir: e.comicsDir(), name: c} }
+		listed := slices.DeleteFunc(slices.Clone(names), func(c string) bool { return !st.ComicExists(at(c).id()) })
+		if len(listed) == 0 {
+			if listed = names[:1]; slices.Contains(names, nfc) {
+				listed = []string{nfc}
+			}
+		}
+		for _, c := range names {
+			if !slices.Contains(listed, c) && sizes.of(at(c)) == sizes.of(at(listed[0])) {
+				drop[c] = true
+				note(fmt.Sprintf("skipping a second %s in %s: the same name and size", nfc, e.comicsDir()))
+			}
+		}
+	}
+	return slices.DeleteFunc(slices.Clone(e.comics), func(c string) bool { return drop[c] })
+}
+
 // oldestMtime returns the earliest file-modification time among a series'
 // comic files — the best on-disk proxy for "when was this added". Returns the
 // zero Time when nothing is stat-able (caller falls back to now). Note: a bulk
@@ -766,7 +838,7 @@ func listComics(dir string) ([]string, error) {
 				continue
 			}
 			comics = append(comics, e.Name())
-			stem := strings.ToLower(strings.TrimSuffix(e.Name(), ext))
+			stem := store.FoldName(strings.TrimSuffix(e.Name(), ext))
 			rank[stem] = max(rank[stem], comicRank(e.Name()))
 		}
 	}
@@ -774,7 +846,7 @@ func listComics(dir string) ([]string, error) {
 	// the same issue, and the archive has the original images. An ePUB has them
 	// too, so it wins over a PDF.
 	return slices.DeleteFunc(comics, func(c string) bool {
-		return comicRank(c) < rank[strings.ToLower(strings.TrimSuffix(c, filepath.Ext(c)))]
+		return comicRank(c) < rank[store.FoldName(strings.TrimSuffix(c, filepath.Ext(c)))]
 	}), nil
 }
 
@@ -1180,7 +1252,7 @@ func (e seriesEntry) files(skip func(string)) []comicFile {
 	add := func(root, dir string, comics []string) {
 		mine := map[string]string{}
 		for _, c := range comics {
-			keys := []string{"name:" + strings.ToLower(c)}
+			keys := []string{"name:" + store.FoldName(c)}
 			if p := parse.ParseFile(c); p.Number != "" {
 				keys = append(keys, "num:"+p.Format+"#"+parse.TrimNumber(p.Number))
 			}

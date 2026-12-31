@@ -5,8 +5,8 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"strings"
 
+	"github.com/rthaines211/gutter-server/rename"
 	"github.com/rthaines211/gutter-server/store"
 )
 
@@ -38,27 +38,6 @@ func filterOps(p *Plan, kind OpKind, seriesID string) []Op {
 		}
 	}
 	return out
-}
-
-// caseOnlySame reports whether old and new are the same filesystem entry
-// under different case — the only situation where the target-exists conflict
-// checks below may be bypassed. EqualFold alone is not enough: on a
-// case-SENSITIVE filesystem "a" and "A" are two distinct real entries that
-// EqualFold conflates, and os.Rename would silently clobber the target.
-// os.SameFile verifies identity (dev+inode), not just spelling.
-func caseOnlySame(oldPath, newPath string) bool {
-	if !strings.EqualFold(oldPath, newPath) {
-		return false
-	}
-	oi, err := os.Stat(oldPath)
-	if err != nil {
-		return false
-	}
-	ni, err := os.Stat(newPath)
-	if err != nil {
-		return false
-	}
-	return os.SameFile(oi, ni)
 }
 
 // seriesFolderAbs is the authoritative on-disk location of a series: the
@@ -157,6 +136,10 @@ func (o *Organizer) Apply(seriesID string) (Report, error) {
 // the disk rename on DB failure. Store errors that indicate a broken DB
 // (rather than an expected conflict) are returned to abort Apply.
 func (o *Organizer) applyRenameFolder(report *Report, op Op) error {
+	series, err := o.St.GetSeries(op.SeriesID)
+	if err != nil {
+		return err
+	}
 	oldAbs, err := o.seriesFolderAbs(op.SeriesID)
 	if err != nil {
 		recordSkip(report, op, "series folder not found on disk at its recorded path")
@@ -164,11 +147,7 @@ func (o *Organizer) applyRenameFolder(report *Report, op Op) error {
 	}
 	newAbs := filepath.Join(filepath.Dir(oldAbs), op.New)
 
-	// On case-insensitive filesystems (macOS default), os.Stat(newAbs) finds
-	// the source itself for a case-only rename ("invincible" -> "Invincible"),
-	// so the conflict check would skip it forever and the plan would never
-	// converge. Bypass only when old and new are verifiably the same file.
-	if _, err := os.Stat(newAbs); err == nil && !caseOnlySame(oldAbs, newAbs) {
+	if !rename.Free(oldAbs, newAbs) {
 		recordSkip(report, op, "target folder already exists")
 		return nil
 	}
@@ -204,7 +183,7 @@ func (o *Organizer) applyRenameFolder(report *Report, op Op) error {
 		pairs[i] = store.IDPair{Old: iss.ID, New: store.PathToID(filepath.Join(op.New, iss.Filename))}
 	}
 
-	if err := o.St.MigrateSeriesFolder(op.SeriesID, newSlug, newAbs, op.New, pairs); err != nil {
+	if err := o.St.MigrateSeriesFolder(op.SeriesID, newSlug, newAbs, store.NameAfterRename(series, op.New), pairs); err != nil {
 		if rerr := os.Rename(newAbs, oldAbs); rerr != nil {
 			log.Printf("organize: rollback rename %s -> %s failed: %v", newAbs, oldAbs, rerr)
 		}
@@ -251,11 +230,11 @@ func (o *Organizer) applyMoveFile(report *Report, op Op) error {
 	// found from the planned folder name. A name in another script can still
 	// have the slug of before December 2026.
 	targetSeriesID := store.SlugifyName(dstFolder)
-	old, _, err := o.St.OldSeriesIDs()
+	old, err := o.St.OldSeriesIDs()
 	if err != nil {
 		return err
 	}
-	if id, ok := old[targetSeriesID]; ok {
+	if id, ok := old.ByID[targetSeriesID]; ok {
 		targetSeriesID = id
 	}
 	dstFolderAbs, err := o.seriesFolderAbs(targetSeriesID)
@@ -264,7 +243,7 @@ func (o *Organizer) applyMoveFile(report *Report, op Op) error {
 		return nil
 	}
 	dstAbs := filepath.Join(dstFolderAbs, filename)
-	if _, err := os.Stat(dstAbs); err == nil && !caseOnlySame(srcAbs, dstAbs) {
+	if !rename.Free(srcAbs, dstAbs) {
 		recordSkip(report, op, "target file already exists")
 		return nil
 	}
@@ -316,7 +295,7 @@ func (o *Organizer) applyRenameFile(report *Report, op Op) error {
 		return nil
 	}
 
-	if _, err := os.Stat(newAbs); err == nil && !caseOnlySame(oldAbs, newAbs) {
+	if !rename.Free(oldAbs, newAbs) {
 		recordSkip(report, op, "target file already exists")
 		return nil
 	}
