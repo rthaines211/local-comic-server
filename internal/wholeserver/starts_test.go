@@ -85,6 +85,12 @@ func TestStartsAndStops(t *testing.T) {
 		t.Fatalf("listed %v", got)
 	}
 	s.stop(t)
+	if code := s.cmd.ProcessState.ExitCode(); code != 0 {
+		t.Errorf("it stopped with code %d", code)
+	}
+	if fi, err := os.Stat(filepath.Join(data, "gutter.db-wal")); err == nil && fi.Size() > 0 {
+		t.Errorf("%d bytes are still beside the library", fi.Size())
+	}
 	s = start(t, data, comics)
 	if got := s.library(t); len(got) != 2 {
 		t.Errorf("after a restart: %v", got)
