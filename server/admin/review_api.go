@@ -117,6 +117,9 @@ func apiFail(w http.ResponseWriter, err error) {
 	case errors.Is(err, errVine):
 		log.Printf("review api: %v", err)
 		apiError(w, http.StatusBadGateway, "Couldn't reach ComicVine. Try again.")
+	case errors.Is(err, match.ErrDataFile):
+		log.Printf("review api: %v", err)
+		apiError(w, http.StatusPreconditionFailed, "LCS can't read the matching data file, so nothing was changed. If it's on a drive, connect the drive and restart LCS, or choose the file again.")
 	case errors.Is(err, match.ErrOffline):
 		apiError(w, http.StatusConflict, "The series' folder is offline.")
 	case errors.Is(err, ErrAlreadyConfirmed):
@@ -141,6 +144,21 @@ func (a *Admin) matchingOn(w http.ResponseWriter) bool {
 		return false
 	}
 	return true
+}
+
+// dataFileOn writes the 412 and returns false without a matching data file, for
+// what a ComicVine key alone can't do. There a.Match is nil, and using it in a
+// goroutine ends the server.
+func (a *Admin) dataFileOn(w http.ResponseWriter) bool {
+	if a.Match != nil {
+		return true
+	}
+	if a.DataFile.Problem != "" {
+		apiError(w, http.StatusPreconditionFailed, a.DataFile.sentence())
+		return false
+	}
+	apiError(w, http.StatusPreconditionFailed, "This needs a matching data file (localcv_db_path). With a ComicVine key alone, LCS looks new series up by itself.")
+	return false
 }
 
 func (a *Admin) apiReviewList(w http.ResponseWriter, r *http.Request) {
