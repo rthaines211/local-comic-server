@@ -81,7 +81,8 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - run: go test ./archive ./writeback
+      - run: go test ./archive ./writeback ./macbridge ./incloud
+      - run: go test . -run "Parent|Unpack|Reopen"
       - run: go test ./server -run Alias
       - run: go test ./internal/wholeserver
       # The same library against a finished server, as LCS's release does it.

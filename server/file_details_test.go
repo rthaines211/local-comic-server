@@ -216,8 +216,10 @@ func TestFileDetailsDate(t *testing.T) {
 // Task 21, whole: a scan, a match, issue 6 in the folder, another scan, and the
 // title and date of issue 6 from ComicVine. ComicVine is a stand-in server.
 func TestIssueAddedToAMatchedSeriesGetsItsDetails(t *testing.T) {
-	last := 5
+	var issues atomic.Int64 // read by the stand-in while this test changes it
+	issues.Store(5)
 	vine := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		last := int(issues.Load())
 		volume := map[string]any{"id": 49019, "name": "Saga", "start_year": "2012", "count_of_issues": last}
 		var results any = volume
 		switch {
@@ -261,7 +263,7 @@ func TestIssueAddedToAMatchedSeriesGetsItsDetails(t *testing.T) {
 	worker.Kick()
 	until("Saga 005.cbz", "Chapter 5 | What happens. | 2012-07-14")
 
-	last = 6
+	issues.Store(6)
 	tagged(t, root, "Saga (2012)/Saga 006.cbz", "<Title>From the file</Title>")
 	mustScan(t, srv, root)
 	wantShown(t, shown(t, srv, 0), "Saga 006.cbz", "From the file |  | ")
