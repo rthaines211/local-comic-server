@@ -406,6 +406,9 @@
   and "Superman Special" are listed in X-Men, Batman and Superman, as annuals
   are, when it's clear which run they belong to. You can take them out, and a
   scan leaves that as it is.
+- **Manga opens from right to left.** A comic whose ComicInfo.xml says
+  `YesAndRightToLeft` opens that way in LCS and SpinRack, whatever kind of file
+  it is. Only ePUBs did. A direction you picked for a series stays.
 
 ### Fixed
 
