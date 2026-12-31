@@ -1,6 +1,7 @@
 package server
 
 import (
+	"net"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -97,18 +98,65 @@ func TestStatusPageGetTheApp(t *testing.T) {
 	body := statusBody(t, newTestServer(t), "/")
 	for _, want := range []string{
 		"Get the app",
-		`href="https://apps.apple.com/us/app/gutter-comic-reader/id6831270255"`,
-		`href="https://getgutter.app"`,
+		`href="https://apps.apple.com/app/id6831270255?pt=129074378&amp;ct=lcs-server&amp;mt=8"`,
+		`href="https://getspinrack.app"`,
 		"<svg ",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body missing %q", want)
 		}
 	}
+	if strings.Contains(strings.ToLower(body), "gutter") {
+		t.Error("the page still uses the old name")
+	}
 	// Self-contained: nothing on the page loads from the network.
 	for _, bad := range []string{"<img", "<link", "src=", "url(", "@import"} {
 		if strings.Contains(body, bad) {
 			t.Errorf("body must not contain %q", bad)
 		}
+	}
+}
+
+func TestStatusPageOpenedOnTheServerItself(t *testing.T) {
+	oldNetworks, oldContainer := networks, inContainer
+	defer func() { networks, inContainer = oldNetworks, oldContainer }()
+	inContainer = func() bool { return false }
+	lan := network{"en0", false, net.IPv4(192, 168, 1, 5)}
+	vpn := network{"utun3", true, net.IPv4(100, 90, 1, 2)}
+	networks = func() []network {
+		return []network{vpn, {"en0", false, net.ParseIP("fe80::1")}, {"en5", false, net.IPv4(169, 254, 3, 4)},
+			{"docker0", false, net.IPv4(172, 17, 0, 1)}, lan}
+	}
+	srv := newTestServer(t)
+	page := func(host string) string { return statusBody(t, srv, "http://"+host+"/") }
+
+	for _, host := range []string{"localhost:8081", "127.0.0.1:8081", "[::1]:8081"} {
+		body := page(host)
+		if !strings.Contains(body, "<code>http://192.168.1.5:8081</code>") || strings.Contains(body, host) {
+			t.Errorf("%s: want the LAN address only, got %s", host, body)
+		}
+		for _, no := range []string{"100.90", "169.254", "172.17", "fe80"} {
+			if strings.Contains(body, no) {
+				t.Errorf("%s: page must not offer %s", host, no)
+			}
+		}
+	}
+	// Any other address got the reader here, so it stays.
+	if body := page("mac.local:8081"); !strings.Contains(body, "<code>http://mac.local:8081</code>") || strings.Contains(body, "192.168") {
+		t.Errorf("want the address used, got %s", body)
+	}
+
+	networks = func() []network { return []network{vpn} }
+	if body := page("localhost:8081"); !strings.Contains(body, "http://100.90.1.2:8081") {
+		t.Error("a VPN is all there is: want its address")
+	}
+	networks = func() []network { return nil }
+	if body := page("localhost:8081"); !strings.Contains(body, "isn't on a network") || strings.Contains(body, "localhost") {
+		t.Error("without a network the page must say so")
+	}
+	networks = func() []network { return []network{lan} }
+	inContainer = func() bool { return true }
+	if body := page("localhost:9000"); !strings.Contains(body, "your computer's address</em>:9000") || strings.Contains(body, "192.168") {
+		t.Errorf("in a container the address isn't known, got %s", body)
 	}
 }

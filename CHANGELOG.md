@@ -4,6 +4,10 @@
 
 ### New
 
+- **The server's own page shows an address that works.** Opened on the computer
+  LCS runs on, it told you to type `localhost` into your iPad. Now it shows the
+  computer's address on your network. Its App Store and website links are
+  today's too.
 - **A better copy shows at once.** Swap a comic for another file of the same name
   and its new pages, previews, cover, page count and title show the next time
   you open it, without a scan and also when the new file has an older date. A
