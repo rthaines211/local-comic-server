@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rthaines211/gutter-server/metadata"
 	"github.com/rthaines211/gutter-server/store"
 )
 
@@ -206,7 +207,8 @@ func matchCondition(series store.Series, readCount int, genres []string, c smart
 	case "issue_count":
 		return matchInt(series.IssueCount, c.Op, c.Value)
 	case "publisher":
-		return matchString(series.Publisher, c.Op, c.Value)
+		// A saved rule can have a spelling that LCS writes another way now.
+		return matchPublisher(series.Publisher, c.Op, c.Value)
 	case "genre":
 		return matchGenre(genres, c.Op, c.Value)
 	case "writer":
@@ -243,6 +245,14 @@ func matchString(actual, op, expected string) bool {
 	default:
 		return false
 	}
+}
+
+func matchPublisher(actual, op, value string) bool {
+	canon := metadata.CanonicalPublisher(value)
+	if op == "neq" {
+		return matchString(actual, op, canon)
+	}
+	return matchString(actual, op, value) || matchString(actual, op, canon)
 }
 
 func matchInt(actual int, op, valueStr string) bool {

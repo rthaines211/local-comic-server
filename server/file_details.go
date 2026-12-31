@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync/atomic"
+	"sync"
 	"time"
 
 	"github.com/rthaines211/gutter-server/archive"
@@ -154,7 +154,8 @@ type DetailsReader struct {
 	scanning func() bool
 	done     func()
 	wake     chan struct{}
-	busy     atomic.Bool
+	mu       sync.Mutex // keeps a wake from getting lost between a pass and busy
+	busy     bool
 }
 
 // StartDetailsReader starts one. done, which may be nil, is called each time it
@@ -164,14 +165,16 @@ func StartDetailsReader(st *store.Store, scanning func() bool, done func()) *Det
 	r.Wake()
 	go func() {
 		for range r.wake {
-			r.busy.Store(true)
 			if err := ReadFileDetails(r.st, r.scanning); err != nil {
 				log.Printf("details: %v", err)
 			}
-			if len(r.wake) > 0 {
+			r.mu.Lock()
+			r.busy = len(r.wake) > 0
+			again := r.busy
+			r.mu.Unlock()
+			if again {
 				continue
 			}
-			r.busy.Store(false)
 			if r.done != nil {
 				r.done()
 			}
@@ -182,7 +185,9 @@ func StartDetailsReader(st *store.Store, scanning func() bool, done func()) *Det
 
 // Wake has it look for unread comics. Call it after every scan.
 func (r *DetailsReader) Wake() {
-	r.busy.Store(true)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.busy = true
 	select {
 	case r.wake <- struct{}{}:
 	default:
@@ -190,16 +195,19 @@ func (r *DetailsReader) Wake() {
 }
 
 // Busy is whether it's reading, or about to.
-func (r *DetailsReader) Busy() bool { return r.busy.Load() }
+func (r *DetailsReader) Busy() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.busy
+}
 
 // readIssueDetails is readFileDetails for a comic of the series in folder. As in
-// the scan, its number counts only when the name has none that's sure.
+// the scan, the number of a comic among a series' specials doesn't count.
 func readIssueDetails(folder, id, path string) (store.FileDetails, bool) {
 	d, ok := readFileDetails(path)
 	name := filepath.Base(path)
-	_, sure := parse.IssueNumber(name, store.FolderTitle(folder))
 	// "" for the root: where it would be if it weren't in another library folder.
-	if sure || inSpecials(folder, store.IssueDir(folder, id, name, "")) {
+	if inSpecials(folder, store.IssueDir(folder, id, name, "")) {
 		d.Number = ""
 	}
 	return d, ok
@@ -250,7 +258,7 @@ func readFileDetails(path string) (d store.FileDetails, ok bool) {
 func fileDetails(info *metadata.ComicInfo) store.FileDetails {
 	d := store.FileDetails{
 		VineIssue: info.VineIssue, VineVolume: info.VineVolume,
-		Title: strings.TrimSpace(info.Title), Summary: strings.TrimSpace(info.Summary), Number: strings.TrimSpace(info.Number),
+		Title: strings.TrimSpace(info.Title), Summary: strings.TrimSpace(info.Summary), Number: parse.TagNumber(info.Number),
 		Writer: info.Writer, Penciller: info.Penciller, Publisher: metadata.CanonicalPublisher(info.Publisher),
 		Genres: collectGenres([]string{info.Genre}), Year: info.Year,
 	}

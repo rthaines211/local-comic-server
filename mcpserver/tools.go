@@ -17,6 +17,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/rthaines211/gutter-server/match/parse"
 	"github.com/rthaines211/gutter-server/server"
 	"github.com/rthaines211/gutter-server/server/admin"
 )
@@ -564,12 +565,12 @@ func names(lists ...string) []string {
 	return out
 }
 
-// matches reports whether any value contains want, ignoring case. An empty
+// matches reports whether any value contains want, ignoring capitals and accents. An empty
 // want matches everything.
 func matches(want string, values ...string) bool {
-	want = strings.ToLower(strings.TrimSpace(want))
+	want = parse.Fold(strings.TrimSpace(want))
 	return want == "" || slices.ContainsFunc(values, func(v string) bool {
-		return strings.Contains(strings.ToLower(v), want)
+		return strings.Contains(parse.Fold(v), want)
 	})
 }
 

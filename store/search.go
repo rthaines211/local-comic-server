@@ -1,6 +1,11 @@
 package store
 
-import "strings"
+import (
+	"slices"
+	"strings"
+
+	"github.com/rthaines211/gutter-server/match/parse"
+)
 
 // IssueHit is one issue search result.
 type IssueHit struct {
@@ -12,39 +17,33 @@ type IssueHit struct {
 	Title      string `json:"title"`
 }
 
-var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
-
 // SearchIssues returns issues where every word of q appears in the series
-// name, number, filename or title (case-insensitive).
+// name, number, filename or title, ignoring capitals and accents. SQLite knows
+// only plain letters, so the words are compared here.
 func (s *Store) SearchIssues(q string, limit int) ([]IssueHit, error) {
-	words := strings.Fields(strings.ToLower(q))
+	words := strings.Fields(parse.Fold(q))
 	if len(words) == 0 {
 		return nil, nil
 	}
-	query := `SELECT i.id, i.series_id, se.name, i.number, i.filename, ` + issueTitle + `
+	rows, err := s.db.Query(`SELECT i.id, i.series_id, se.name, i.number, i.filename, ` + issueTitle + `
 		FROM issues i JOIN series se ON se.id = i.series_id
 		LEFT JOIN issue_enrichment e ON e.issue_id = i.id
 		LEFT JOIN issue_file_dates f ON f.issue_id = i.id
-		WHERE 1=1`
-	var args []any
-	for _, w := range words {
-		query += ` AND lower(se.name || ' ' || i.number || ' ' || i.filename || ' ' || ` + issueTitle + `) LIKE '%' || ? || '%' ESCAPE '\'`
-		args = append(args, likeEscaper.Replace(w))
-	}
-	query += ` ORDER BY se.name, i.position LIMIT ?`
-	args = append(args, limit)
-	rows, err := s.db.Query(query, args...)
+		ORDER BY se.name, i.position`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []IssueHit
-	for rows.Next() {
+	for len(out) < limit && rows.Next() {
 		var h IssueHit
 		if err := rows.Scan(&h.ID, &h.SeriesID, &h.SeriesName, &h.Number, &h.Filename, &h.Title); err != nil {
 			return nil, err
 		}
-		out = append(out, h)
+		hay := parse.Fold(h.SeriesName + " " + h.Number + " " + h.Filename + " " + h.Title)
+		if !slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(hay, w) }) {
+			out = append(out, h)
+		}
 	}
 	return out, rows.Err()
 }

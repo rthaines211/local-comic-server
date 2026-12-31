@@ -50,6 +50,7 @@ type Server struct {
 	// the tagger worker yields while this is recent.
 	lastPageServed atomic.Int64
 	previews       previewGrowth
+	pageCheck      pageCheck
 
 	// servedComics maps comic ID -> unix-nano time last served (page or
 	// download), for the enrichment app's active-file check.
@@ -136,6 +137,9 @@ func (s *Server) routes() []route {
 		{"GET /library", s.HandleListLibrary},
 		{"POST /library/refresh", s.HandleRefreshLibrary},
 		{"POST /library/{id}/refresh", s.HandleRescanSeries},
+		{"GET /library/check", s.HandlePageCheck},
+		{"POST /library/check", s.HandleStartPageCheck},
+		{"DELETE /library/check", s.HandleStopPageCheck},
 		{"GET /collections", s.HandleListCollections},
 		{"POST /collections", s.HandleCreateCollection},
 		{"PUT /collections/{id}", s.HandleUpdateCollection},

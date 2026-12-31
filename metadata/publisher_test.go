@@ -52,3 +52,42 @@ func TestCanonicalPublisherIsIdempotent(t *testing.T) {
 		}
 	}
 }
+
+// Task 129.
+func TestPublishersHaveOneSpelling(t *testing.T) {
+	if n := len(publisherSpellings); n < 28 { // the eight of before, and twenty more
+		t.Errorf("only %d publishers", n)
+	}
+	seen := map[string]string{}
+	for canon, others := range publisherSpellings {
+		for _, name := range append(others, canon) {
+			if got := CanonicalPublisher(name); got != canon {
+				t.Errorf("%q is %q, want %q", name, got, canon)
+			}
+			if was := seen[publisherKey(name)]; was != "" && was != canon {
+				t.Errorf("%q is of %q and %q", name, was, canon)
+			}
+			seen[publisherKey(name)] = canon
+		}
+	}
+	for in, want := range map[string]string{
+		"VIZ Media LLC": "Viz", "VIZ Media": "Viz", "Oni Press, Inc.": "Oni Press", "TITAN": "Titan Comics",
+		"Kodansha": "Kodansha", "Titan Books": "Titan Books", "Vertigo": "Vertigo", "Acme, Inc.": "Acme, Inc.",
+	} {
+		if got := CanonicalPublisher(in); got != want {
+			t.Errorf("%q is %q, want %q", in, got, want)
+		}
+	}
+	// A folder and a tag give one publisher.
+	for folder, canon := range folderPublishers {
+		if got := CanonicalPublisher(canon); got != canon {
+			t.Errorf("folder %q gives %q, a tag %q", folder, canon, got)
+		}
+	}
+	// A folder called after a word in a title isn't a publisher's.
+	for _, name := range []string{"Titan", "Eclipse", "Scout", "Oni", "Avatar"} {
+		if got := PublisherFolder(name); got != "" {
+			t.Errorf("the folder %q is %q", name, got)
+		}
+	}
+}

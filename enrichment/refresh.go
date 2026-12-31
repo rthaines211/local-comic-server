@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/rthaines211/gutter-server/comicvine"
+	"github.com/rthaines211/gutter-server/match/parse"
 	"github.com/rthaines211/gutter-server/store"
 )
 
@@ -107,11 +108,11 @@ func (w *Worker) saveIssues(seriesID, volumeName string, vines []comicvine.Issue
 			continue
 		}
 		vi, ok := byID[tags[i.ID].Issue]
-		if !ok || number != "" && number != NormalizeIssueNumber(vi.Number) {
+		if !ok || number != "" && number != NormalizeIssueNumber(vi.Number) && parse.WithoutVariant(number) != NormalizeIssueNumber(vi.Number) {
 			if number == "" || !kinds.inVolume(i.ID, volumeName) {
 				continue
 			}
-			if vi, ok = byNumber[number]; !ok {
+			if vi, ok = parse.ByNumber(byNumber, number); !ok {
 				missing++
 				continue
 			}
