@@ -3,7 +3,6 @@ package match
 import (
 	"encoding/json"
 	"errors"
-	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -84,7 +83,7 @@ func (r *Runner) Reverify(seriesID string) error {
 		byIssue[im.IssueID] = im
 	}
 
-	folder := parse.ParseFolder(baseName(s.FolderPath, s.Name))
+	folder := parse.ParseFolder(store.SeriesFolderName(s))
 	title := seriesTitle(*s, issues)
 	stateVote := map[string]int{}
 	volumeVotes := map[string]int{}
@@ -108,7 +107,7 @@ func (r *Runner) Reverify(seriesID string) error {
 			}
 			return err
 		}
-		file := parse.ParseFileIn(filepath.Base(iss.Filename), title)
+		file := fileOf(s, iss, title)
 		v := Verify(folder, file, up)
 		stateVote[v.State]++
 		for k, msg := range v.Penalties {

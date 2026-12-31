@@ -89,8 +89,12 @@ func (w *Worker) saveIssues(seriesID, volumeName string, vines []comicvine.Issue
 	}
 	// Nor is a collected edition among single issues: "Saga v01" is no issue 1.
 	books := 0
+	folder := ""
+	if s, err := w.Store.GetSeries(seriesID); err == nil {
+		folder = s.FolderPath
+	}
 	for _, i := range issues {
-		if parse.ParseFile(i.Filename).IsCollection {
+		if isBook(folder, i) {
 			books++
 		}
 	}
@@ -100,7 +104,7 @@ func (w *Worker) saveIssues(seriesID, volumeName string, vines []comicvine.Issue
 	now := time.Now().UnixMilli()
 	for _, i := range issues {
 		number := NormalizeIssueNumber(i.Number)
-		if number == "" || skipAnnuals && isAnnual(i) || skipBooks && parse.ParseFile(i.Filename).IsCollection || onlyNew && have[i.ID].VineID != 0 {
+		if number == "" || skipAnnuals && isAnnual(i) || skipBooks && isBook(folder, i) || onlyNew && have[i.ID].VineID != 0 {
 			continue
 		}
 		vi, ok := byNumber[number]
@@ -121,6 +125,11 @@ func (w *Worker) saveIssues(seriesID, volumeName string, vines []comicvine.Issue
 		filled++
 	}
 	return filled, missing, nil
+}
+
+// isBook reports whether a comic of the series in folder is a collected edition.
+func isBook(folder string, i store.Issue) bool {
+	return store.BookFormat(folder) != "" || parse.ParseFile(i.Filename).IsCollection
 }
 
 func isAnnual(i store.Issue) bool {

@@ -129,7 +129,7 @@ func followRenames(st *store.Store, ids scanIDs, sizes fileSizes, entries []seri
 	}
 	titles := map[string]string{} // series id -> its folder's name
 	for id, s := range rows {
-		titles[id] = filepath.Base(s.FolderPath)
+		titles[id] = store.FolderTitle(s.FolderPath)
 	}
 	for _, e := range entries {
 		titles[ids.of(e)] = e.name

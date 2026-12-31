@@ -29,8 +29,10 @@ Kavita's layout, where one series fills several folders:
 
 ```
 Naruto/
-  Volume 1/          also v01, Vol. 1, Tome 1, Season 1, "Naruto v01"
+  Volume 1/          also v01, Vol. 1, Season 1, Book 1, Band 1, Bd. 1,
+                     Tome 1, T01, Tomo 1, Libro 1, "Naruto v01"
   Volume 2/
+  Chapter 12/        also Ch. 12, c012, Chapitre 12, Kapitel 12
   Specials/          also Extras, Omake, Artbooks
   Naruto Ch 700.cbz
 ```
@@ -38,7 +40,22 @@ Naruto/
 That is one series, "Naruto": volumes in order, then loose chapters, then
 specials. A folder with a year in its name (`Batman/Batman Vol. 2 (2011)`) is
 a run of its own and stays a separate series. So does a folder you matched to
-another book than the rest. LCS never moves or renames files to do this.
+another book than the rest, or gave a name of your own. LCS never moves or
+renames files to do this.
+
+A folder whose name says nothing about the series takes the name of the folder
+above it:
+
+- `Batman/Issues`, `Singles`, `Digital`, `Scans` or `CBZ` with Batman comics in
+  it is part of "Batman". With other comics in it (`DC/Digital`), it stays a
+  series of its own, or several.
+- `Batman/TPB`, `HC` or `Omnibus` is a series of its own, "Batman (TPB)", and
+  its comics are matched as collected editions.
+- `Batman/2016` is "Batman (2016)".
+
+A folder keeps its own name when its comics have that name too
+(`Marvel/1985/1985 001.cbz`), when it lies in the comics folder itself, or when
+you typed one.
 
 Comics that lie loose in the comics folder itself are grouped by their names:
 `Batman 001 (2016).cbz` and `Batman 002 (2017).cbz` are the series "Batman".
@@ -65,6 +82,19 @@ A series is named after its folder, without what a download adds:
 name is the series' year when the comics don't give one. The number is read
 from the file name: 1 in `Wolverine 1 of 4`, 24 in
 `Batman 024 Every Epilogue Part 2`, and 2 in `Saga v02`. What you typed stays.
+
+These styles of file names are read too:
+
+| File name | Read as |
+|---|---|
+| `wolverine_002.cbz`, `Iron.Man.002.cbz` | Wolverine 2, Iron Man 2 |
+| `Saga.001.2012.Digital.cbz` | Saga 1, from 2012 |
+| `Batman 025 2017.cbz`, `Batman 025 2017-06-07.cbz` | Batman 25, from 2017 |
+| `Naruto v01 c003.cbz` | Naruto, volume 1, chapter 3 |
+| `Asterix 01 - Asterix the Gaul.cbz`, `Asterix T01.cbz` | Asterix 1 |
+
+Comics that were listed before LCS could read their names get their numbers
+once, when the new version starts. They stay in the series they are in.
 
 A series can go on in a second comics folder: `Spawn` in one and `Spawn` in the
 other are one series when the folder has the same name and place in both. Two

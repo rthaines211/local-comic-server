@@ -337,7 +337,7 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 			seen.add(dir, comics, times)
 			sort.Slice(comics, func(i, j int) bool { return naturalLess(comics[i], comics[j]) })
 			entries = append(entries, seriesEntry{
-				name:   d.Name(),
+				name:   folderTitle(dir, comics),
 				dir:    dir,
 				comics: comics,
 				root:   root,
@@ -648,6 +648,18 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 			continue
 		}
 		files = inReadingOrder(e, files, stored)
+		if !isNew {
+			if named, err := st.NamePlainFolder(existing, e.name, folderYear(e)); err != nil {
+				log.Printf("scanner: naming %s: %v", e.dir, err)
+			} else if named {
+				note(fmt.Sprintf("%s is called %s now, after the folder above it", e.dir, store.SeriesName(e.name)))
+			}
+			if book := store.BookFormat(e.dir); book != "" {
+				if err := st.SetBookFormat(seriesID, book); err != nil {
+					log.Printf("scanner: marking %s as collected editions: %v", e.dir, err)
+				}
+			}
+		}
 		changed := isNew || renamed[seriesID] || existing.IssueCount != len(files) || existing.FolderPath != e.dir || !sameIssueIDs(stored, e, files)
 		if !changed {
 			problem, again := "", false
@@ -770,6 +782,10 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		}
 		if err := st.ReplaceIssues(seriesID, dbIssues); err != nil {
 			log.Printf("scanner: failed to save issues for %s: %v", seriesID, err)
+		} else if book := store.BookFormat(e.dir); book != "" {
+			if err := st.SetBookFormat(seriesID, book); err != nil {
+				log.Printf("scanner: marking %s as collected editions: %v", e.dir, err)
+			}
 		}
 
 		// Queue for the auto pipeline only what the scan created or whose
@@ -1128,6 +1144,28 @@ func fileReads(path string) bool {
 	}
 }
 
+// folderTitle is store.FolderTitle, but the folder's own name when its comics
+// have that too: "Marvel/1985/1985 001.cbz" is a series called 1985.
+func folderTitle(dir string, comics []string) string {
+	name := filepath.Base(dir)
+	title := store.FolderTitle(dir)
+	if title != name && slices.ContainsFunc(comics, func(c string) bool {
+		return titleKey(store.LooseSeriesName(c, "")) == titleKey(name)
+	}) {
+		return name
+	}
+	return title
+}
+
+// looseRow is the loose series in dir that lists an entry's first comic, nil for
+// none.
+func looseRow(st *store.Store, e seriesEntry, dir string) *store.Series {
+	if len(e.comics) == 0 {
+		return nil
+	}
+	return st.LooseSeriesOf(comicFile{root: e.root, dir: e.comicsDir(), name: e.comics[0]}.id(), dir)
+}
+
 // looseEntries groups the comics that lie in the library folder itself into
 // series by their names. One that is listed already keeps the name it was
 // first given, whatever its first file is called now.
@@ -1137,6 +1175,9 @@ func looseEntries(st *store.Store, root string, comics []string) []seriesEntry {
 	at := map[string]int{} // series id -> index in out
 	for _, c := range comics {
 		name := store.LooseSeriesName(c, filepath.Base(root))
+		if s := st.LooseSeriesOf(comicFile{root: root, dir: root, name: c}.id(), root); s != nil {
+			name = filepath.Base(s.FolderPath)
+		}
 		id := slugify(name)
 		i, ok := at[id]
 		if !ok {

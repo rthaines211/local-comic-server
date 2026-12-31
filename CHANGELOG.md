@@ -4,6 +4,18 @@
 
 ### New
 
+- **More styles of file names are read.** Underscores or dots for spaces
+  (`wolverine_002`, `Saga.001.2012.Digital`), a year or a full date after the
+  number (`Batman 025 2017`), volume and chapter together (`Naruto v01 c003`)
+  and European albums (`Asterix T01`). Numbers that were read wrong are put
+  right once, when this version starts. A number you typed stays, and so do
+  your series, matches and reading places.
+- **No more series called "TPB", "Issues" or "2016".** They are named after the
+  folder above: "Batman (TPB)", matched as collected editions, and "Batman
+  (2016)". `Batman/Issues` and `Batman/Digital` join "Batman".
+- **More volume folders join their series.** Band 2, Tomo 1, Libro 2, T01,
+  Book 3 and Chapter 5 do what Volume 1 did. One you matched to another book, or
+  named yourself, stays apart.
 - **Scans are faster.** LCS reads six comics at once in a scan instead of one, so
   a library on a network share or a slow disk is ready about four times sooner.
   With `scan_file_delay_ms` set it still reads one at a time.

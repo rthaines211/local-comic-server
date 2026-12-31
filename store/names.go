@@ -63,7 +63,7 @@ func SeriesName(folder string) string {
 // folder gives, now or in versions before SeriesName.
 func NameTyped(s *Series) bool {
 	base := filepath.Base(s.FolderPath)
-	return s.Name != base && s.Name != SeriesName(base)
+	return s.Name != base && s.Name != SeriesName(base) && s.Name != SeriesName(FolderTitle(s.FolderPath))
 }
 
 // NameAfterRename is what a series is called once its folder has the name

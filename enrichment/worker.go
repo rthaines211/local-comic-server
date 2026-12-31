@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/rthaines211/gutter-server/comicvine"
-	"github.com/rthaines211/gutter-server/match/parse"
 	"github.com/rthaines211/gutter-server/store"
 )
 
@@ -176,7 +175,7 @@ func (w *Worker) lookUp(state *store.EnrichmentState) error {
 	}
 
 	want := WantedFor(series)
-	if want.Collected, err = w.collected(series.ID); err != nil {
+	if want.Collected, err = w.collected(series); err != nil {
 		return err
 	}
 	results, err := w.Client.SearchVolumes(want.Name)
@@ -206,13 +205,13 @@ func (w *Worker) lookUp(state *store.EnrichmentState) error {
 }
 
 // collected is whether every file of a series is a collected edition.
-func (w *Worker) collected(seriesID string) (bool, error) {
-	issues, err := w.Store.ListIssues(seriesID)
+func (w *Worker) collected(series *store.Series) (bool, error) {
+	issues, err := w.Store.ListIssues(series.ID)
 	if err != nil {
 		return false, err
 	}
 	for _, i := range issues {
-		if !parse.ParseFile(i.Filename).IsCollection {
+		if !isBook(series.FolderPath, i) {
 			return false, nil
 		}
 	}
