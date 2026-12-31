@@ -93,6 +93,15 @@
   drive came back as series from its recycle bin. LCS no longer looks into those
   bins, nor into the drives' system folders. A comic put back within 30 days has
   its match and reading place again.
+- **New means new to your library.** Series and issues now carry the day LCS
+  first saw them, not the age of the file, so an old comic you add today counts
+  as added today in "Recently added" and in smart lists. `/sync` and
+  `/library/{id}` give it for each issue as `added_at`. A first scan and the
+  library you already have stay in the order of their files, so nothing floods
+  in after the update. Renamed, moved and returning comics keep their day.
+- **Smart lists read what the Library shows.** After a match, a rule about a
+  writer or artist goes by the match, as the Library's own filters do, and no
+  longer also by the older details in the files.
 - **Linked folders are followed.** A series folder that is a link (`ln -s`) is
   listed like any other. Links in a circle end, and a folder is listed once. When
   the drive a link leads to is away, its series stay.

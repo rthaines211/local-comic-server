@@ -533,6 +533,13 @@ func migrate(db *sql.DB) error {
 			return err
 		}
 	}
+	// Which comics are new (tracking.go). Those of a library from before stay 0,
+	// or an update would call all of them new.
+	if _, err := db.Exec("ALTER TABLE issues ADD COLUMN added_at INTEGER NOT NULL DEFAULT 0"); err == nil {
+		if _, err := db.Exec(startTracking + ` WHERE EXISTS (SELECT 1 FROM series)`); err != nil {
+			return err
+		}
+	}
 	// Issues that landed in a matched series before this column existed were
 	// never looked up. Added once, so this runs once.
 	if _, err := db.Exec("ALTER TABLE enrichment_state ADD COLUMN refresh_at INTEGER NOT NULL DEFAULT 0"); err == nil {
