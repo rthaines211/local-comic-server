@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -42,7 +43,7 @@ func Resolve(tpl string, fields map[string]string) string {
 
 	// Track which opening brackets we actually emitted so we can detect
 	// whether closing brackets in the tail are orphaned.
-	openCount := 0  // net unmatched '(' emitted so far
+	openCount := 0 // net unmatched '(' emitted so far
 	squareCount := 0
 
 	var b strings.Builder
@@ -116,33 +117,127 @@ func Resolve(tpl string, fields map[string]string) string {
 // such files and folders, so the comic or series would leave the library.
 const DotRefusal = "The name can't start with a dot. Files and folders that do are hidden, and LCS doesn't list them."
 
-// SanitizeFilename makes a template result safe as a single path element.
+// maxNameBytes leaves room for an ending: disks take 255 bytes, or fewer
+// letters than that.
+const maxNameBytes = 200
+
+// badSigns are the signs a Windows disk and most network drives can't store in
+// a name. A Mac's own disk can, but the comic is stuck there then.
+const badSigns = `<>:"/\|?*`
+
+// replacer writes a name without them the way people do: "Batman: Year One" is
+// "Batman - Year One", "What If...?" is "What If...".
+var replacer = strings.NewReplacer(
+	": ", " - ", ":", "-",
+	"/", "-", "\\", "-", "|", "-",
+	`"`, "'",
+	"?", "", "*", "", "<", "", ">", "",
+)
+
+// reserved are names Windows keeps for itself, with any ending.
+var reserved = regexp.MustCompile(`(?i)^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\s*\..*)?$`)
+
+// SanitizeFilename makes a template result safe as the name of a file, without
+// its ending, on any disk. Signs that can't be in one are replaced.
 func SanitizeFilename(name string) (string, error) {
-	// Path separators become dashes, not nothing: team-up volumes are named
-	// "Batman/Green Arrow/The Question" upstream, and deleting the slashes
-	// produces the unreadable "BatmanGreen ArrowThe Question".
 	name = strings.Map(func(r rune) rune {
-		switch r {
-		case '/', '\\':
-			return '-'
-		case 0:
-			return -1
+		if unicode.IsControl(r) {
+			return ' '
 		}
 		return r
 	}, name)
+	had := strings.ContainsAny(name, badSigns)
+	// Path separators become dashes, not nothing: team-up volumes are named
+	// "Batman/Green Arrow/The Question" upstream, and deleting the slashes
+	// produces the unreadable "BatmanGreen ArrowThe Question".
+	name = replacer.Replace(name)
 	name = strings.TrimSpace(name)
+	if had { // what was between two of them can be gone
+		name = strings.Join(strings.Fields(name), " ")
+		name = strings.TrimSpace(strings.TrimRight(name, "- "))
+	}
 	if name == "" {
 		return "", fmt.Errorf("empty filename after sanitization")
 	}
 	if strings.HasPrefix(name, ".") {
 		return "", errors.New(DotRefusal)
 	}
-	if len(name) > 200 {
-		cut := 200
+	if reserved.MatchString(name) {
+		name = "_" + name
+	}
+	if len(name) > maxNameBytes {
+		cut := maxNameBytes
 		for cut > 0 && !utf8.RuneStart(name[cut]) {
 			cut--
 		}
 		name = strings.TrimSpace(name[:cut])
 	}
 	return name, nil
+}
+
+// SanitizeFolder is SanitizeFilename for a folder, which has no ending: network
+// drives drop dots at the end of a name.
+func SanitizeFolder(name string) (string, error) {
+	name, err := SanitizeFilename(name)
+	if err != nil {
+		return "", err
+	}
+	if name = strings.TrimRight(name, ". "); name == "" {
+		return "", fmt.Errorf("empty folder name after sanitization")
+	}
+	return name, nil
+}
+
+var comicEnding = regexp.MustCompile(`(?i)\s*\.(?:cbz|cbr|cb7|cbt|zip|rar|pdf|epub)$`)
+
+// TypedFile is the file name, with ending ext, for a name someone typed. An
+// ending they typed too isn't part of the name, and doesn't change the file's
+// own: that says what it is. The error is for the person: a name of theirs isn't
+// changed behind their back.
+func TypedFile(name, ext string) (string, error) {
+	name = strings.TrimSpace(name)
+	for comicEnding.MatchString(name) {
+		name = comicEnding.ReplaceAllString(name, "")
+	}
+	if err := checkTyped(name); err != nil {
+		return "", err
+	}
+	return name + ext, nil
+}
+
+// TypedFolder is TypedFile for a folder.
+func TypedFolder(name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if err := checkTyped(name); err != nil {
+		return "", err
+	}
+	if strings.HasSuffix(name, ".") {
+		return "", errors.New("A folder's name can't end with a dot: network drives and Windows drop it. Leave it out.")
+	}
+	return name, nil
+}
+
+func checkTyped(name string) error {
+	switch {
+	case name == "":
+		return errors.New("name is required")
+	case strings.HasPrefix(name, "."):
+		return errors.New(DotRefusal)
+	case len(name) > 240:
+		return errors.New("That name is too long. Try a shorter one.")
+	case strings.ContainsFunc(name, unicode.IsControl):
+		return errors.New("The name has a line break or another hidden sign in it. Type it again.")
+	case reserved.MatchString(name):
+		return errors.New("Windows keeps that name for itself, so network drives can't store it. Try another one.")
+	}
+	var found []string
+	for _, r := range badSigns {
+		if strings.ContainsRune(name, r) {
+			found = append(found, string(r))
+		}
+	}
+	if len(found) > 0 {
+		return fmt.Errorf("The name can't have %s in it: network drives and Windows can't store that. Leave it out.", strings.Join(found, " or "))
+	}
+	return nil
 }

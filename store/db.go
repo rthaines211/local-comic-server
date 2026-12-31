@@ -436,6 +436,9 @@ func migrate(db *sql.DB) error {
 	if err := migrateAnnounced(db); err != nil {
 		return err
 	}
+	if _, err := db.Exec(renamesSchema); err != nil {
+		return err
+	}
 
 	// Add columns if they don't exist (idempotent).
 	alters := []string{

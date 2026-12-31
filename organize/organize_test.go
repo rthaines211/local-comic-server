@@ -118,7 +118,7 @@ func flatten(p *Plan) []Op {
 func wantOps(t *testing.T, ops []Op, want Op) {
 	t.Helper()
 	for _, op := range ops {
-		if op == want {
+		if op.in = ""; op == want {
 			return
 		}
 	}
@@ -172,7 +172,7 @@ func TestPlanStrayWithConfirmedHomeMovesElseFlags(t *testing.T) {
 		}
 		ops := flatten(p)
 		wantOps(t, ops, Op{Kind: OpMoveFile, SeriesID: "series-a", IssueID: "i2",
-			Old: "Saga (2012)/strayfile.cbz", New: "Other Book (2012)/strayfile.cbz"})
+			Old: "Saga (2012)/strayfile.cbz", New: "Other Book (2012)/strayfile.cbz", Target: "series-b"})
 		wantOps(t, ops, Op{Kind: OpRenameFile, SeriesID: "series-b", IssueID: "i2",
 			Old: "strayfile.cbz", New: "Other Book #003 (2012).cbz"})
 	})
@@ -635,25 +635,6 @@ func TestPlanKeepsAnnualInParentFolder(t *testing.T) {
 	}
 }
 
-func TestPlanSkipsNestedSeries(t *testing.T) {
-	st, m := newTestFixture(t)
-	store.SetLibraryRoots([]string{"/lib"})
-	t.Cleanup(func() { store.SetLibraryRoots(nil) })
-	// Same series as TestPlanCanonicalFolderAndFilenames, but nested under /lib/Pub.
-	seed(t, st, store.Series{ID: "saga-v1", Name: "saga v1", FolderPath: "/lib/Pub/saga v1", IssueCount: 1},
-		[]store.Issue{{ID: "i1", SeriesID: "saga-v1", Filename: "saga_01.cbz", Number: "1", Position: 0}},
-		"49019", map[string]string{"i1": "317966"})
-	saveDefaultTemplate(t, st, "{series} #{number:03} ({year})")
-
-	p, err := New(st, m, nil, "").Plan()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(p.Series) != 0 {
-		t.Fatalf("nested series should produce no plan, got %+v", p.Series)
-	}
-}
-
 // A series that also lists its volume folders gets no plan: not all of its
 // comics are in the folder a plan would rename.
 func TestPlanSkipsJoinedSeries(t *testing.T) {
@@ -678,39 +659,35 @@ func TestPlanSkipsJoinedSeries(t *testing.T) {
 	}
 }
 
-func TestPlanSkipsStrayMoveIntoNestedSeries(t *testing.T) {
+// Comics that lie together with those of other series have no folder to rename
+// or to move to.
+func TestPlanSkipsLooseSeries(t *testing.T) {
 	st, m := newTestFixture(t)
 	store.SetLibraryRoots([]string{"/lib"})
 	t.Cleanup(func() { store.SetLibraryRoots(nil) })
 	saveDefaultTemplate(t, st, "{series} #{number:03} ({year})")
 
-	// Top-level series-a holds a stray whose volume (51234) is confirmed to nested series-b.
+	// series-a holds a stray whose volume (51234) is confirmed to loose series-b.
+	stray := store.PathToID("Saga (2012)/strayfile.cbz")
 	seed(t, st, store.Series{ID: "series-a", Name: "Saga", FolderPath: "/lib/Saga (2012)", IssueCount: 2},
 		[]store.Issue{
-			{ID: "i1", SeriesID: "series-a", Filename: "Saga #001 (2012).cbz", Number: "1", Position: 0},
-			{ID: "i2", SeriesID: "series-a", Filename: "strayfile.cbz", Number: "3", Position: 1},
+			{ID: store.PathToID("Saga (2012)/Saga #001 (2012).cbz"), SeriesID: "series-a", Filename: "Saga #001 (2012).cbz", Number: "1", Position: 0},
+			{ID: stray, SeriesID: "series-a", Filename: "strayfile.cbz", Number: "3", Position: 1},
 		},
-		"49019", map[string]string{"i1": "317966", "i2": "400001"})
-	if err := st.UpsertSeries(store.Series{ID: "series-b", Name: "Other", FolderPath: "/lib/Pub/Other"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.UpsertSeriesMatch(store.SeriesMatch{
-		SeriesID: "series-b", Source: store.SourceComicVine, VolumeID: "51234",
-		State: store.MatchStateConfirmed, Method: "manual", UpdatedAt: 1,
-	}); err != nil {
-		t.Fatal(err)
-	}
+		"49019", map[string]string{stray: "400001"})
+	seed(t, st, store.Series{ID: "series-b", Name: "Other", FolderPath: store.LooseFolder("/lib/Downloads", "Other")},
+		[]store.Issue{{ID: store.PathToID("Downloads/other_1.cbz"), SeriesID: "series-b", Filename: "other_1.cbz", Number: "1"}}, "51234", nil)
 
 	p, err := New(st, m, nil, "").Plan()
 	if err != nil {
 		t.Fatal(err)
 	}
 	ops := flatten(p)
-	wantOps(t, ops, Op{Kind: OpFlag, SeriesID: "series-a", IssueID: "i2",
-		Old: "Saga (2012)/strayfile.cbz", Reason: store.NestedRefusal})
+	wantOps(t, ops, Op{Kind: OpFlag, SeriesID: "series-a", IssueID: stray,
+		Old: "Saga (2012)/strayfile.cbz", Reason: store.LooseRefusal})
 	for _, op := range ops {
-		if op.Kind == OpMoveFile || (op.Kind == OpRenameFile && op.IssueID == "i2") || op.SeriesID == "series-b" {
-			t.Fatalf("no move/rename may involve the nested series, got %+v", op)
+		if op.Kind == OpMoveFile || op.SeriesID == "series-b" {
+			t.Fatalf("no move or rename may involve the loose series, got %+v", op)
 		}
 	}
 }

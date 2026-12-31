@@ -262,7 +262,7 @@ func TestRenameComicRefusesTwinFolderFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv := &Server{ComicDirs: []string{root}, Store: st, Cache: cache.NewLRU(10)}
-	req := httptest.NewRequest("PUT", "/comics/"+twinIssueID+"/rename", strings.NewReader(`{"name":"Rook: Exodus #11 (2026)"}`))
+	req := httptest.NewRequest("PUT", "/comics/"+twinIssueID+"/rename", strings.NewReader(`{"name":"Rook - Exodus #11 (2026)"}`))
 	req.SetPathValue("id", twinIssueID)
 	w := httptest.NewRecorder()
 	srv.HandleRenameComic(w, req)

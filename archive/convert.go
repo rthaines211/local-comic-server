@@ -75,6 +75,7 @@ func ConvertToCbz(srcPath string) (string, error) {
 	if destPath == srcPath {
 		return destPath, nil // took its place
 	}
+	syncDir(filepath.Dir(destPath)) // its name too, before the original goes
 	if err := os.Remove(srcPath); err != nil {
 		os.Remove(destPath) // or the comic would be there twice
 		return "", fmt.Errorf("converted but failed to remove source: %w", err)

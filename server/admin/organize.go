@@ -8,7 +8,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/rthaines211/gutter-server/moves"
 	"github.com/rthaines211/gutter-server/organize"
+	"github.com/rthaines211/gutter-server/store"
 )
 
 func (a *Admin) organizer() *organize.Organizer {
@@ -27,7 +29,9 @@ type OrganizeData struct {
 	// Busy explains a refused apply. The gate is held by scan/match/writeback,
 	// and the handler used to redirect with no params at all, which rendered an
 	// unchanged page and looked exactly like a dead button.
-	Busy string
+	Busy   string
+	Last   *store.RenameBatch // the latest renames, for Undo; nil for none
+	Undone *moves.Report      // set after an undo redirects back with ?undone=...
 	// Templates backs the inline editor card: the same rename_templates the
 	// planner resolves filenames with, editable next to their preview.
 	Templates []TemplateRow
@@ -85,6 +89,15 @@ func (a *Admin) handleOrganize(w http.ResponseWriter, r *http.Request) {
 		content.Templates = templateRows(tpls)
 	}
 	content.Busy = r.URL.Query().Get("busy")
+	if last, err := a.Store.LastRenameBatch(); err == nil {
+		content.Last = last
+	}
+	if n, err := strconv.Atoi(r.URL.Query().Get("undone")); err == nil {
+		content.Undone = &moves.Report{Undone: n}
+		if errs := r.URL.Query().Get("errs"); errs != "" {
+			content.Undone.Errors = strings.Split(errs, "\n")
+		}
+	}
 	if applied := r.URL.Query().Get("applied"); applied != "" {
 		rep := organize.Report{}
 		rep.Applied, _ = strconv.Atoi(applied)
@@ -196,6 +209,34 @@ func (a *Admin) handleOrganizeApply(w http.ResponseWriter, r *http.Request) {
 	}
 	// Surface the report via query params — the page re-plans on GET anyway.
 	q := "?applied=" + strconv.Itoa(rep.Applied) + "&skipped=" + strconv.Itoa(rep.Skipped)
+	if len(rep.Errors) > 0 {
+		q += "&errs=" + url.QueryEscape(strings.Join(rep.Errors, "\n"))
+	}
+	http.Redirect(w, r, "/_admin/organize"+q, http.StatusSeeOther)
+}
+
+// handleOrganizeUndo puts the names of the latest batch of renames back. It
+// needs no matching: a pattern applied in SpinRack is undone here too.
+func (a *Admin) handleOrganizeUndo(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.FormValue("id"), 10, 64)
+	if err != nil {
+		http.Error(w, "id required", http.StatusBadRequest)
+		return
+	}
+	if !a.BeginRename() {
+		http.Redirect(w, r, "/_admin/organize?busy="+url.QueryEscape(a.busyReason()), http.StatusSeeOther)
+		return
+	}
+	defer a.EndRename()
+	rep, err := moves.UndoLast(a.Store, a.CoverDir, id)
+	var no moves.Refusal
+	if errors.As(err, &no) {
+		rep.Errors = append(rep.Errors, no.Error())
+	} else if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	q := "?undone=" + strconv.Itoa(rep.Undone)
 	if len(rep.Errors) > 0 {
 		q += "&errs=" + url.QueryEscape(strings.Join(rep.Errors, "\n"))
 	}

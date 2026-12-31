@@ -168,6 +168,8 @@ func (s *Server) routes() []route {
 		{"PUT /rename-templates", s.HandlePutRenameTemplates},
 		{"POST /series/{id}/apply-template", s.HandleApplyTemplate},
 		{"PUT /series/{id}/rename-folder", s.HandleRenameFolder},
+		{"GET /renames/last", s.HandleLastRenames},
+		{"POST /renames/undo", s.HandleUndoRenames},
 		// Enrichment
 		{"GET /enrichment/status", s.HandleEnrichmentStatus},
 		{"GET /enrichment/pending", s.HandleEnrichmentPending},

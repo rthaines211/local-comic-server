@@ -29,6 +29,7 @@ import (
 	"github.com/rthaines211/gutter-server/match/localcv"
 	"github.com/rthaines211/gutter-server/mcpserver"
 	"github.com/rthaines211/gutter-server/metron"
+	"github.com/rthaines211/gutter-server/moves"
 	"github.com/rthaines211/gutter-server/notify"
 	"github.com/rthaines211/gutter-server/push"
 	"github.com/rthaines211/gutter-server/server"
@@ -268,6 +269,15 @@ func main() {
 		log.Fatalf("failed to initialize admin console: %v", err)
 	}
 	srv.Admin = adm
+	if cut, err := db.InterruptedRenames(); err == nil && len(cut) > 0 {
+		go func() { // a slow NAS must not hold the start
+			for !adm.BeginRename() {
+				time.Sleep(time.Second)
+			}
+			defer adm.EndRename()
+			moves.Recover(db, cfg.CoverDir)
+		}()
+	}
 	scanState.Events = adm.Events
 	adm.Config = cfg
 	adm.ServerLog = serverLog

@@ -20,6 +20,7 @@ import (
 	"github.com/rthaines211/gutter-server/archive"
 	"github.com/rthaines211/gutter-server/match/parse"
 	"github.com/rthaines211/gutter-server/metadata"
+	"github.com/rthaines211/gutter-server/moves"
 	"github.com/rthaines211/gutter-server/server/admin"
 	"github.com/rthaines211/gutter-server/store"
 	"golang.org/x/text/unicode/norm"
@@ -215,6 +216,7 @@ func scanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 	// A folder inside another is walked as part of it.
 	err := st.UseLibraryRoots(comicDirs)
 	if err == nil {
+		moves.Recover(st, coverDir) // or a comic half renamed would be a new one
 		err = restoreReturned(st, ss)
 	}
 	if err == nil {
