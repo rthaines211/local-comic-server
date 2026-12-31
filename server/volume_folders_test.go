@@ -287,7 +287,7 @@ func asBefore(t *testing.T, srv *Server, root string, folders ...string) {
 			t.Fatal(err)
 		}
 		var issues []store.Issue
-		for i, f := range e.files(func(string) {}) {
+		for i, f := range e.files(quietly) {
 			issues = append(issues, store.Issue{ID: f.id(), Filename: f.name, Number: nameNumber(f.name), Position: i})
 		}
 		if err := srv.Store.ReplaceIssues(entryID(e), issues); err != nil {
