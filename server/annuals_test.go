@@ -217,6 +217,10 @@ func TestScanShowsAnnualsInTheirSeries(t *testing.T) {
 		"Batman Annual 001 (2016)*", "Batman Annual 002 (2017)*"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("batman = %v, want %v", got, want)
 	}
+	// SpinRack 1.2 shows a number as "#1", so an annual keeps its own apart.
+	if a := d.Issues[4]; a.Number != "" || a.AnnualNumber != "1" || a.IssueNumber() != "1" || d.Issues[0].Number != "1" || d.Issues[0].AnnualNumber != "" {
+		t.Fatalf("annual's number = %+v", a)
+	}
 	if d.Issues[4].AnnualSeriesID != "batman-annual-2016" || d.Issues[4].CoverDate != "2017-01" {
 		t.Fatalf("annual = %+v", d.Issues[4])
 	}
