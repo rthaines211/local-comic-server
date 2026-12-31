@@ -352,10 +352,8 @@ func scanPairs(rows *sql.Rows) (map[string]string, error) {
 func scanSeries(rows *sql.Rows) ([]Series, error) {
 	var list []Series
 	for rows.Next() {
-		var sr Series
-		if err := rows.Scan(&sr.ID, &sr.Name, &sr.FolderPath, &sr.IssueCount,
-			&sr.CoverPath, &sr.Writer, &sr.Penciller,
-			&sr.Publisher, &sr.Year, &sr.CreatedAt, &sr.UpdatedAt); err != nil {
+		sr, err := scanSeriesRow(rows)
+		if err != nil {
 			return nil, err
 		}
 		list = append(list, sr)
