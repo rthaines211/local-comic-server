@@ -640,7 +640,6 @@ func (s *Server) HandleScanStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	snap := s.Admin.ScanState.Snapshot()
-	snap.LockedEPUBs = lockedEPUBs(s.ComicDirs)
 	if s.Store != nil {
 		if in, err := s.Store.AnnualParents(); err != nil {
 			log.Printf("scan status: counting annuals: %v", err)
@@ -648,6 +647,13 @@ func (s *Server) HandleScanStatus(w http.ResponseWriter, r *http.Request) {
 			snap.TuckedAnnuals = len(in)
 		}
 	}
+	locked := lockedEPUBs(s.ComicDirs)
+	snap.LockedEPUBs = []string{}
+	for _, path := range locked {
+		snap.LockedEPUBs = append(snap.LockedEPUBs, filepath.Base(path))
+	}
+	sort.Strings(snap.LockedEPUBs)
+	snap.UnreadableComics, snap.UnreadableComicCount = s.unreadableComics(locked)
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(snap)
 }

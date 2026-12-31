@@ -132,17 +132,27 @@ func (s *Server) readComicInfo(id string) (*metadata.ComicInfo, error) {
 func (s *Server) HandleComicInfo(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	// Preserve the prior behavior: path resolution failures → 404, anything else → 500.
-	if _, err := s.resolveComicPath(id); err != nil {
-		writeJSONError(w, http.StatusNotFound, err.Error())
+	path, err := s.resolveComicPath(id)
+	if err != nil {
+		s.writeNotFound(w, id, err)
 		return
 	}
 	info, err := s.readComicInfo(id)
 	if err != nil {
-		writeInternalError(w, err)
+		s.writeNotOpened(w, path, err)
 		return
 	}
+	out := struct {
+		*metadata.ComicInfo
+		Error string `json:"error,omitempty"`
+		Code  string `json:"code,omitempty"`
+	}{ComicInfo: info}
+	if info.PageCount == 0 { // not an error status: there are details to show
+		out.Code = noPages(path)
+		out.Error = problemText(out.Code, path)
+	}
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(info)
+	json.NewEncoder(w).Encode(out)
 }
 
 func (s *Server) HandleComicPage(w http.ResponseWriter, r *http.Request) {
@@ -152,7 +162,7 @@ func (s *Server) HandleComicPage(w http.ResponseWriter, r *http.Request) {
 	numStr := r.PathValue("num")
 	absPath, err := s.resolveComicPath(id)
 	if err != nil {
-		writeJSONError(w, http.StatusNotFound, err.Error())
+		s.writeNotFound(w, id, err)
 		return
 	}
 	pageNum, err := strconv.Atoi(numStr)
@@ -162,13 +172,13 @@ func (s *Server) HandleComicPage(w http.ResponseWriter, r *http.Request) {
 	}
 	cached, err := getArchive(absPath)
 	if err != nil {
-		writeInternalError(w, err)
+		s.writeNotOpened(w, absPath, err)
 		return
 	}
 	defer cached.release()
 	rc, contentType, err := cached.pageAt(pageNum)
 	if err != nil {
-		writeJSONError(w, http.StatusNotFound, err.Error())
+		s.writeNoPage(w, cached, pageNum, err)
 		return
 	}
 	defer rc.Close()
@@ -190,7 +200,7 @@ func (s *Server) HandleDownloadComic(w http.ResponseWriter, r *http.Request) {
 	s.noteComicServed(id)
 	absPath, err := s.resolveComicPath(id)
 	if err != nil {
-		writeJSONError(w, http.StatusNotFound, err.Error())
+		s.writeNotFound(w, id, err)
 		return
 	}
 
@@ -231,7 +241,7 @@ func (s *Server) HandleComicCover(w http.ResponseWriter, r *http.Request) {
 	}
 	absPath, err := s.resolveComicPath(id)
 	if err != nil {
-		writeJSONError(w, http.StatusNotFound, err.Error())
+		s.writeNotFound(w, id, err)
 		return
 	}
 	s.serveNewCover(w, r, "comic_"+id, absPath)

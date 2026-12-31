@@ -220,3 +220,44 @@ VOLUME=$PWD/data scripts/gutter-db-backup.sh
 
 Snapshots land in `data/db-backups/` (inside `VOLUME` when it is a host path). The script fails if it can't find the
 database. See its header for the other settings (`DB_FILE`, `OUT_DIR`, `KEEP`).
+
+## When a comic won't open
+
+`/comics/{id}/info`, its pages, cover and the rest answer a failure with a
+sentence for the reader and a code for the app:
+
+```json
+{"error": "This comic is locked with a password, so it can't be opened.", "code": "locked"}
+```
+
+| Code | What is wrong |
+|---|---|
+| `damaged` | The file can't be read: cut off, or not a comic at all. |
+| `locked` | It needs a password, or (an ePUB) its store copy-locked it. |
+| `empty` | The file is empty, or has no pages in it. |
+| `too_large` | More than can be unpacked or drawn here. |
+| `unsupported` | Packed in a way LCS can't read. A CB7 with a password can end up here too. |
+| `slow` | It took too long. Looked at again after the next scan. |
+| `drive_away` | The drive or share it is on isn't connected. |
+| `missing` | The drive is there and the file isn't. |
+| `no_access` | LCS may not read the file. |
+| `disk_full` | No space left to unpack it. |
+| `damaged_page` | This page only; the others open. |
+
+Statuses are 404 for a comic or page that isn't there and 500 for one that
+doesn't open. A comic with no pages still gives its `info` with status 200,
+with the code beside `page_count: 0`. An error without a code isn't about the
+comic. Treat a code you don't know as one without.
+
+`GET /library/refresh/status` lists the comics with something wrong in
+`unreadable_comics` (`id`, `series_id`, `path`, `code`, `text`), 200 at most,
+and says how many there are in `unreadable_comic_count`. LCS looks at the start
+of each comic, once, and again when the file changes. It doesn't notice a page
+that is damaged further on.
+
+## A drive inside a comics folder
+
+A drive or share can be mounted on a folder inside a comics folder. When it goes
+away its series stay, as they do for a comics folder that goes away. If you stop
+using it for good, take the comics folder out of LCS and add it again, or put
+the comics in the folder itself.

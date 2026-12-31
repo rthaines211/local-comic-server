@@ -227,6 +227,7 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 	// is elsewhere later in the scan went away meanwhile (even if it came
 	// back): what was listed under it proves nothing.
 	walkedOn := map[string]uint64{}
+	places := append([]string(nil), comicDirs...) // and the drives mounted inside them
 	recheckRoots := func() {
 		for root, dev := range walkedOn {
 			if now, ok := deviceOf(root); !ok || now != dev {
@@ -275,6 +276,7 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 			continue
 		}
 		walkedOn[root] = dev
+		devices := map[string]uint64{root: dev} // folder -> its device
 		filepath.WalkDir(resolved, func(walked string, d fs.DirEntry, err error) error {
 			rel, _ := filepath.Rel(resolved, walked)
 			dir := filepath.Join(root, rel)
@@ -299,10 +301,24 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 			if strings.HasPrefix(d.Name(), ".") || isRoot[dir] {
 				return fs.SkipDir
 			}
+			above := devices[filepath.Dir(dir)]
+			devices[dir] = above
 			comics, err := listComics(dir)
 			if err != nil {
 				skip(dir, err) // a failed read is not an empty folder
 				return nil
+			}
+			dev, ok := deviceOf(dir)
+			if !ok {
+				skip(dir, errMountGone) // it was there a moment ago
+				return fs.SkipDir
+			}
+			if devices[dir] = dev; dev != above {
+				walkedOn[dir] = dev
+				places = append(places, dir)
+				if err := st.AddInnerMount(dir); err != nil {
+					log.Printf("scanner: noting the drive at %s: %v", dir, err)
+				}
 			}
 			if len(comics) == 0 {
 				return nil
@@ -323,6 +339,13 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		return abort("aborting: no comics folder can be read", rootErr)
 	}
 
+	gone, err := lostMounts(st, walkedOn, skipped)
+	if err != nil {
+		return abort("aborting: cannot read the database", fmt.Errorf("scanner: drives inside library folders: %w", err))
+	}
+	for _, m := range gone {
+		skip(m, errMountGone)
+	}
 	recheckRoots()
 
 	keepOrphans := unseenRoot(comicDirs, skipped, st)
@@ -461,13 +484,22 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 	// Phase 2: process each series, skipping unchanged
 	var allIDs []string
 	var newCount, damagedCount int
-	failures := map[string]int{} // root -> comics in a row that couldn't be read
-	lost := map[string]bool{}    // roots whose drive went away during this scan
+	failures := map[string]int{} // place -> comics in a row that couldn't be read
+	lost := map[string]bool{}    // places whose drive went away during this scan
+	placeOf := func(dir string) string {
+		best := ""
+		for _, p := range places {
+			if len(p) > len(best) && inside(dir, p) {
+				best = p
+			}
+		}
+		return best
+	}
 
 	for _, e := range entries {
 		seriesID := ids.of(e)
 		allIDs = append(allIDs, seriesID)
-		if lost[e.root] {
+		if lost[e.root] || lost[placeOf(e.comicsDir())] {
 			if ss != nil {
 				ss.IncrScanned()
 			}
@@ -548,28 +580,35 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 			// any other, and says nothing about the drive.
 			ok = true
 			damagedCount++
-			msg := "can't open " + firstPath + ": the file looks damaged"
+			why := "the file looks damaged"
+			if d, _ := readFileDetails(firstPath); d.Problem != "" {
+				why = problemText(d.Problem, firstPath)
+			}
+			msg := "can't open " + firstPath + ": " + why
 			log.Printf("scanner: %s", msg)
 			if ss != nil {
 				ss.AddLog("WARN", msg)
 			}
 		}
+		place := placeOf(first.dir)
 		if ok {
-			failures[e.root] = 0
+			failures[place] = 0
 		} else {
-			failures[e.root]++
+			failures[place]++
 			recheckRoots() // gone, or an empty mount point left behind?
-			_, there := walkedOn[e.root]
-			if there && failures[e.root] >= maxConsecutiveScanFailures {
-				skip(e.root, errDriveLost)
-				delete(walkedOn, e.root)
+			_, there := walkedOn[place]
+			if there && failures[place] >= maxConsecutiveScanFailures {
+				skip(place, errDriveLost)
+				delete(walkedOn, place)
 				there = false
 			}
 			if !there {
 				// Its series stay as they are; the other folders go on.
-				lost[e.root] = true
-				usable--
-				rootErr = fmt.Errorf("scanner: root %s: %w", e.root, errDriveLost)
+				if !lost[place] && isRoot[filepath.Clean(place)] {
+					usable--
+					rootErr = fmt.Errorf("scanner: root %s: %w", place, errDriveLost)
+				}
+				lost[place] = true
 				if ss != nil {
 					ss.IncrScanned()
 				}
@@ -912,7 +951,7 @@ type epubSkip struct {
 
 var epubSkips sync.Map // path -> epubSkip
 
-// lockedEPUBs names the copy-locked ePUBs left out of these folders, sorted.
+// lockedEPUBs lists the copy-locked ePUBs left out of these folders, sorted.
 func lockedEPUBs(roots []string) []string {
 	out := []string{}
 	epubSkips.Range(func(p, v any) bool {
@@ -923,7 +962,7 @@ func lockedEPUBs(roots []string) []string {
 		for _, root := range roots {
 			if rel, err := filepath.Rel(root, path); err == nil && !strings.HasPrefix(rel, "..") && !store.RootOffline(root) {
 				if _, err := os.Stat(path); err == nil {
-					out = append(out, filepath.Base(path))
+					out = append(out, path)
 				} else {
 					epubSkips.Delete(path)
 				}
@@ -1038,14 +1077,7 @@ func unseenRoot(comicDirs, skipped []string, st *store.Store) bool {
 // folder, in or below one of the unreadable skipped folders.
 func readsSkipped(st *store.Store, s *store.Series, skipped []string) bool {
 	under := func(p string) bool {
-		p = strings.ToLower(filepath.Clean(p))
-		for _, d := range skipped {
-			d = strings.ToLower(filepath.Clean(d))
-			if p == d || strings.HasPrefix(p, d+string(filepath.Separator)) {
-				return true
-			}
-		}
-		return false
+		return slices.ContainsFunc(skipped, func(d string) bool { return inside(p, d) })
 	}
 	if under(s.FolderPath) {
 		return true

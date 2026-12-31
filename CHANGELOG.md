@@ -4,6 +4,23 @@
 
 ### New
 
+- **A list of the comics that can't be read.** `/library/refresh/status` names
+  each one in `unreadable_comics`, with the reason: damaged, locked with a
+  password, empty, too large, or packed in a way LCS can't read. A library you
+  already have is looked through once, in the background, when this version
+  starts. Replace a file and the next scan takes it off the list.
+- **A device learns why a comic won't open.** The answer was "internal server
+  error" whatever was wrong. Now it has a sentence and a code, also for a drive
+  that isn't connected. See
+  [When a comic won't open](docs/CONFIG.md#when-a-comic-wont-open). Statuses are
+  as before, so older versions of SpinRack go on working.
+- **A share inside a comics folder can go away.** When a drive or share was
+  mounted on a folder inside your comics folder and disconnected, a scan
+  removed its series. They now stay, and `unreadable_folders` names the folder.
+  LCS learns about such a share in the first scan that sees it connected.
+- **A CBR's pages stay while you read it.** Unpacked pages were cleared to save
+  disk space even when the comic was open, so one bigger than the limit was
+  unpacked again for every page.
 - **CB7 and CBT comics.** Both are listed, with covers, and read like any other
   comic. The next scan adds the ones you already have. With writing to files
   on, they become CBZs, as CBRs do.
