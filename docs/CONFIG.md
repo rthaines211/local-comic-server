@@ -272,13 +272,32 @@ Writeback is off by default, and the library is mounted read-only (`:ro` in
 On a read-only mount writeback stays off whatever the setting says.
 
 What it writes: a ComicInfo.xml inside each changed comic file. It writes when
-metadata changes in LCS, which covers both matched metadata (matching and
-enrichment, which need your `localcv` dump) and edits made in the app's
-metadata editor (no dump needed). Edits made while writeback is off are queued
-and written once it is on.
+details change in LCS: a match, by your ComicVine key or a matching data file, or
+an edit in the app. What changes while writeback is off waits, and is written once
+it is on.
 
-Only the fields LCS has a value for change. Everything else in the file stays as
-it was, page notes included. A comic whose ComicInfo.xml can't be read in full
+**Before you turn it on**, see what waits. `GET /admin/writeback` says how many
+comics (`waiting`), `GET /admin/writeback/waiting` which ones, and
+`GET /admin/writeback/preview/{id}` what would change inside one of them, field by
+field, old and new. None of these changes anything. To write new edits only, turn
+it on with `PUT /admin/writeback` and `{"enabled": true, "only_new": true}`: the
+comics that wait stay as they are until something new is known of them. A comic is
+always written whole, so its older edits then go in too.
+
+What goes into a file:
+
+- What you typed for that comic comes first, then what the match says of that
+  very issue. Writers and artists are the issue's own: nobody is put on an issue
+  because they worked on another one. A writer or artist you typed for the whole
+  series fills in where a comic names nobody.
+- The year, month and day are the issue's. The year the series began goes into
+  Volume, unless the comic has a Volume already.
+- What LCS worked out itself, such as the series' name from the folder, only
+  fills empty fields.
+
+Everything else in the file stays as it was, page notes and the note some comics
+carry in the archive itself (a zip or RAR comment) included. A comic with nothing
+to change isn't touched. A comic whose ComicInfo.xml can't be read in full
 (damaged, or in an unclear text encoding) is left alone, and the reason shows as
 `writeback_error` in the series.
 

@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"maps"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -98,29 +99,42 @@ type WritebackSource struct {
 	Filename     string
 	Number       string
 	Format       string
-	// IssueWriter/IssuePenciller come from issues.writer/penciller (edited per-issue).
+	// SeriesKnown: the name is the match's or a person's, not the folder's.
+	SeriesKnown bool
+	// NumberTyped and FormatTyped: a person typed it. Otherwise it can be a guess.
+	NumberTyped, FormatTyped bool
+	// IssueWriter and IssuePenciller are what someone typed for this issue.
 	IssueWriter, IssuePenciller string
-	// SeriesWriter/SeriesPenciller/Publisher come from the series row.
-	SeriesWriter, SeriesPenciller, Publisher string
-	Year                                     int
+	// SeriesWriter and SeriesPenciller are what someone typed for the series. What
+	// its first comic says is not here: that is about its first comic.
+	SeriesWriter, SeriesPenciller string
+	// Publisher is a person's or the match's when PublisherKnown, else another
+	// comic's of the series. Genres are only here when they are known so.
+	Publisher      string
+	PublisherKnown bool
+	Genres         []string
+	// StartYear is the year the series began, 0 when nothing but a comic says so.
+	StartYear int
 	// Title and Summary come from issue_enrichment (may be empty).
 	Title, Summary string
-	Genres         []string
-	// Creators is who made this issue, and the jobs someone typed for the series;
-	// the series' whole roster where only that is known. May be empty.
+	// Creators is who made this issue according to its match, with the jobs
+	// someone typed for the series in their place. Without a match that names this
+	// issue's people it has only those.
 	Creators []Creator
 	// CoverYear/Month/Day are parsed from issue_enrichment.cover_date (0 = absent).
 	CoverYear, CoverMonth, CoverDay int
+	// Wrote is what LCS wrote into the file last, by field.
+	Wrote map[string]string
 }
 
-// WritebackSource loads all DB metadata needed to write ComicInfo.xml for the given comic ID.
-// Enrichment (series_enrichment/issue_enrichment) wins over scanned series.* fields when
-// present — this is the same precedence UpdateSeriesMetadata relies on, since it writes to
-// both tables, so manual edits and confirmed ComicVine matches take the same path here.
+// WritebackSource loads all DB metadata needed to write ComicInfo.xml for the given comic ID:
+// what someone typed, else what the match says. What LCS only read in another comic of the
+// series is left out, or marked as such.
 func (s *Store) WritebackSource(comicID string) (*WritebackSource, error) {
 	var src WritebackSource
-	var creatorsJSON, theirs, coverDate, volumeName, root string
-	var startYear int
+	var creatorsJSON, theirs, coverDate, volumeName, root, name, folderName, matchGenre, publisher, wrote string
+	var nameTyped bool
+	var startYear, folderYear int
 	err := s.db.QueryRow(`
 		SELECT
 			s.id,
@@ -132,35 +146,45 @@ func (s *Store) WritebackSource(comicID string) (*WritebackSource, error) {
 			COALESCE(i.format, ''),
 			COALESCE(i.writer, ''),
 			COALESCE(i.penciller, ''),
-			COALESCE(s.writer, ''),
-			COALESCE(s.penciller, ''),
-			COALESCE(NULLIF(se.publisher, ''), COALESCE(s.publisher, '')),
-			CASE WHEN COALESCE(se.start_year,0) > 0 THEN se.start_year ELSE COALESCE(s.year,0) END,
+			COALESCE(se.publisher, ''),
+			COALESCE(s.publisher, ''),
+			COALESCE(ie.manual_fields, '') LIKE '%"number"%',
+			COALESCE(ie.manual_fields, '') LIKE '%"format"%',
+			s.name_typed,
+			s.folder_name,
+			s.folder_year,
+			COALESCE(se.genre, ''),
 			COALESCE(ie.title, ''),
 			COALESCE(ie.summary, ''),
 			COALESCE(ie.cover_date, ''),
 			COALESCE(se.creators, '[]'),
 			COALESCE(ie.creators, ''),
 			i.root,
-			COALESCE(se.start_year, 0)
+			COALESCE(se.start_year, 0),
+			COALESCE(w.wrote, '')
 		FROM issues i
 		JOIN series s ON s.id = i.series_id
 		LEFT JOIN issue_enrichment ie ON ie.issue_id = i.id
 		LEFT JOIN series_enrichment se ON se.series_id = s.id
+		LEFT JOIN metadata_writeback w ON w.comic_id = i.id
 		WHERE i.id = ?`, comicID).Scan(
 		&src.SeriesID,
 		&volumeName,
-		&src.SeriesName,
+		&name,
 		&src.FolderName, // temporarily holds full folder_path
 		&src.Filename,
 		&src.Number,
 		&src.Format,
 		&src.IssueWriter,
 		&src.IssuePenciller,
-		&src.SeriesWriter,
-		&src.SeriesPenciller,
 		&src.Publisher,
-		&src.Year,
+		&publisher,
+		&src.NumberTyped,
+		&src.FormatTyped,
+		&nameTyped,
+		&folderName,
+		&folderYear,
+		&matchGenre,
 		&src.Title,
 		&src.Summary,
 		&coverDate,
@@ -168,6 +192,7 @@ func (s *Store) WritebackSource(comicID string) (*WritebackSource, error) {
 		&theirs,
 		&root,
 		&startYear,
+		&wrote,
 	)
 	if err != nil {
 		return nil, err
@@ -175,10 +200,13 @@ func (s *Store) WritebackSource(comicID string) (*WritebackSource, error) {
 	// Resolve the issue's own folder from the series' absolute folder_path.
 	src.InTwinFolder = InTwinFolder(src.FolderName, comicID, src.Filename, root)
 	src.Dir = IssueDir(src.FolderName, comicID, src.Filename, root)
-	// The year in the folder's name is the series', and nothing says it's this
-	// comic's too.
-	if startYear == 0 && src.Year == parse.ParseFolder(filepath.Base(FolderTitle(src.FolderName))).Year {
-		src.Year = 0
+	nameTyped = nameTyped || NameTyped(&Series{Name: name, FolderPath: src.FolderName, FolderName: folderName})
+	// Not series.year: a first comic's year is that comic's.
+	for _, y := range []int{startYear, folderYear, parse.ParseFolder(filepath.Base(FolderTitle(src.FolderName))).Year} {
+		if y > 0 {
+			src.StartYear = y
+			break
+		}
 	}
 	src.FolderName = filepath.Base(src.Dir)
 	if root, ok := RootOf(src.Dir); ok {
@@ -186,39 +214,64 @@ func (s *Store) WritebackSource(comicID string) (*WritebackSource, error) {
 			src.FolderName = rel
 		}
 	}
-	// <Series> is the canonical volume name, verbatim; a folder name stands
-	// in without its "(YYYY)" — the year belongs in <Volume>/<Year>.
-	if volumeName != "" {
-		src.SeriesName = volumeName
-	} else {
-		src.SeriesName = stripYearSuffix(withoutBookTag(src.Dir, src.SeriesName))
+	// <Series> is what someone typed, or the canonical volume name, verbatim. A
+	// folder name stands in without its "(YYYY)": the year belongs in <Volume>.
+	switch {
+	case nameTyped && strings.TrimSpace(name) != "":
+		src.SeriesName, src.SeriesKnown = stripYearSuffix(name), true
+	case volumeName != "":
+		src.SeriesName, src.SeriesKnown = volumeName, true
+	default:
+		src.SeriesName = stripYearSuffix(withoutBookTag(src.Dir, name))
 	}
 	src.CoverYear, src.CoverMonth, src.CoverDay = parseCoverDate(coverDate)
-	if theirs != "" {
-		// Who made this issue, not the whole series.
-		tx, err := s.db.Begin()
-		if err != nil {
-			return nil, err
-		}
-		typed, err := typedInTx(tx, src.SeriesID)
-		tx.Rollback()
-		if err != nil {
-			return nil, err
-		}
-		if creatorsJSON, err = mergeCredits(creatorsJSON, theirs, typed); err != nil {
-			return nil, err
-		}
-	}
-	if creatorsJSON != "" && creatorsJSON != "[]" {
-		_ = json.Unmarshal([]byte(creatorsJSON), &src.Creators) // bad JSON -> empty roster, never fatal
-	}
+	_ = json.Unmarshal([]byte(wrote), &src.Wrote) // unreadable is as good as none
 
-	genres, err := s.ListSeriesGenres(src.SeriesID)
+	tx, err := s.db.Begin()
 	if err != nil {
 		return nil, err
 	}
-	src.Genres = genres
+	typed, err := typedInTx(tx, src.SeriesID)
+	tx.Rollback()
+	if err != nil {
+		return nil, err
+	}
+	src.PublisherKnown = src.Publisher != "" || typed("publisher")
+	if !src.PublisherKnown {
+		src.Publisher = publisher
+	}
+
+	// The series' list has everyone who ever worked on it. Of those, only the jobs
+	// that someone typed are said of this issue too.
+	var ofSeries, ofIssue []Creator
+	_ = json.Unmarshal([]byte(creatorsJSON), &ofSeries) // bad JSON -> empty roster, never fatal
+	_ = json.Unmarshal([]byte(theirs), &ofIssue)
+	mine := typedJobs(typed)
+	ofSeries = keepJobs(ofSeries, mine)
+	src.Creators = append(keepJobs(ofIssue, func(j string) bool { return !mine(j) }), ofSeries...)
+	src.SeriesWriter = namesWith(ofSeries, WriterJob)
+	src.SeriesPenciller = namesWith(ofSeries, PencillerJob)
+
+	switch {
+	case typed("genres"):
+		if src.Genres, err = s.ListSeriesGenres(src.SeriesID); err != nil {
+			return nil, err
+		}
+	case matchGenre != "":
+		src.Genres = []string{matchGenre}
+	}
 	return &src, nil
+}
+
+// namesWith joins the names of who has a job.
+func namesWith(list []Creator, is func(job string) bool) string {
+	var out []string
+	for _, c := range list {
+		if HasJob(c.Role, is) {
+			out = append(out, c.Name)
+		}
+	}
+	return strings.Join(out, ", ")
 }
 
 // parseCoverDate splits an ISO cover date (YYYY, YYYY-MM, or YYYY-MM-DD) into
@@ -258,7 +311,7 @@ func (s *Store) EnqueueWriteback(comicIDs ...string) error {
 }
 
 // EnqueueWritebackForConfirmed queues a writeback job for every issue belonging
-// to a human-confirmed series. Uses the same upsert as EnqueueWriteback so
+// to a confirmed series, or to one matched with a ComicVine key. Uses the same upsert as EnqueueWriteback, so
 // re-running is idempotent (rows flip back to 'pending'). Returns the count.
 func (s *Store) EnqueueWritebackForConfirmed() (int, error) {
 	now := time.Now().UnixMilli()
@@ -266,8 +319,9 @@ func (s *Store) EnqueueWritebackForConfirmed() (int, error) {
 		INSERT INTO metadata_writeback(comic_id, status, attempts, error, updated_at)
 		SELECT i.id, 'pending', 0, NULL, ?
 		  FROM issues i
-		  JOIN series_match sm ON sm.series_id = i.series_id
-		 WHERE sm.state = ?
+		 WHERE i.series_id IN (SELECT series_id FROM series_match WHERE state = ?)
+		    OR i.series_id IN (SELECT st.series_id FROM enrichment_state st JOIN series_enrichment se ON se.series_id = st.series_id
+		                       WHERE st.status = 'enriched' AND se.comicvine_volume_id <> 0)
 		ON CONFLICT(comic_id) DO UPDATE SET status='pending', attempts=0, error=NULL, updated_at=excluded.updated_at`,
 		now, MatchStateConfirmed)
 	if err != nil {
@@ -357,6 +411,80 @@ func (s *Store) MarkWritebackDone(comicID string) error {
 	_, err := s.db.Exec(`UPDATE metadata_writeback SET status='done', error=NULL, updated_at=? WHERE comic_id=?`,
 		time.Now().UnixMilli(), comicID)
 	return err
+}
+
+// NoteWrote remembers what LCS put into a comic's file, by field, beside what it
+// put there before: that can be replaced later, and what others wrote not always.
+func (s *Store) NoteWrote(comicID string, fields map[string]string) error {
+	var raw string
+	if err := s.db.QueryRow(`SELECT wrote FROM metadata_writeback WHERE comic_id = ?`, comicID).Scan(&raw); err != nil {
+		return err
+	}
+	all := map[string]string{}
+	_ = json.Unmarshal([]byte(raw), &all)
+	maps.Copy(all, fields)
+	b, err := json.Marshal(all)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`UPDATE metadata_writeback SET wrote = ? WHERE comic_id = ?`, string(b), comicID)
+	return err
+}
+
+// canHold is whether an issue (issues as i) has a file that details can go into.
+const canHold = `i.filename NOT LIKE '%.pdf' AND i.filename NOT LIKE '%.epub'`
+
+// WritebackWaiting counts the comics whose details are still to be written, and
+// the series they are in.
+func (s *Store) WritebackWaiting() (comics, series int, err error) {
+	err = s.db.QueryRow(`SELECT COUNT(*), COUNT(DISTINCT i.series_id) FROM metadata_writeback w JOIN issues i ON i.id = w.comic_id
+		WHERE w.status = 'pending' AND w.attempts < 3 AND `+canHold).Scan(&comics, &series)
+	return comics, series, err
+}
+
+// WaitingComic is a comic whose details are still to be written.
+type WaitingComic struct {
+	ID       string `json:"comic_id"`
+	SeriesID string `json:"series_id"`
+	Series   string `json:"series"`
+	Filename string `json:"filename"`
+}
+
+// ListWritebackWaiting lists them, by series, at most limit.
+func (s *Store) ListWritebackWaiting(limit int) ([]WaitingComic, error) {
+	rows, err := s.db.Query(`SELECT i.id, s.id, s.name, i.filename FROM metadata_writeback w JOIN issues i ON i.id = w.comic_id
+		JOIN series s ON s.id = i.series_id WHERE w.status = 'pending' AND w.attempts < 3 AND `+canHold+`
+		ORDER BY s.name COLLATE NOCASE, s.id, i.position LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []WaitingComic{}
+	for rows.Next() {
+		var c WaitingComic
+		if err := rows.Scan(&c.ID, &c.SeriesID, &c.Series, &c.Filename); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// LeaveOutWaiting has the comics that wait now left as they are, until something
+// new is known of them or BringBackLeftOut. It returns how many.
+func (s *Store) LeaveOutWaiting() (int, error) { return s.turnWriteback("pending", "left_out") }
+
+// BringBackLeftOut has what LeaveOutWaiting left out written after all.
+func (s *Store) BringBackLeftOut() (int, error) { return s.turnWriteback("left_out", "pending") }
+
+func (s *Store) turnWriteback(from, to string) (int, error) {
+	res, err := s.db.Exec(`UPDATE metadata_writeback SET status = ?, attempts = 0, error = NULL, updated_at = ? WHERE status = ?`,
+		to, time.Now().UnixMilli(), from)
+	if err != nil {
+		return 0, err
+	}
+	n, err := res.RowsAffected()
+	return int(n), err
 }
 
 func (s *Store) MarkWritebackError(comicID, msg string) error {

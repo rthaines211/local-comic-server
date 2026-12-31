@@ -211,12 +211,12 @@ func TestProcessWritesCreditsAndCoverDate(t *testing.T) {
 	db := st.DB()
 	if _, err := db.Exec(`INSERT INTO series_enrichment(series_id, comicvine_volume_id, creators, status, enriched_at)
 		VALUES(?, 0, ?, 'confirmed', 0)`,
-		seriesID, `[{"name":"Tom King","role":"writer"},{"name":"Matt Banning","role":"inker"}]`); err != nil {
+		seriesID, `[{"name":"Tom King","role":"writer"},{"name":"Not In This One","role":"writer"}]`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(`INSERT INTO issue_enrichment(issue_id, comicvine_issue_id, title, summary, cover_date, enriched_at)
-		VALUES(?, 0, ?, ?, ?, 0)`,
-		comicID, "Ep1", "Sum", "2016-08-03"); err != nil {
+	if _, err := db.Exec(`INSERT INTO issue_enrichment(issue_id, comicvine_issue_id, title, summary, cover_date, creators, enriched_at)
+		VALUES(?, 0, ?, ?, ?, ?, 0)`,
+		comicID, "Ep1", "Sum", "2016-08-03", `[{"name":"Tom King","role":"writer"},{"name":"Matt Banning","role":"inker"}]`); err != nil {
 		t.Fatal(err)
 	}
 

@@ -4,6 +4,16 @@
 
 ### New
 
+- **Details in comic files are the comic's own.** With writing turned on, each issue
+  gets its own writers and artists, not the first issue's, and someone who does two
+  jobs is in both fields. The year stays the issue's; the year the series began goes
+  into Volume. A credit you type for one issue goes in that file. The note a comic
+  carries stays, from a RAR too.
+- **See it before it's written.** LCS says how many comics wait to be written, shows
+  what would change inside one, old and new, and can write new edits only.
+- **A match with a ComicVine key is written into the files too** when writing is on,
+  as one with a data file was. Writing is off unless you turn it on.
+- **A series can't lose its name.** An empty name, or a year such as -5, is refused.
 - **An older LCS leaves a newer library alone.** Go back a version and it says
   which LCS used the library last, and stops without changing anything. How to go
   back is in [docs/GOING-BACK.md](docs/GOING-BACK.md).

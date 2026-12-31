@@ -148,9 +148,9 @@ func TestWritebackSourcePrefersEnrichment(t *testing.T) {
 	mustExec(t, s, `INSERT INTO series(id,name,folder_path,publisher,year) VALUES('sid','S','/lib/S','ScannedPub',1999)`)
 	mustExec(t, s, `INSERT INTO issues(id,series_id,filename,number) VALUES('iid','sid','S 1.cbz','1')`)
 	mustExec(t, s, `INSERT INTO series_enrichment(series_id,comicvine_volume_id,publisher,start_year,creators,status,enriched_at)
-		VALUES('sid',42,'CVPub',2016,'[{"name":"Tom King","role":"writer"}]','confirmed',1)`)
-	mustExec(t, s, `INSERT INTO issue_enrichment(issue_id,comicvine_issue_id,title,summary,cover_date,enriched_at)
-		VALUES('iid',7,'Ep1','A summary','2016-08-03',1)`)
+		VALUES('sid',42,'CVPub',2016,'[{"name":"Tom King","role":"writer"},{"name":"Late Comer","role":"writer"}]','confirmed',1)`)
+	mustExec(t, s, `INSERT INTO issue_enrichment(issue_id,comicvine_issue_id,title,summary,cover_date,creators,enriched_at)
+		VALUES('iid',7,'Ep1','A summary','2016-08-03','[{"name":"Tom King","role":"writer"}]',1)`)
 
 	src, err := s.WritebackSource("iid")
 	if err != nil {
@@ -208,7 +208,7 @@ func TestStripYearSuffix(t *testing.T) {
 func TestWritebackSourceUsesCanonicalSeriesName(t *testing.T) {
 	s := newTestStore(t)
 	seedComic(t, s, "nw", "c1", "Nightwing #001.cbz") // series name = "nw"
-	mustExec(t, s, `UPDATE series SET name = 'Nightwing (2016)' WHERE id = 'nw'`)
+	mustExec(t, s, `UPDATE series SET name = 'Nightwing (2016)', folder_path = '/lib/Nightwing (2016)' WHERE id = 'nw'`)
 
 	src, err := s.WritebackSource("c1")
 	if err != nil {
@@ -224,6 +224,15 @@ func TestWritebackSourceUsesCanonicalSeriesName(t *testing.T) {
 	src, _ = s.WritebackSource("c1")
 	if src.SeriesName != "Nightwing: Rebirth" {
 		t.Errorf("canonical SeriesName = %q", src.SeriesName)
+	}
+
+	// What someone typed wins.
+	name := "Nightwing, my run"
+	if err := s.UpdateSeriesMetadata("nw", SeriesMetadataPatch{Name: &name}); err != nil {
+		t.Fatal(err)
+	}
+	if src, _ = s.WritebackSource("c1"); src.SeriesName != name {
+		t.Errorf("typed SeriesName = %q", src.SeriesName)
 	}
 }
 
