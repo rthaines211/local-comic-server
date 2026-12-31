@@ -19,7 +19,7 @@ func TestUpsertProgressStaleWrite(t *testing.T) {
 		{"equal rejected", i64(1000), i64(1000), true},
 		{"older rejected", i64(2000), i64(1000), true},
 		{"legacy write over stamped row accepted", i64(1000), nil, false},
-		{"stamped write over legacy row accepted", nil, i64(1000), false},
+		{"stamped write from before a legacy row rejected", nil, i64(1000), true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -157,5 +157,71 @@ func TestBatchMarkReadBeatsOlderQueuedWrite(t *testing.T) {
 	p, _ := s.GetProgress("c1")
 	if p.CurrentPage != 20 {
 		t.Errorf("mark-read undone: page %d", p.CurrentPage)
+	}
+}
+
+func TestLateMarksLeaveANewerPlace(t *testing.T) {
+	s := newTestStore(t)
+	ms := func(d time.Duration) *int64 { v := time.Now().Add(d).UnixMilli(); return &v }
+	page := func(id string) int {
+		p, err := s.GetProgress(id)
+		if err != nil {
+			return -1
+		}
+		return p.CurrentPage
+	}
+	put := func(id string, page int, at *int64) error {
+		return s.UpsertProgress(Progress{ComicID: id, CurrentPage: page, TotalPages: 20, ReadAt: at})
+	}
+
+	// Read an hour ago, and one from a client that doesn't say when.
+	put("c1", 8, ms(-time.Hour))
+	put("old", 8, nil)
+
+	// Marked two hours ago on an iPad that was offline until now.
+	late := ms(-2 * time.Hour)
+	if err := s.BatchUpsertProgress([]Progress{
+		{ComicID: "c1", CurrentPage: 20, TotalPages: 20, ReadAt: late},
+		{ComicID: "old", CurrentPage: 20, TotalPages: 20, ReadAt: late},
+		{ComicID: "unread", CurrentPage: 20, TotalPages: 20, ReadAt: late},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.BatchDeleteProgress([]string{"c1", "old"}, late); err != nil {
+		t.Fatal(err)
+	}
+	if page("c1") != 8 || page("old") != 8 || page("unread") != 20 {
+		t.Errorf("late marks: c1 %d, old %d, unread %d; want 8, 8, 20", page("c1"), page("old"), page("unread"))
+	}
+	if err := put("old", 3, late); !errors.Is(err, ErrStaleWrite) {
+		t.Errorf("a late page over a place without a time: %v", err)
+	}
+
+	// A place without a time counts from when it arrived.
+	s.db.Exec(`UPDATE reading_progress SET updated_at = datetime('now', '-3 hours') WHERE comic_id = 'old'`)
+	if err := put("old", 9, late); err != nil || page("old") != 9 {
+		t.Errorf("a newer page over a place without a time: %v, page %d", err, page("old"))
+	}
+
+	// Marked half an hour ago: newer than the place.
+	if err := s.BatchDeleteProgress([]string{"c1"}, ms(-30*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if page("c1") != -1 {
+		t.Error("a newer Mark as Unread didn't apply")
+	}
+	// Without a time, as older versions of SpinRack send it, it always applies.
+	if err := s.BatchDeleteProgress([]string{"old"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if page("old") != -1 {
+		t.Error("Mark as Unread from an older version didn't apply")
+	}
+
+	// A device whose clock is a year ahead doesn't block everything after.
+	put("ahead", 4, ms(365*24*time.Hour))
+	time.Sleep(5 * time.Millisecond)
+	if err := put("ahead", 5, ms(0)); err != nil || page("ahead") != 5 {
+		t.Errorf("after a wrong clock: %v, page %d", err, page("ahead"))
 	}
 }

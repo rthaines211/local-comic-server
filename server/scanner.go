@@ -202,7 +202,7 @@ func scanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 			ss.EndSeriesScan() // RescanSeries says how it went
 		} else if ss != nil {
 			ss.AddLog("ERROR", msg)
-			ss.FinishScan(admin.ScanResult{Failed: true})
+			ss.FailScan(scanFailure(err))
 		}
 		return err
 	}
@@ -375,7 +375,7 @@ func scanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 			skip(root, err)
 			walk.away = append(walk.away, root)
 			usable--
-			rootErr = fmt.Errorf("scanner: root %s unreadable: %w", root, err)
+			rootErr = &rootError{root, err}
 			continue
 		}
 		walk.roots = append(walk.roots, resolved)
@@ -384,6 +384,7 @@ func scanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 			skip(root, errRootMoved)
 			walk.away = append(walk.away, resolved)
 			usable--
+			rootErr = &rootError{root, errRootMoved}
 			continue
 		}
 		walkedOn[root] = dev
@@ -806,7 +807,7 @@ func scanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 				// Its series stay as they are; the other folders go on.
 				if !lost[place] && isRoot[filepath.Clean(place)] {
 					usable--
-					rootErr = fmt.Errorf("scanner: root %s: %w", place, errDriveLost)
+					rootErr = &rootError{place, errDriveLost}
 				}
 				lost[place] = true
 				if ss != nil {
@@ -1000,6 +1001,11 @@ func scanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		log.Printf("scanner: reading titles and dates: %v", err)
 	}
 
+	if root := noRootLeft(comicDirs, walkedOn); root != "" {
+		// Every folder went away meanwhile: what is listed is what was, and
+		// nobody should read that as "no changes".
+		return abort("aborting: drive appears unavailable", &rootError{root, errDriveLost})
+	}
 	if err := st.SaveLeftOut(leftOut, func(path string) bool {
 		return slices.ContainsFunc(skipped, func(d string) bool { return inside(path, d) })
 	}); err != nil {

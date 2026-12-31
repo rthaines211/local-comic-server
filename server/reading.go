@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -69,10 +70,15 @@ type BatchReadingItem struct {
 	ComicID     string `json:"comic_id"`
 	CurrentPage int    `json:"current_page"`
 	TotalPages  int    `json:"total_pages"`
+	ReadAt      *int64 `json:"read_at"`
 }
 
 type BatchReadingRequest struct {
 	Items []BatchReadingItem `json:"items"`
+	// When the marks were made (unix ms), for items without their own. Send it
+	// for marks made offline: one older than the stored place is skipped.
+	// Without it they were made just now.
+	ReadAt *int64 `json:"read_at"`
 }
 
 func (s *Server) HandleBatchReading(w http.ResponseWriter, r *http.Request) {
@@ -87,6 +93,7 @@ func (s *Server) HandleBatchReading(w http.ResponseWriter, r *http.Request) {
 			ComicID:     item.ComicID,
 			CurrentPage: item.CurrentPage,
 			TotalPages:  item.TotalPages,
+			ReadAt:      cmp.Or(item.ReadAt, req.ReadAt),
 		}
 	}
 	if err := s.Store.BatchUpsertProgress(items); err != nil {
@@ -99,17 +106,19 @@ func (s *Server) HandleBatchReading(w http.ResponseWriter, r *http.Request) {
 
 type BatchDeleteReadingRequest struct {
 	ComicIDs []string `json:"comic_ids"`
+	ReadAt   *int64   `json:"read_at"` // as in BatchReadingRequest
 }
 
 // HandleBatchDeleteReading deletes progress records (mark-series-unread).
-// Explicit user intent: bypasses the read_at staleness check by design.
+// Without read_at it always applies: a version of SpinRack from before it sent
+// one can't say how old a mark is.
 func (s *Server) HandleBatchDeleteReading(w http.ResponseWriter, r *http.Request) {
 	var req BatchDeleteReadingRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid JSON")
 		return
 	}
-	if err := s.Store.BatchDeleteProgress(req.ComicIDs); err != nil {
+	if err := s.Store.BatchDeleteProgress(req.ComicIDs, req.ReadAt); err != nil {
 		writeInternalError(w, err)
 		return
 	}
