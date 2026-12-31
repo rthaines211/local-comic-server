@@ -67,6 +67,9 @@ type ScanSnapshot struct {
 	SkippedFolders    []SkippedFolder `json:"skipped_folders"`
 	// What the last scan found, null when none went well since the start.
 	Found *ScanFound `json:"found"`
+	// Comics the last scan left because they were still being copied. There is
+	// another scan soon.
+	StillCopying int `json:"still_copying"`
 }
 
 // MaxUnreadable keeps the status small: it is asked for every few seconds.
@@ -97,6 +100,7 @@ type ScanState struct {
 	logEntries       []ScanLogEntry
 	skipped          []SkippedFolder
 	found            *ScanFound
+	copying          int
 
 	// organizeRunning mirrors Admin.organizeRunning so the scanner (which has
 	// no reference to Admin) can refuse to start while an organize apply is
@@ -184,6 +188,7 @@ func (ss *ScanState) StartScan() {
 	ss.total = 0
 	ss.logEntries = nil
 	ss.skipped = nil
+	ss.copying = 0
 	ss.lastProgress = time.Time{}
 	ss.mu.Unlock()
 	ss.Events.Publish("scan.started", map[string]any{})
@@ -218,6 +223,21 @@ func (ss *ScanState) progressLocked() (scanned, total int, ok bool) {
 	}
 	ss.lastProgress = now
 	return ss.scanned, ss.total, true
+}
+
+// SetCopying notes how many comics this scan left because they were still being
+// copied.
+func (ss *ScanState) SetCopying(n int) {
+	ss.mu.Lock()
+	ss.copying = n
+	ss.mu.Unlock()
+}
+
+// Copying is how many comics the last scan left like that.
+func (ss *ScanState) Copying() int {
+	ss.mu.RLock()
+	defer ss.mu.RUnlock()
+	return ss.copying
 }
 
 // AddSkipped names a folder this scan couldn't read.
@@ -290,5 +310,6 @@ func (ss *ScanState) Snapshot() ScanSnapshot {
 		UnreadableFolders: folders,
 		SkippedFolders:    append([]SkippedFolder{}, ss.skipped...),
 		Found:             ss.found,
+		StillCopying:      ss.copying,
 	}
 }

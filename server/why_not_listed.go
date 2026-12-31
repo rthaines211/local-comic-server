@@ -38,6 +38,7 @@ const (
 	whySameIssue   = "same_issue"
 	whySameFile    = "same_file"
 	whyOtherRun    = "other_run"
+	whyCopying     = "copying"
 	whyScanning    = "scanning"
 	whyNotScanned  = "not_scanned"
 	whyEmptyFolder = "empty_folder"
@@ -178,6 +179,9 @@ func (s *Server) whyComicNotListed(path, root string) (notListed, error) {
 		if _, problem, err := s.Store.FileRead(id); err == nil && problem != "" {
 			out.Code = problem
 			out.Text = fmt.Sprintf("This is in the library, in %s, but it can't be opened. %s", out.Series, problemText(problem, path))
+			if problem == archive.Incomplete {
+				out.Text = fmt.Sprintf("This is in the library, in %s. %s", out.Series, problemText(problem, path))
+			}
 		}
 		return out, nil
 	}
@@ -247,6 +251,9 @@ func (s *Server) whyComicNotListed(path, root string) (notListed, error) {
 	}
 	if s.Admin != nil && s.Admin.ScanState != nil && s.Admin.ScanState.IsScanning() {
 		return because(whyScanning, "LCS is looking through your comics folders now. Look again when it is done.")
+	}
+	if !allThere(path) {
+		return because(whyCopying, "This comic isn't complete yet. If it is still being copied, LCS lists it by itself soon after. If not, replace it with a complete copy.")
 	}
 	return because(whyNotScanned, "LCS hasn't listed this comic yet. Scan again, and it should appear.")
 }

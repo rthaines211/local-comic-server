@@ -370,6 +370,17 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		return abort("aborting: no comics folder can be read", rootErr)
 	}
 
+	entries, copying, err := waitForCopies(st, entries, seen, times)
+	if err != nil {
+		return abort("aborting: cannot read the database", fmt.Errorf("scanner: files being copied: %w", err))
+	}
+	if ss != nil {
+		ss.SetCopying(copying)
+		if copying > 0 {
+			ss.AddLog("INFO", stillCopying(copying))
+		}
+	}
+
 	gone, err := lostMounts(st, walkedOn, skipped)
 	if err != nil {
 		return abort("aborting: cannot read the database", fmt.Errorf("scanner: drives inside library folders: %w", err))

@@ -100,12 +100,16 @@ func TestDamagedCB7AndCBT(t *testing.T) {
 	useCBRCache(t, t.TempDir())
 	for _, fixture := range []string{"solid.cb7", "copy.cb7", "ustar.cbt"} {
 		b, _ := os.ReadFile("testdata/" + fixture)
+		n := len(b) / 3
+		if fixture == "ustar.cbt" {
+			n = 1800 // in the first page: later, the pages before it open
+		}
 		cut := filepath.Join(t.TempDir(), "cut"+filepath.Ext(fixture))
-		write(t, cut, b[:len(b)/3])
+		write(t, cut, b[:n])
 		if r, err := Open(cut); err == nil {
 			t.Errorf("%s cut short: %d pages, no error", fixture, r.PageCount())
 		}
-		wantKept(t, cut, b[:len(b)/3])
+		wantKept(t, cut, b[:n])
 
 		if fixture == "ustar.cbt" {
 			continue // a tar has no checksums for its files

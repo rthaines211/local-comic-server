@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rthaines211/gutter-server/archive"
 	"github.com/rthaines211/gutter-server/internal/testpdf"
@@ -36,10 +37,10 @@ func addZip(t *testing.T, path string, names ...string) {
 		w.Write([]byte(n))
 	}
 	zw.Close()
-	putFile(t, path, b.String())
+	putText(t, path, b.String())
 }
 
-func putFile(t *testing.T, path, data string) {
+func putText(t *testing.T, path, data string) {
 	t.Helper()
 	os.MkdirAll(filepath.Dir(path), 0o755)
 	if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
@@ -54,20 +55,20 @@ func TestWhyNotListed(t *testing.T) {
 	addComic(t, root, "Saga/Saga 002.cbz", "b")
 	copyFixture(t, "test.cbz", at("Saga/Saga 003.cbz"))
 	copyFixture(t, "locked.pdf", at("Saga/Saga 003.pdf"))
-	putFile(t, at("Saga/Saga 004.cbz"), "<html>404</html>")
-	putFile(t, at("Saga/Saga 005.7z"), "7z")
+	putText(t, at("Saga/Saga 004.cbz"), "<html>404</html>")
+	putText(t, at("Saga/Saga 005.7z"), "7z")
 	addZip(t, at("Saga/taxes.zip"), "2023.pdf", "2024.pdf")
 	addZip(t, at("Saga/Saga 012.zip"), "1.jpg", "2.jpg")
 	addZip(t, at("Saga/Saga 013.cbr"), "1.jpg", "2.jpg")
 	addZip(t, at("Saga/Saga 013.cbz"), "1.jpg", "2.jpg")
-	putFile(t, at("Saga/Saga 014.part1.rar"), "Rar!")
+	putText(t, at("Saga/Saga 014.part1.rar"), "Rar!")
 	testpdf.WriteText(t, at("Saga/bill.pdf"), 3, 30)
-	putFile(t, at("Saga/Saga 006.cbz.crdownload"), "PK")
-	putFile(t, at("Saga/cover.jpg"), "x")
-	putFile(t, at("Saga/notes.txt"), "x")
-	putFile(t, at("Saga/novel.mobi"), "x")
-	putFile(t, at("Saga/.Saga 007.cbz.icloud"), "x")
-	putFile(t, at("Saga/._Saga 001.cbz"), "x")
+	putText(t, at("Saga/Saga 006.cbz.crdownload"), "PK")
+	putText(t, at("Saga/cover.jpg"), "x")
+	putText(t, at("Saga/notes.txt"), "x")
+	putText(t, at("Saga/novel.mobi"), "x")
+	putText(t, at("Saga/.Saga 007.cbz.icloud"), "x")
+	putText(t, at("Saga/._Saga 001.cbz"), "x")
 	addComic(t, root, ".old/Saga 008.cbz", "c")
 	addComic(t, root, "#recycle/Saga 009.cbz", "d")
 	// Rook: Exodus and Rook Exodus are one series, and both have a number 1.
@@ -78,7 +79,7 @@ func TestWhyNotListed(t *testing.T) {
 	addComic(t, root, "Batman/Batman 001 (2011).cbz", "h")
 	addComic(t, root, "Batman/Batman 002 (2011).cbz", "i")
 	addComic(t, second, "Batman/Batman 001 (2016).cbz", "j")
-	putFile(t, filepath.Join(elsewhere, "Saga 010.cbz"), "x")
+	putText(t, filepath.Join(elsewhere, "Saga 010.cbz"), "x")
 	mustScan(t, srv, root, second)
 	addComic(t, root, "Saga/Saga 011.cbz", "k") // after the scan
 
@@ -160,18 +161,18 @@ func TestWhyAFolderHasNoComics(t *testing.T) {
 	srv, root := newTestServer(t), t.TempDir()
 	at := func(rel string) string { return filepath.Join(root, rel) }
 	os.MkdirAll(at("Empty"), 0o755)
-	putFile(t, at("Pages/1/01.jpg"), "x")
-	putFile(t, at("Pages/1/02.jpg"), "x")
-	putFile(t, at("Pages/readme.txt"), "x")
+	putText(t, at("Pages/1/01.jpg"), "x")
+	putText(t, at("Pages/1/02.jpg"), "x")
+	putText(t, at("Pages/readme.txt"), "x")
 	addZip(t, at("Zips/taxes.zip"), "2024.pdf")
-	putFile(t, at("Zips/Saga 001.jpg"), "x")
-	putFile(t, at("Rars/Saga 001.rar"), "x")
-	putFile(t, at("Sevens/Saga 001.7z"), "x")
-	putFile(t, at("Papers/tax.docx"), "x")
-	putFile(t, at("Books/a.mobi"), "x")
-	putFile(t, at("Cloud/.Saga 001.cbz.icloud"), "x")
-	putFile(t, at("Bin/#recycle/Saga 001.cbz"), "x")
-	putFile(t, at("Junk/.DS_Store"), "x")
+	putText(t, at("Zips/Saga 001.jpg"), "x")
+	putText(t, at("Rars/Saga 001.rar"), "x")
+	putText(t, at("Sevens/Saga 001.7z"), "x")
+	putText(t, at("Papers/tax.docx"), "x")
+	putText(t, at("Books/a.mobi"), "x")
+	putText(t, at("Cloud/.Saga 001.cbz.icloud"), "x")
+	putText(t, at("Bin/#recycle/Saga 001.cbz"), "x")
+	putText(t, at("Junk/.DS_Store"), "x")
 	addComics(t, root, "Saga/Saga 001.cbz")
 	mustScan(t, srv, root)
 	addComics(t, root, "New/New 001.cbz")
@@ -194,6 +195,20 @@ func TestWhyAFolderHasNoComics(t *testing.T) {
 		if got := why(t, srv, at(rel)); got.Code != want[0] || !strings.Contains(got.Text, want[1]) || got.Listed != (want[0] == whyListed) {
 			t.Errorf("%s: %+v, want %v", rel, got, want)
 		}
+	}
+}
+
+func TestWhyAComicIsStillBeingCopied(t *testing.T) {
+	srv, root := newTestServer(t), t.TempDir()
+	fresh, watch := freshFor, settleFor
+	SetSettling(2*time.Minute, time.Millisecond)
+	t.Cleanup(func() { SetSettling(fresh, watch) })
+	addComics(t, root, "Saga/Saga 001.cbz")
+	half := filepath.Join(root, "Saga/Saga 002.cbz")
+	putText(t, half, "PK\x03\x04 half")
+	mustScan(t, srv, root)
+	if n := why(t, srv, half); n.Listed || n.Code != whyCopying {
+		t.Errorf("%+v", n)
 	}
 }
 

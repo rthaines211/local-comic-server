@@ -26,15 +26,19 @@ func OpenFront(path string, n int) (Reader, error) {
 	}
 	var names []string
 	info := true // got it, or there is none
-	if err := walkCBR(path, func(name string, _ func(io.Writer) error) error {
+	last := ""   // the page at the end of the file
+	err := walkCBR(path, func(name string, _ func(io.Writer) error) error {
 		if isComicInfo(name) {
 			info = false
 		}
 		if isImageName(name) && !isMacJunk(name) {
 			names = append(names, name)
+			last = name
 		}
 		return nil
-	}); err != nil {
+	})
+	cut := errors.Is(err, ErrIncomplete)
+	if err != nil && (!cut || len(names) == 0) {
 		return nil, err
 	}
 	sort.SliceStable(names, func(i, j int) bool { return PageLess(names[i], names[j]) })
@@ -43,7 +47,7 @@ func OpenFront(path string, n int) (Reader, error) {
 	r := &frontReader{names: names, pages: map[string][]byte{}}
 	got := map[string]bool{}
 	enough := errors.New("enough")
-	err := walkCBR(path, func(name string, write func(io.Writer) error) error {
+	err = walkCBR(path, func(name string, write func(io.Writer) error) error {
 		if !isComicInfo(name) && !slices.Contains(names, name) {
 			return nil
 		}
@@ -51,8 +55,12 @@ func OpenFront(path string, n int) (Reader, error) {
 		err := write(&b)
 		switch {
 		case isComicInfo(name):
-			r.info, info = b.Bytes(), true
-		case err == nil:
+			if info = true; err == nil {
+				r.info = b.Bytes()
+			}
+		case err != nil && cut && name == last: // cut off itself, so it isn't shown
+			r.names = slices.DeleteFunc(slices.Clone(r.names), func(n string) bool { return n == name })
+		case err == nil || showsStill(b.Bytes(), err):
 			r.pages[name] = b.Bytes()
 		}
 		if !isComicInfo(name) {
@@ -65,6 +73,9 @@ func OpenFront(path string, n int) (Reader, error) {
 	})
 	if err != nil && !errors.Is(err, enough) && len(r.pages) == 0 {
 		return nil, err
+	}
+	if cut && len(r.names) == 0 {
+		return nil, errors.New("cut off in its first page")
 	}
 	return r, nil
 }
