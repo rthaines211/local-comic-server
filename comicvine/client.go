@@ -101,10 +101,15 @@ type envelope struct {
 // api_key is appended after the cache key is computed so cache files are
 // key-independent. Only status_code==1 envelopes are cached.
 func (c *Client) get(path string, params url.Values) (*envelope, error) {
+	return c.fetch(path, params, false)
+}
+
+// fetch is get; fresh skips the cached answer, and replaces it.
+func (c *Client) fetch(path string, params url.Values, fresh bool) (*envelope, error) {
 	cacheKey := sha256.Sum256([]byte(path + "?" + params.Encode()))
 	cachePath := filepath.Join(c.cacheDir, hex.EncodeToString(cacheKey[:])+".json")
 	body, err := os.ReadFile(cachePath)
-	cached := err == nil
+	cached := err == nil && !fresh
 	if !cached {
 		c.limiter.wait()
 		params.Set("api_key", c.apiKey)
@@ -247,6 +252,16 @@ type rawIssue struct {
 }
 
 func (c *Client) ListVolumeIssues(volumeID int) ([]Issue, error) {
+	return c.listVolumeIssues(volumeID, false)
+}
+
+// RefreshVolumeIssues is ListVolumeIssues as ComicVine has it now: the cached
+// answer never expires, so it lacks what came out since.
+func (c *Client) RefreshVolumeIssues(volumeID int) ([]Issue, error) {
+	return c.listVolumeIssues(volumeID, true)
+}
+
+func (c *Client) listVolumeIssues(volumeID int, fresh bool) ([]Issue, error) {
 	var all []Issue
 	for offset := 0; ; offset += 100 {
 		params := url.Values{
@@ -256,7 +271,7 @@ func (c *Client) ListVolumeIssues(volumeID int) ([]Issue, error) {
 			"limit":      {"100"},
 			"offset":     {strconv.Itoa(offset)},
 		}
-		env, err := c.get("/issues/", params)
+		env, err := c.fetch("/issues/", params, fresh)
 		if err != nil {
 			return nil, err
 		}

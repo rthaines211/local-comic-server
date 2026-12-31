@@ -204,3 +204,28 @@ func TestOutageIsTold(t *testing.T) {
 		t.Errorf("no connection: %v", err)
 	}
 }
+
+// A cached list of issues never expires, so looking a series up again has to
+// go past it, and leave the new list for the next ListVolumeIssues.
+func TestRefreshVolumeIssuesSkipsTheCache(t *testing.T) {
+	var asked atomic.Int32
+	c, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, issuesFixture(int(asked.Add(1))-1, 1))
+	}))
+	number := func(list func(int) ([]Issue, error)) string {
+		t.Helper()
+		issues, err := list(7)
+		if err != nil || len(issues) != 1 {
+			t.Fatalf("%v, %v", issues, err)
+		}
+		return issues[0].Number
+	}
+	for i, step := range []struct {
+		list func(int) ([]Issue, error)
+		want string
+	}{{c.ListVolumeIssues, "1"}, {c.ListVolumeIssues, "1"}, {c.RefreshVolumeIssues, "2"}, {c.ListVolumeIssues, "2"}} {
+		if got := number(step.list); got != step.want {
+			t.Errorf("step %d: issue %s, want %s", i, got, step.want)
+		}
+	}
+}

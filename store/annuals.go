@@ -304,24 +304,6 @@ func (s *Store) ShownIssueIDs(seriesID string) ([]string, error) {
 		OR series_id IN (SELECT annual_id FROM series_annuals WHERE parent_id = ?1) ORDER BY series_id = ?1 DESC, series_id, position`, seriesID)
 }
 
-// ListFileDates returns when issues came out as their own files say
-// (YYYY-MM or YYYY; "" = the file doesn't say). An issue whose file hasn't
-// been asked is absent.
-func (s *Store) ListFileDates(seriesID string) (map[string]string, error) {
-	rows, err := s.db.Query(`SELECT d.issue_id, d.date FROM issue_file_dates d JOIN issues i ON i.id = d.issue_id WHERE i.series_id = ?`, seriesID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	return scanPairs(rows)
-}
-
-func (s *Store) SetFileDate(issueID, date string) error {
-	_, err := s.db.Exec(`INSERT INTO issue_file_dates (issue_id, date) VALUES (?, ?)
-		ON CONFLICT(issue_id) DO UPDATE SET date = excluded.date`, issueID, date)
-	return err
-}
-
 // SetReadAfter records where the user reads an annual: after issue `after`,
 // after the last regular issue (ReadAtEnd), or with "" when it came out.
 func (s *Store) SetReadAfter(issueID, after string) error {

@@ -15,19 +15,20 @@ type IssueHit struct {
 var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 
 // SearchIssues returns issues where every word of q appears in the series
-// name, number, filename or enriched title (case-insensitive).
+// name, number, filename or title (case-insensitive).
 func (s *Store) SearchIssues(q string, limit int) ([]IssueHit, error) {
 	words := strings.Fields(strings.ToLower(q))
 	if len(words) == 0 {
 		return nil, nil
 	}
-	query := `SELECT i.id, i.series_id, se.name, i.number, i.filename, coalesce(e.title, '')
+	query := `SELECT i.id, i.series_id, se.name, i.number, i.filename, ` + issueTitle + `
 		FROM issues i JOIN series se ON se.id = i.series_id
 		LEFT JOIN issue_enrichment e ON e.issue_id = i.id
+		LEFT JOIN issue_file_dates f ON f.issue_id = i.id
 		WHERE 1=1`
 	var args []any
 	for _, w := range words {
-		query += ` AND lower(se.name || ' ' || i.number || ' ' || i.filename || ' ' || coalesce(e.title, '')) LIKE '%' || ? || '%' ESCAPE '\'`
+		query += ` AND lower(se.name || ' ' || i.number || ' ' || i.filename || ' ' || ` + issueTitle + `) LIKE '%' || ? || '%' ESCAPE '\'`
 		args = append(args, likeEscaper.Replace(w))
 	}
 	query += ` ORDER BY se.name, i.position LIMIT ?`

@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 )
@@ -162,6 +163,30 @@ func (s *Store) ReplaceIssues(seriesID string, issues []Issue) error {
 		return err
 	}
 	defer tx.Rollback()
+
+	// A comic that is new to a matched series has to be looked up.
+	known := map[string]bool{}
+	rows, err := tx.Query(`SELECT id FROM issues WHERE series_id = ?`, seriesID)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		known[id] = true
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if slices.ContainsFunc(issues, func(i Issue) bool { return !known[i.ID] }) {
+		if err := refreshMatchTx(tx, seriesID); err != nil {
+			return err
+		}
+	}
 
 	// UPSERT each scanned issue. On conflict only update filename, position and
 	// the owning series (a volume folder can leave a joined series), so that

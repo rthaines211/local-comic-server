@@ -20,6 +20,7 @@ type VineClient interface {
 	FindVolumes(query string, limit int) ([]comicvine.Volume, error)
 	GetVolume(id int) (*comicvine.VolumeDetail, error)
 	ListVolumeIssues(volumeID int) ([]comicvine.Issue, error)
+	RefreshVolumeIssues(volumeID int) ([]comicvine.Issue, error)
 	Available() int
 }
 
@@ -120,7 +121,10 @@ func (w *Worker) processOne() (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		return added > 0, nil
+		if added > 0 {
+			return true, nil
+		}
+		return w.refreshOne(now)
 	}
 	if state.ChosenVolumeID == 0 && w.Client.Available() < peopleReserve {
 		return false, nil
@@ -301,29 +305,8 @@ func (w *Worker) save(seriesID string, vd *comicvine.VolumeDetail, vines []comic
 		return err
 	}
 
-	byNumber := make(map[string]comicvine.Issue, len(vines))
-	for _, vi := range vines {
-		byNumber[NormalizeIssueNumber(vi.Number)] = vi
-	}
-	dbIssues, err := w.Store.ListIssues(seriesID)
-	if err != nil {
+	if _, _, err := w.saveIssues(seriesID, vd.Name, vines, false); err != nil {
 		return err
-	}
-	for _, di := range dbIssues {
-		vi, ok := byNumber[NormalizeIssueNumber(di.Number)]
-		if !ok {
-			continue // unmatched issues stay un-enriched, by design
-		}
-		if err := w.Store.UpsertIssueEnrichment(store.IssueEnrichment{
-			IssueID:    di.ID,
-			VineID:     vi.ID,
-			Title:      vi.Title,
-			Summary:    vi.Summary,
-			CoverDate:  vi.CoverDate,
-			EnrichedAt: now,
-		}); err != nil {
-			return err
-		}
 	}
 
 	if err := w.Store.SetEnrichmentStatus(seriesID, "enriched"); err != nil {
