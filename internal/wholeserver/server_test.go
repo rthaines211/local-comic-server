@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -72,19 +73,27 @@ func start(t *testing.T, data string, folders ...string) *server {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return run(t, path, data, nil, folders...)
+}
+
+// run is start for any server program, with more settings.
+func run(t *testing.T, path, data string, more map[string]any, folders ...string) *server {
+	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	port := l.Addr().(*net.TCPAddr).Port
 	l.Close()
-	config, _ := json.Marshal(map[string]any{ // which is YAML too
+	settings := map[string]any{
 		"port":               port,
 		"comic_dirs":         folders,
 		"db_path":            filepath.Join(data, "gutter.db"),
 		"cover_dir":          filepath.Join(data, "covers"),
 		"writeback_disabled": true,
-	})
+	}
+	maps.Copy(settings, more)
+	config, _ := json.Marshal(settings) // which is YAML too
 	configPath := filepath.Join(data, "config.yaml")
 	if err := os.WriteFile(configPath, config, 0o600); err != nil {
 		t.Fatal(err)
@@ -214,6 +223,7 @@ type issue struct {
 	Name     string `json:"name"`
 	Number   string `json:"number"`
 	Series   string `json:"-"`
+	SeriesID string `json:"-"`
 	CoverURL string `json:"cover_url"`
 }
 
@@ -231,7 +241,7 @@ func (s *server) library(t *testing.T) (issues []issue) {
 		}
 		s.get(t, "/library/"+url.PathEscape(sr.ID), &detail)
 		for _, is := range detail.Issues {
-			is.Series = sr.Name
+			is.Series, is.SeriesID = sr.Name, sr.ID
 			issues = append(issues, is)
 		}
 	}

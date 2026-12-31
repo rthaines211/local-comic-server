@@ -1,5 +1,5 @@
 # ---- builder ----
-FROM golang:1.26-alpine AS builder
+FROM golang:1.26.12-alpine AS builder
 RUN apk add --no-cache gcc musl-dev linux-headers
 ARG VERSION=dev
 WORKDIR /src
