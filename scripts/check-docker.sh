@@ -111,7 +111,7 @@ is "The right password opens the library" "$(code -u x:check-pass "$U/library")"
 pages "Without PUID"
 save
 is "Without PUID it runs as before" "$(docker exec "$RUN-plain" stat -c %u /proc/1)" 0
-if ask "$U/" | grep -q 'github.com/rthaines211/local-comic-server'; then ok "The status page links to the code"; else no "The status page links to the code"; fi
+if ask "$U/" | grep -q 'github.com/rthaines211/local-comic-server/tree/[0-9a-f]\{40\}"'; then ok "The status page links to the code of this version"; else no "The status page links to the code of this version"; fi
 docker exec "$RUN-plain" cat /usr/share/licenses/gutter/LICENSES.txt >"$W/licenses" || true
 missing=$(docker exec "$RUN-plain" cat /usr/local/bin/gutter >"$W/gutter" && go version -m "$W/gutter" | awk '$1 == "dep" { print $2 }' |
 	while read -r m; do grep -qF "=== $m" "$W/licenses" || echo "$m"; done)
