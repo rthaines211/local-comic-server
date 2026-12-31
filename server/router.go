@@ -24,14 +24,16 @@ type Server struct {
 	Covers     *CoverKeeper // nil in tests: a saved cover stays as it is
 	BubblesDir string       // bubble-zoom sidecars written by hostjob/bubbles; "" disables
 	Admin      *admin.Admin
-	Rescan     func() // scan + pipeline; HandleRefreshLibrary uses it when set
-	Enrichment *enrichment.Worker
-	Creators   *creators.Index // nil when localcv isn't configured
-	ocrRunner  ocr.PageOCR
-	detectOnce sync.Once
-	detectReg  *detectRegistry
-	remoteOnce sync.Once
-	remoteHubV *remoteHub
+	// RescanSeries starts a scan of one series; false when one is running.
+	RescanSeries func(id string) bool
+	Rescan       func() // scan + pipeline; HandleRefreshLibrary uses it when set
+	Enrichment   *enrichment.Worker
+	Creators     *creators.Index // nil when localcv isn't configured
+	ocrRunner    ocr.PageOCR
+	detectOnce   sync.Once
+	detectReg    *detectRegistry
+	remoteOnce   sync.Once
+	remoteHubV   *remoteHub
 
 	// PushSecret gates /devices; "" means push is off and they 404.
 	PushSecret string
@@ -127,9 +129,11 @@ func (s *Server) routes() []route {
 		{"GET /library/refresh/status", s.HandleScanStatus},
 		{"PUT /library/{id}/annual-of", s.HandlePutAnnualOf},
 		{"DELETE /library/{id}/annual-of", s.HandleDeleteAnnualOf},
+		{"GET /library/why", s.HandleWhyNotListed},
 		{"GET /library/{id}", s.HandleGetSeries},
 		{"GET /library", s.HandleListLibrary},
 		{"POST /library/refresh", s.HandleRefreshLibrary},
+		{"POST /library/{id}/refresh", s.HandleRescanSeries},
 		{"GET /collections", s.HandleListCollections},
 		{"POST /collections", s.HandleCreateCollection},
 		{"PUT /collections/{id}", s.HandleUpdateCollection},
