@@ -4,6 +4,13 @@
 
 ### New
 
+- **Search without accents.** "asterix" finds "Astérix", and "lodz" finds "Łódź",
+  in LCS's own search, OPDS and Claude. The same goes for matching, where
+  "Œdipus" is "Oedipus" now, and "Sandman, The" is "The Sandman".
+- **One spelling for a publisher.** Viz Media and VIZ Media are "Viz", Titan is
+  "Titan Comics", Oni is "Oni Press", and so on for some thirty publishers, so
+  that each has one section and one filter. A smart list saved with another
+  spelling keeps working.
 - **Comics that were cut off open.** A CBZ, CBR or CBT whose download stopped
   halfway shows the pages that arrived in full, and is listed as incomplete
   instead of damaged. Put the complete file in its place and your reading place,

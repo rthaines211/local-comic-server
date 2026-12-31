@@ -193,11 +193,24 @@ func SeriesTitle(folder string, filenames []string) string {
 }
 
 // afterTitle returns what follows title at the start of name. Only letters and
-// digits are compared, word by word. A title that ends in a number with a
-// leading zero can be a folder named after one issue ("Batman 001"): then it
-// counts only when another number follows ("James Bond 007 012").
+// digits are compared, word by word, in their plain form. A title that ends in a
+// number with a leading zero can be a folder named after one issue ("Batman
+// 001"): then it counts only when another number follows ("James Bond 007 012").
+// "Sandman, The" is also followed in "The Sandman 001" and "Sandman 001".
 func afterTitle(name, title string) (rest string, ok bool) {
-	words := Words(title)
+	if rest, ok = afterWords(name, Words(title)); ok {
+		return rest, true
+	}
+	if the := ArticleFirst(title); the != title {
+		words := Words(the)
+		if rest, ok = afterWords(name, words); !ok && len(words) > 1 {
+			rest, ok = afterWords(name, words[1:])
+		}
+	}
+	return rest, ok
+}
+
+func afterWords(name string, words []string) (rest string, ok bool) {
 	if len(words) == 0 {
 		return "", false
 	}
@@ -208,7 +221,7 @@ func afterTitle(name, title string) (rest string, ok bool) {
 		if end < 0 {
 			end = len(rest)
 		}
-		if !strings.EqualFold(rest[:end], w) {
+		if Fold(rest[:end]) != w {
 			return "", false
 		}
 		rest = rest[end:]
@@ -221,8 +234,8 @@ func afterTitle(name, title string) (rest string, ok bool) {
 
 func notWord(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !unicode.IsMark(r) }
 
-// Words are the words of a title in lower case, without punctuation.
-func Words(title string) []string { return strings.FieldsFunc(strings.ToLower(title), notWord) }
+// Words are the words of a title in plain lowercase letters, without punctuation.
+func Words(title string) []string { return strings.FieldsFunc(Fold(title), notWord) }
 
 // TrimNumber strips leading zeros while keeping decimals intact
 // ("004" → "4", "012.5" → "12.5", "0" → "0").

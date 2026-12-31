@@ -77,7 +77,7 @@ func plain(name, series string) (s string, year int) {
 	s = albumRe.ReplaceAllStringFunc(s, func(all string) string {
 		m := albumRe.FindStringSubmatch(all)
 		for _, w := range inTitle {
-			if w == strings.ToLower(strings.TrimRight(m[3], ".°º")) || w == "t"+m[2] {
+			if w == Fold(strings.TrimRight(m[3], ".°º")) || w == "t"+m[2] {
 				return all
 			}
 		}

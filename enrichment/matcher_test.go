@@ -14,6 +14,10 @@ func TestNormalizeName(t *testing.T) {
 		"Paper Girls v3":           "paper girls",
 		"Ms. Marvel: Beyond Limit": "ms marvel beyond limit",
 		"  Hellboy   ":             "hellboy",
+		"Łódź (2019)":              "lodz",
+		"Œdipus":                   "oedipus",
+		"Sandman, The (1989)":      "sandman",
+		"Schtroumpfs, Les":         "les schtroumpfs",
 	}
 	for in, want := range cases {
 		if got := NormalizeName(in); got != want {
