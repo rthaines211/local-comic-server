@@ -289,7 +289,7 @@ func main() {
 	adm.Vine = srv.Enrichment
 	adm.NewWritebackWorker = func() admin.WritebackRunner {
 		snap := cfg.Snapshot() // the console's folder handlers edit cfg live
-		return writeback.New(db, snap.ComicDirs, snap.CoverDir, 500*time.Millisecond, adm)
+		return writeback.New(db, db.WithAliases(snap.ComicDirs), snap.CoverDir, 500*time.Millisecond, adm)
 	}
 
 	// Local, not cfg: a console Save must never persist the read-only probe.

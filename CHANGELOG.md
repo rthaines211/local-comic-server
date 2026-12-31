@@ -9,6 +9,9 @@
   port is taken, a folder can't be opened.
 - **The log holds what matters.** The status checks that apps make every few
   seconds are left out, unless one fails.
+- **Comics you own twice.** The browser page lists comics that are there more than
+  once in your folders, with their sizes, so you can clear space yourself. LCS
+  deletes nothing.
 - **The server's own page shows an address that works.** Opened on the computer
   LCS runs on, it told you to type `localhost` into your iPad. Now it shows the
   computer's address on your network. Its App Store and website links are
@@ -384,6 +387,8 @@
   no page opened until a restart.
 - **A scan's log keeps its newest lines.** With more than 100 series, the last line
   and late warnings were thrown away.
+- **Finder aliases to comics folders are followed** on a Mac, as links are. Its
+  series stay when the drive that the alias leads to is away.
 - **Other websites can't show LCS inside a page of theirs**, where a hidden button
   could change your library.
 - **A scan no longer drops a series' comics while LCS is busy.** When a scan, the

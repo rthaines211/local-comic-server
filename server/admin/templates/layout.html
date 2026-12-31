@@ -44,6 +44,9 @@
           {{icon "folder" 18}} <span style="flex:1">Organize</span>
         </a>
         {{end}}
+        <a href="/_admin/duplicates" class="nav-item {{if eq .ActivePage "duplicates"}}active{{end}}">
+          {{icon "copy" 18}} <span style="flex:1">Owned twice</span>
+        </a>
         <a href="/_admin/activity" class="nav-item {{if eq .ActivePage "activity"}}active{{end}}">
           {{icon "log" 18}} <span style="flex:1">Activity</span>
         </a>

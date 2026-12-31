@@ -171,3 +171,29 @@ func TestInspectReadsDetails(t *testing.T) {
 		}
 	}
 }
+
+func TestInspectCountsPages(t *testing.T) {
+	files, err := filepath.Glob(filepath.Join("testdata", "*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	counted := 0
+	for _, path := range files {
+		_, pages, err := InspectPages(path)
+		if err != nil {
+			continue
+		}
+		r, err := Open(path)
+		if err != nil {
+			continue
+		}
+		if n := r.PageCount(); pages != n {
+			t.Errorf("%s: %d pages, the reader has %d", path, pages, n)
+		}
+		counted++
+		r.Close()
+	}
+	if counted < 8 {
+		t.Errorf("only %d comics counted", counted)
+	}
+}

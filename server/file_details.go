@@ -236,7 +236,7 @@ func readFileDetails(path string) (d store.FileDetails, ok bool) {
 	}
 	ch := make(chan result, 1)
 	go func() {
-		data, err := archive.Inspect(path)
+		data, pages, err := archive.InspectPages(path)
 		problem := ""
 		if err != nil {
 			if problem = whyNot(path, err); problem == missing || problem == driveAway || problem == driveStuck {
@@ -253,7 +253,7 @@ func readFileDetails(path string) (d store.FileDetails, ok bool) {
 			info = &metadata.ComicInfo{}
 		}
 		d := fileDetails(info)
-		d.Problem = problem
+		d.Problem, d.Pages = problem, pages
 		ch <- result{d, true}
 	}()
 	timeout := scanTimeoutFor(path)

@@ -17,7 +17,7 @@ import (
 )
 
 type Server struct {
-	ComicDirs  []string // at the start; ask comicDirs
+	ComicDirs  []string // at the start; ask comicDirs or chosenDirs
 	Store      *store.Store
 	Cache      *cache.LRU
 	CoverDir   string
@@ -52,6 +52,7 @@ type Server struct {
 	previews       previewGrowth
 	swaps          sync.Map // the comics that noticeSwap is busy with
 	pageCheck      pageCheck
+	twice          twiceCheck
 
 	// servedComics maps comic ID -> unix-nano time last served (page or
 	// download), for the enrichment app's active-file check.
@@ -89,9 +90,18 @@ func NewServer(comicDirs []string, store *store.Store, lru *cache.LRU) *Server {
 	}
 }
 
-// comicDirs is the comics folders as they are now: one can be added or removed
-// while the server runs.
+// comicDirs is every folder that comics can be in: the chosen ones and those that
+// Finder aliases lead to.
 func (s *Server) comicDirs() []string {
+	if s.Store == nil {
+		return s.chosenDirs()
+	}
+	return s.Store.WithAliases(s.chosenDirs())
+}
+
+// chosenDirs is the comics folders as they are now: one can be added or removed
+// while the server runs.
+func (s *Server) chosenDirs() []string {
 	if s.Admin != nil && s.Admin.Config != nil {
 		return s.Admin.Config.Snapshot().ComicDirs
 	}
@@ -150,6 +160,9 @@ func (s *Server) routes() []route {
 		{"GET /library/check", s.HandlePageCheck},
 		{"POST /library/check", s.HandleStartPageCheck},
 		{"DELETE /library/check", s.HandleStopPageCheck},
+		{"GET /library/duplicates", s.HandleTwice},
+		{"POST /library/duplicates", s.HandleStartTwice},
+		{"DELETE /library/duplicates", s.HandleStopTwice},
 		{"GET /collections", s.HandleListCollections},
 		{"POST /collections", s.HandleCreateCollection},
 		{"PUT /collections/{id}", s.HandleUpdateCollection},

@@ -4,13 +4,15 @@ import (
 	"database/sql"
 	"fmt"
 	"log"
+	"sync/atomic"
 	"time"
 
 	_ "github.com/mattn/go-sqlite3"
 )
 
 type Store struct {
-	db *sql.DB
+	db      *sql.DB
+	aliases atomic.Pointer[map[string]string] // as read by Aliases
 }
 
 func NewStore(dbPath string) (*Store, error) {
@@ -448,7 +450,7 @@ func migrate(db *sql.DB) error {
 	if err != nil {
 		return err
 	}
-	if _, err := db.Exec(removedSchema + looksSchema + copiesSchema + leftOutSchema + matchBeforeSchema + pageChecksSchema); err != nil {
+	if _, err := db.Exec(removedSchema + looksSchema + copiesSchema + leftOutSchema + aliasesSchema + matchBeforeSchema + pageChecksSchema); err != nil {
 		return err
 	}
 	if err := migrateAnnounced(db); err != nil {
@@ -526,6 +528,8 @@ func migrate(db *sql.DB) error {
 		// looked for yet.
 		"ALTER TABLE issue_file_dates ADD COLUMN vine_issue INTEGER",
 		"ALTER TABLE issue_file_dates ADD COLUMN vine_volume INTEGER NOT NULL DEFAULT 0",
+		// How many pages the file has, 0 = can't tell, NULL = not counted yet.
+		"ALTER TABLE issue_file_dates ADD COLUMN pages INTEGER",
 		// The story arcs the comic names, as JSON (store/filearcs.go), NULL = not
 		// looked for yet.
 		"ALTER TABLE issue_file_dates ADD COLUMN arcs TEXT",
