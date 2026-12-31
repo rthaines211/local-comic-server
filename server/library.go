@@ -337,16 +337,16 @@ func (s *Server) HandleGetSeries(w http.ResponseWriter, r *http.Request) {
 		if p := metadata.CanonicalPublisher(enrichment.Publisher); p != "" {
 			detail.Publisher = p
 		}
-		if w2 := creatorsByRole(creators, "writer"); w2 != "" {
+		if w2 := creatorsByJob(creators, store.WriterJob); w2 != "" {
 			detail.Writer = w2
 		}
-		if p := creatorsByRole(creators, "pencil", "artist"); p != "" {
+		if p := creatorsByJob(creators, store.PencillerJob); p != "" {
 			detail.Penciller = p
 		}
 		if enrichment.StartYear > 0 {
 			detail.Year = enrichment.StartYear
 		}
-		if enrichment.Genre != "" {
+		if typed, err := s.Store.GenresTyped(id); enrichment.Genre != "" && err == nil && !typed {
 			has := false
 			for _, g := range detail.Genres {
 				if strings.EqualFold(g, enrichment.Genre) {

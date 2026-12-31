@@ -19,7 +19,8 @@ type VineClient interface {
 	GetVolume(id int) (*comicvine.VolumeDetail, error)
 	ListVolumeIssues(volumeID int) ([]comicvine.Issue, error)
 	RefreshVolumeIssues(volumeID int) ([]comicvine.Issue, error)
-	Available() int
+	IssueVolume(issueID int) (int, error)
+	Available(comicvine.Kind) int
 }
 
 // Candidate is one review-queue entry, stored as JSON in
@@ -39,8 +40,12 @@ type Candidate struct {
 // (after a confirmed review); otherwise it polls every 5 minutes, which
 // also picks up series added by later scans.
 type Worker struct {
-	Store    *store.Store
-	Client   VineClient
+	Store  *store.Store
+	Client VineClient
+	// Reading is whether comics are being read for their details just now. The
+	// ones still to come may say what a series is, so it waits for them. Set it
+	// before Start; nil is never.
+	Reading  func() bool
 	writes   sync.Mutex // one match is saved at a time: the worker's or a person's
 	problem  atomic.Pointer[error]
 	wakes    atomic.Int64 // unix ms of the next look for work; 0 while working
@@ -53,7 +58,7 @@ func NewWorker(st *store.Store, c VineClient) *Worker {
 	return &Worker{Store: st, Client: c, kick: make(chan struct{}, 1), stop: make(chan struct{})}
 }
 
-// peopleReserve is how many of the hour's requests the worker leaves for a
+// peopleReserve is how many of the hour's requests of each kind the worker leaves for a
 // person's searches and picks.
 const peopleReserve = 20
 
@@ -143,7 +148,7 @@ func (w *Worker) Stop() { w.stopOnce.Do(func() { close(w.stop) }) }
 // work (caller should loop immediately), false when idle.
 func (w *Worker) processOne() (bool, error) {
 	now := time.Now().UnixMilli()
-	state, err := w.Store.NextQueuedEnrichment(now)
+	state, err := w.Store.NextQueuedEnrichment(now, w.Reading != nil && w.Reading())
 	if err != nil {
 		return false, err
 	}
@@ -159,7 +164,7 @@ func (w *Worker) processOne() (bool, error) {
 		}
 		return w.refreshOne(now)
 	}
-	if state.ChosenVolumeID == 0 && w.Client.Available() < peopleReserve {
+	if state.ChosenVolumeID == 0 && w.room(comicvine.Searches) != nil {
 		return false, nil
 	}
 
@@ -173,8 +178,13 @@ func (w *Worker) processOne() (bool, error) {
 	if comicvine.Outage(err) {
 		// It would be the same for every series, so wait instead of asking for
 		// each, and don't let it count towards giving this one up.
-		if ferr := w.Store.ForgiveEnrichmentAttempt(state.SeriesID); ferr != nil {
+		if ferr := w.Store.ForgiveEnrichmentAttempt(state, now); ferr != nil {
 			log.Printf("enrichment: %v", ferr)
+		}
+		if spent(err) {
+			// Only questions of one kind are used up, and the next series may
+			// not need any.
+			return w.room(comicvine.Searches) == nil, nil
 		}
 		return false, err
 	}
@@ -209,6 +219,14 @@ func (w *Worker) lookUp(state *store.EnrichmentState) error {
 		return w.apply(series, state.ChosenVolumeID, "confirmed")
 	}
 
+	tags, err := w.lookAtTags(series)
+	if err != nil {
+		return err
+	}
+	if tags.sure {
+		return w.applyFound(series, tags.volumes[0])
+	}
+
 	want, err := WantedFor(w.Store, series)
 	if err != nil {
 		return err
@@ -217,13 +235,16 @@ func (w *Worker) lookUp(state *store.EnrichmentState) error {
 	if w.note(err) != nil {
 		return err
 	}
+	d, err := w.weigh(tags, Match(want, results))
+	if err != nil {
+		return err
+	}
 	if !w.stillQueued(series.ID) {
 		return nil
 	}
-	d := Match(want, results)
 	switch {
 	case d.Auto:
-		return w.apply(series, d.Volume.ID, "auto")
+		return w.applyFound(series, d.Volume.ID)
 	case len(d.Candidates) == 0:
 		return w.Store.SetEnrichmentStatus(series.ID, "unmatched")
 	default:
@@ -253,10 +274,19 @@ func NewCandidate(v comicvine.Volume) Candidate {
 }
 
 // stillQueued is false once a person decided about the series while the worker
-// was asking ComicVine.
+// was asking ComicVine. One that is asked about again stays unmatched meanwhile,
+// so that it stays in the Inbox.
 func (w *Worker) stillQueued(seriesID string) bool {
 	st, err := w.Store.GetEnrichmentState(seriesID)
-	return err == nil && st.Status == "queued"
+	return err == nil && (st.Status == "queued" || st.Status == "unmatched" && st.LastAttemptAt > 0)
+}
+
+// applyFound is apply for a volume no person chose.
+func (w *Worker) applyFound(series *store.Series, volumeID int) error {
+	if err := w.room(comicvine.Volumes, comicvine.Lists); err != nil {
+		return err
+	}
+	return w.apply(series, volumeID, "auto")
 }
 
 // apply fetches volume detail + issues and writes enrichment, then bumps
@@ -314,6 +344,9 @@ func (w *Worker) save(seriesID string, vd *comicvine.VolumeDetail, vines []comic
 	}
 
 	if err := w.Store.SetEnrichmentStatus(seriesID, "enriched"); err != nil {
+		return err
+	}
+	if err := w.Store.RenewMatch(seriesID, comicvine.Running(vines, time.UnixMilli(now)), time.UnixMilli(now)); err != nil {
 		return err
 	}
 	return w.Store.TouchSeries(seriesID)

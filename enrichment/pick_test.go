@@ -60,7 +60,7 @@ func (s *slowVine) SearchVolumes(n string) ([]comicvine.Volume, error) {
 	s.during()
 	return s.fakeVine.SearchVolumes(n)
 }
-func (s *slowVine) Available() int { return s.left }
+func (s *slowVine) Available(comicvine.Kind) int { return s.left }
 
 func queued(t *testing.T, st *store.Store) {
 	t.Helper()

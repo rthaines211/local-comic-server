@@ -26,6 +26,19 @@
 - **A late mark leaves a newer reading place alone.** `PUT` and `DELETE
   /reading/batch` take a `read_at`, when the marks were made. One older than the
   saved place is ignored. Without it they work as before.
+- **Exact matches from tagged comics.** ComicTagger, Mylar and similar apps leave
+  ComicVine's number in a comic. With a ComicVine key LCS now matches by that
+  number, whatever the folder is called. If the comics of a folder don't agree,
+  or you typed another year, it asks you. With a ComicVine dump the series the
+  numbers belong to is LCS's guess. After this update LCS reads the details of
+  every comic once more, in the background.
+- **New libraries are looked up faster.** ComicVine's hourly limit counts for each
+  kind of request. LCS counted them all together, so lists of issues used up the
+  searches. It still stays under every limit, also after a restart.
+- **Series without a match are looked up again**, after three weeks and then less
+  and less often. One you took a match off, or said has none, is left alone.
+- **Titles and dates added later show up.** A series that still comes out is looked
+  up again every month. What you typed stays, and a finished series is left alone.
 - **How far ComicVine lookups have come.** `/enrichment/status` also gives
   `total` and `waiting` series, `problem` ("key" when ComicVine refuses the API
   key, "limit" or "down") and `continues_at` while the lookups are paused.
@@ -241,6 +254,14 @@
 
 ### Fixed
 
+- **Typing a writer changes only the writer.** Someone who wrote and drew a series
+  stays as its artist, and colorists, letterers and the rest stay too. The same
+  goes for the artist.
+- **Genres you typed stay as you typed them.** The Grand Comics Database no longer
+  adds its own.
+- **Undo forgets a wrong pick.** The Inbox offered the series you had just rejected
+  as LCS's own guess. Now the guess from before the pick is back, and so is what
+  LCS thought of each issue.
 - **Series with common names can be matched.** ComicVine knows 72 series named
   just "Batman", and LCS looked at 30 of what it found, so DC's of 2016 was
   never offered. It now looks at 100, for the same one lookup. When you search

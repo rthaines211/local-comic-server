@@ -1,7 +1,7 @@
 // Package comicvine is a minimal ComicVine API client: volume search,
 // volume detail (with creators), and paginated issue lists. Responses are
-// rate-limited (180/hr) and cached on disk keyed by URL-without-api-key,
-// so re-runs and re-matching never re-spend API budget.
+// rate-limited (180 an hour for each kind of question) and cached on disk keyed
+// by URL-without-api-key, so re-runs and re-matching don't re-spend API budget.
 package comicvine
 
 import (
@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -31,6 +32,10 @@ var (
 	ErrLimit = errors.New("comicvine: too many requests this hour")
 	ErrDown  = errors.New("comicvine isn't answering")
 )
+
+// ErrSpent is ErrLimit by our own count, without asking ComicVine. Other kinds of
+// questions may still go.
+var ErrSpent = fmt.Errorf("%w, by our own count", ErrLimit)
 
 // Outage is whether err says ComicVine can't be asked anything just now.
 func Outage(err error) bool {
@@ -71,7 +76,7 @@ type Client struct {
 	apiKey   string
 	cacheDir string
 	http     *http.Client
-	limiter  *tokenBucket
+	limits   *limits
 }
 
 func New(apiKey, cacheDir string) *Client {
@@ -83,12 +88,18 @@ func New(apiKey, cacheDir string) *Client {
 		apiKey:   apiKey,
 		cacheDir: cacheDir,
 		http:     &http.Client{Timeout: 30 * time.Second},
-		limiter:  newTokenBucket(180, 180.0/3600.0),
+		limits:   newLimits(filepath.Join(cacheDir, "requests.json")),
 	}
 }
 
-// Available reports remaining request budget (for /enrichment/status).
-func (c *Client) Available() int { return c.limiter.available() }
+// NoPause drops the pause between requests, for tests with a server of their own.
+func (c *Client) NoPause() { c.limits.pace = 0 }
+
+// Available is how many more questions of a kind can be asked now.
+func (c *Client) Available(k Kind) int { return c.limits.left(k) }
+
+// always is for an answer that is good for as long as it's on disk.
+const always = time.Duration(math.MaxInt64)
 
 type envelope struct {
 	StatusCode           int             `json:"status_code"`
@@ -100,18 +111,30 @@ type envelope struct {
 // get fetches path?params, honoring the disk cache and rate limit. The
 // api_key is appended after the cache key is computed so cache files are
 // key-independent. Only status_code==1 envelopes are cached.
-func (c *Client) get(path string, params url.Values) (*envelope, error) {
-	return c.fetch(path, params, false)
+func (c *Client) get(k Kind, path string, params url.Values) (*envelope, error) {
+	return c.fetch(k, path, params, always)
 }
 
-// fetch is get; fresh skips the cached answer, and replaces it.
-func (c *Client) fetch(path string, params url.Values, fresh bool) (*envelope, error) {
-	cacheKey := sha256.Sum256([]byte(path + "?" + params.Encode()))
-	cachePath := filepath.Join(c.cacheDir, hex.EncodeToString(cacheKey[:])+".json")
-	body, err := os.ReadFile(cachePath)
-	cached := err == nil && !fresh
+func (c *Client) cachePath(path string, params url.Values) string {
+	key := sha256.Sum256([]byte(path + "?" + params.Encode()))
+	return filepath.Join(c.cacheDir, hex.EncodeToString(key[:])+".json")
+}
+
+// fetch is get for an answer no older than maxAge; 0 asks ComicVine. A new
+// answer takes the old one's place on disk.
+func (c *Client) fetch(k Kind, path string, params url.Values, maxAge time.Duration) (*envelope, error) {
+	cachePath := c.cachePath(path, params)
+	var body []byte
+	cached := false
+	if at, ok := savedAt(cachePath); ok && maxAge > 0 && c.limits.now().Sub(at) <= maxAge {
+		var err error
+		body, err = os.ReadFile(cachePath)
+		cached = err == nil && json.Valid(body) // else it was cut short: ask again
+	}
 	if !cached {
-		c.limiter.wait()
+		if !c.limits.take(k) {
+			return nil, ErrSpent
+		}
 		params.Set("api_key", c.apiKey)
 		req, err := http.NewRequest("GET", c.BaseURL+path+"?"+params.Encode(), nil)
 		if err != nil {
@@ -165,6 +188,14 @@ func (c *Client) fetch(path string, params url.Values, fresh bool) (*envelope, e
 	return &env, nil
 }
 
+func savedAt(file string) (time.Time, bool) {
+	fi, err := os.Stat(file)
+	if err != nil {
+		return time.Time{}, false
+	}
+	return fi.ModTime(), true
+}
+
 type rawVolume struct {
 	ID            int    `json:"id"`
 	Name          string `json:"name"`
@@ -204,6 +235,9 @@ const (
 	// named just Batman, and with 30 the one of 2016 wasn't among them.
 	searchPage  = 100
 	searchPages = 3
+	// searchAge is how long the answer to a search is good for. New series come
+	// out every week, and one ComicVine lacked is searched for again.
+	searchAge = 7 * 24 * time.Hour
 )
 
 // SearchVolumes returns the volumes ComicVine finds for a name, in its order:
@@ -224,7 +258,7 @@ func (c *Client) SearchVolumes(name string) ([]Volume, error) {
 			// Not offset, which this one resource ignores.
 			params.Set("page", strconv.Itoa(page))
 		}
-		env, err := c.get("/search/", params)
+		env, err := c.fetch(Searches, "/search/", params, searchAge)
 		if err != nil {
 			return nil, err
 		}
@@ -250,7 +284,7 @@ func (c *Client) GetVolume(id int) (*VolumeDetail, error) {
 		"format":     {"json"},
 		"field_list": {"id,name,start_year,publisher,count_of_issues,image,description,person_credits"},
 	}
-	env, err := c.get(fmt.Sprintf("/volume/4050-%d/", id), params)
+	env, err := c.get(Volumes, fmt.Sprintf("/volume/4050-%d/", id), params)
 	if err != nil {
 		return nil, err
 	}
@@ -269,27 +303,60 @@ type rawIssue struct {
 	CoverDate   string `json:"cover_date"`
 }
 
+// listAge is how long the list of a series that still comes out is good for:
+// titles, dates and new issues are added to it.
+const listAge = 30 * 24 * time.Hour
+
+// Running is whether a series with these issues still came out at a time: its
+// newest one was less than half a year old then, or to come.
+func Running(issues []Issue, at time.Time) bool {
+	since, until := at.AddDate(0, -6, 0).Format(time.DateOnly), at.AddDate(1, 0, 0).Format(time.DateOnly)
+	for _, i := range issues {
+		if i.CoverDate > since && i.CoverDate < until { // 2099 is a typing error
+			return true
+		}
+	}
+	return false
+}
+
+// ListVolumeIssues returns a volume's issues, from disk when they're there. A
+// series that was still running when they were saved is asked about again after
+// listAge; if ComicVine can't be asked, the old list will do.
 func (c *Client) ListVolumeIssues(volumeID int) ([]Issue, error) {
-	return c.listVolumeIssues(volumeID, false)
+	issues, err := c.listVolumeIssues(volumeID, always)
+	if err != nil {
+		return nil, err
+	}
+	at, ok := savedAt(c.cachePath("/issues/", listParams(volumeID, 0)))
+	if !ok || c.limits.now().Sub(at) <= listAge || !Running(issues, at) {
+		return issues, nil
+	}
+	fresh, err := c.listVolumeIssues(volumeID, 0)
+	if Outage(err) {
+		return issues, nil
+	}
+	return fresh, err
 }
 
-// RefreshVolumeIssues is ListVolumeIssues as ComicVine has it now: the cached
-// answer never expires, so it lacks what came out since.
+// RefreshVolumeIssues is ListVolumeIssues as ComicVine has it now.
 func (c *Client) RefreshVolumeIssues(volumeID int) ([]Issue, error) {
-	return c.listVolumeIssues(volumeID, true)
+	return c.listVolumeIssues(volumeID, 0)
 }
 
-func (c *Client) listVolumeIssues(volumeID int, fresh bool) ([]Issue, error) {
+func listParams(volumeID, offset int) url.Values {
+	return url.Values{
+		"format":     {"json"},
+		"filter":     {fmt.Sprintf("volume:%d", volumeID)},
+		"field_list": {"id,issue_number,name,description,cover_date"},
+		"limit":      {"100"},
+		"offset":     {strconv.Itoa(offset)},
+	}
+}
+
+func (c *Client) listVolumeIssues(volumeID int, maxAge time.Duration) ([]Issue, error) {
 	var all []Issue
 	for offset := 0; ; offset += 100 {
-		params := url.Values{
-			"format":     {"json"},
-			"filter":     {fmt.Sprintf("volume:%d", volumeID)},
-			"field_list": {"id,issue_number,name,description,cover_date"},
-			"limit":      {"100"},
-			"offset":     {strconv.Itoa(offset)},
-		}
-		env, err := c.fetch("/issues/", params, fresh)
+		env, err := c.fetch(Lists, "/issues/", listParams(volumeID, offset), maxAge)
 		if err != nil {
 			return nil, err
 		}
@@ -311,6 +378,24 @@ func (c *Client) listVolumeIssues(volumeID int, fresh bool) ([]Issue, error) {
 		}
 	}
 	return all, nil
+}
+
+// IssueVolume is the volume an issue is in, by ComicVine's number of the issue.
+func (c *Client) IssueVolume(issueID int) (int, error) {
+	params := url.Values{"format": {"json"}, "field_list": {"id,volume"}}
+	env, err := c.get(Lookups, fmt.Sprintf("/issue/4000-%d/", issueID), params)
+	if err != nil {
+		return 0, err
+	}
+	var raw struct {
+		Volume struct {
+			ID int `json:"id"`
+		} `json:"volume"`
+	}
+	if err := json.Unmarshal(env.Results, &raw); err != nil {
+		return 0, err
+	}
+	return raw.Volume.ID, nil
 }
 
 var (
