@@ -18,6 +18,8 @@ const (
 	TypeOpenSearch  = "application/opensearchdescription+xml"
 	TypeCBZ         = "application/vnd.comicbook+zip"
 	TypeCBR         = "application/vnd.comicbook-rar"
+	TypeCB7         = "application/x-cb7"
+	TypeCBT         = "application/x-cbt"
 	TypePDF         = "application/pdf"
 	TypeEPUB        = "application/epub+zip"
 	TypeJPEG        = "image/jpeg"
@@ -296,6 +298,10 @@ func MimeForExt(ext string) string {
 		return TypeCBZ
 	case "cbr", "rar":
 		return TypeCBR
+	case "cb7":
+		return TypeCB7
+	case "cbt":
+		return TypeCBT
 	case "pdf":
 		return TypePDF
 	case "epub":

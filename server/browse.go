@@ -22,6 +22,8 @@ type BrowseItem struct {
 var comicExts = map[string]bool{
 	".cbz":  true,
 	".cbr":  true,
+	".cb7":  true,
+	".cbt":  true,
 	".pdf":  true,
 	".epub": true,
 }

@@ -1,6 +1,7 @@
 package archive
 
 import (
+	"archive/tar"
 	"errors"
 	"fmt"
 	"io"
@@ -17,8 +18,8 @@ const maxRARDictionary = 256 << 20
 // walkCBR calls visit for each file in the archive, in archive order. write
 // copies the file's contents, and is only good until visit returns.
 //
-// unarr reads everything a .cbr turns out to be (RAR up to 4, zip, 7z) except
-// RAR 5, which is what WinRAR makes now.
+// unarr reads RAR up to 4, zip and 7z. It can't read RAR 5, which is what
+// WinRAR makes now, and Go's own tar reader is the better one.
 //
 // A reader makes do with what it can get of a damaged archive: an end that
 // can't be read is taken for the end, and a last page with a wrong checksum is
@@ -34,12 +35,17 @@ func walkWholeCBR(path string, visit func(name string, write func(io.Writer) err
 }
 
 func walkArchive(path string, whole bool, visit func(name string, write func(io.Writer) error) error) error {
-	rar5, err := isRAR5(path)
-	if err != nil {
-		return fmt.Errorf("opening cbr: %w", err)
-	}
-	if rar5 {
+	switch formatOf(path) {
+	case isRAR5:
 		return walkRAR5(path, whole, visit)
+	case isTar:
+		return walkTar(path, whole, visit)
+	case is7z:
+		sevenZipSlot <- struct{}{}
+		defer func() { <-sevenZipSlot }()
+		if err := check7zSize(path); err != nil {
+			return err
+		}
 	}
 	a, err := unarr.NewArchive(path)
 	if err != nil {
@@ -86,20 +92,59 @@ func copyWhole(w io.Writer, a *unarr.Archive) error {
 	return nil
 }
 
-func isRAR5(path string) (bool, error) {
+// A 7z packs its files together, usually all of them, and unarr unpacks such a
+// block whole, in memory. So one at a time, and none over max7zBytes.
+var sevenZipSlot = make(chan struct{}, 1)
+
+var max7zBytes int64 = 2 << 30 // a var for tests
+
+func check7zSize(path string) error {
+	a, err := unarr.NewArchive(path)
+	if err != nil {
+		return fmt.Errorf("opening cb7: %w", err)
+	}
+	defer a.Close()
+	var total int64
+	for a.Entry() == nil {
+		if total += int64(a.Size()); total > max7zBytes {
+			return fmt.Errorf("opening cb7: over %d MB unpacked", max7zBytes>>20)
+		}
+	}
+	return nil
+}
+
+func walkTar(path string, whole bool, visit func(name string, write func(io.Writer) error) error) error {
 	f, err := os.Open(path)
 	if err != nil {
-		return false, err
+		return fmt.Errorf("opening cbt: %w", err)
 	}
 	defer f.Close()
-	var sig [8]byte
-	if _, err := io.ReadFull(f, sig[:]); err != nil {
-		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-			return false, nil
+	r := tar.NewReader(f)
+	for {
+		h, err := r.Next()
+		if err == io.EOF {
+			return nil
 		}
-		return false, err
+		if err != nil {
+			return fmt.Errorf("reading cbt: %w", err)
+		}
+		switch h.Typeflag {
+		case tar.TypeDir, tar.TypeXGlobalHeader:
+			continue
+		case tar.TypeReg:
+		default: // a link, which has no contents of its own
+			if whole {
+				return fmt.Errorf("reading cbt: %s isn't a plain file", h.Name)
+			}
+			continue
+		}
+		if err := visit(h.Name, func(w io.Writer) error {
+			_, err := io.Copy(w, r)
+			return err
+		}); err != nil {
+			return err
+		}
 	}
-	return string(sig[:]) == "Rar!\x1a\x07\x01\x00", nil
 }
 
 func walkRAR5(path string, whole bool, visit func(name string, write func(io.Writer) error) error) (err error) {

@@ -4,12 +4,31 @@
 
 ### New
 
+- **CB7 and CBT comics.** Both are listed, with covers, and read like any other
+  comic. The next scan adds the ones you already have. With writing to files
+  on, they become CBZs, as CBRs do.
+- **Comics with the wrong ending open.** Many a `.cbz` is really a RAR or a 7z.
+  LCS now looks at what a file is instead of trusting its name.
+- **AVIF pages.** Comics whose pages are AVIF pictures had no pages and no
+  cover. A comic that had AVIF pages among JPEG ones gets more pages, so a
+  reading place in it can be a few pages off, once. Nothing to install: the
+  decoder for the covers (libavif and dav1d) is part of the server.
 - **Titles, summaries and dates from your files.** What the ComicInfo.xml in
   each comic says shows right after the first scan, with no key and no
   look-up. A match wins over the file, and what you typed wins over both. A
   file you tag later is read again on the next scan. A library you already
   have is read in the background when this version starts. Files are only
   read, never changed.
+- **Details in more files are read.** A ComicInfo.xml saved as Latin 1,
+  Windows 1252, UTF 16 and other text encodings now shows its title, writer
+  and the rest. One field that makes no sense, such as a year of "2016?" or a
+  bare "&", no longer hides the others.
+- **Writing details into files keeps what's there.** With writing turned on,
+  a comic whose details can't be read in full is left alone, with the reason
+  in `writeback_error`; it used to lose all it had. Only the fields LCS sets
+  change: page notes (kinds, sizes, bookmarks) and everything else stay
+  character for character. An issue also keeps its own year, writer and
+  artist, where the series' used to be written over them.
 - **New issues of a matched series get their details.** With a ComicVine key,
   a series is looked up again when a comic lands in it. When ComicVine doesn't
   have the issue yet, LCS asks again after 1, 2, 4 and 8 days. The match, the

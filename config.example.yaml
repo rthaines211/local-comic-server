@@ -22,7 +22,7 @@ comicvine_api_key: ""
 metron_user: ""
 metron_pass: ""
 
-# Writeback writes ComicInfo.xml into your files and converts CBR to CBZ.
+# Writeback writes ComicInfo.xml into your files and converts CBR, CB7 and CBT to CBZ.
 # Off by default; set false (and mount the library read-write) to opt in.
 # GUTTER_WRITEBACK=true/false overrides this. See docs/CONFIG.md.
 writeback_disabled: true
