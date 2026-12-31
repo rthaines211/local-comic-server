@@ -27,6 +27,9 @@ type Wanted struct {
 	// Foreign says the names of the folder or the files give another language
 	// than English.
 	Foreign bool
+	// Mixed says the folder holds two series of one name (see mixed), so no volume is
+	// right for all of it.
+	Mixed bool
 }
 
 // WantedFor is what's known of a series in the library.
@@ -48,7 +51,12 @@ func WantedFor(st *store.Store, s *store.Series) (Wanted, error) {
 		year, named = s.Year, true
 	}
 	c := lookThrough(s, issues)
-	return Wanted{Name: name, Year: year, YearNamed: named, Issues: max(s.IssueCount-c.extra, 0),
+	years, err := fileYears(st, s.ID)
+	if err != nil {
+		return Wanted{}, err
+	}
+	_, mixed := clashOf(s, issues, years)
+	return Wanted{Mixed: mixed, Name: name, Year: year, YearNamed: named, Issues: max(s.IssueCount-c.extra, 0),
 		Collected: c.collected, Publisher: s.Publisher, Foreign: c.foreign}, nil
 }
 
@@ -78,7 +86,8 @@ func (w Wanted) noRival(first, v Facts) bool {
 // booksRe is how ComicVine's descriptions of collected editions begin: "Series of
 // trade paperbacks collecting Saga". A series' own can name its books further on.
 var booksRe = regexp.MustCompile(`(?i)^(?:(?:an?|the|this|is|ongoing|series|line|set|volume)\s+|of\s+){0,5}` +
-	`(?:[\p{L}-]+\s+){0,3}?(?:trade\s+paperbacks?|tpbs?|hardcovers?|omnibus(?:es)?|editions?|collections?|graphic\s+novels?)\b[^.\n]{0,60}?\bcollect(?:s|ing)\b`)
+	`(?:[\p{L}-]+\s+){0,3}?(?:(?:trade\s+paperbacks?|tpbs?|hardcovers?|omnibus(?:es)?|editions?|collections?|graphic\s+novels?)\b[^.\n]{0,60}?\bcollect(?:s|ing)\b` +
+	`|(?:trade\s+paperback|tpb|hardcover)\s+collections?\b)`)
 
 // Books is whether a volume's description says that it is collected editions of
 // another one.
@@ -177,7 +186,7 @@ func Order[T any](w Wanted, list []T, facts func(T) Facts) {
 // likely one: the same name, a year that agrees or isn't known, at least half
 // the series' issues, and ahead of the next by more than a small difference.
 func Clear(w Wanted, list []Facts) bool {
-	if len(list) == 0 {
+	if len(list) == 0 || w.Mixed {
 		return false
 	}
 	v := list[0]

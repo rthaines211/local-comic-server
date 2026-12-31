@@ -218,6 +218,9 @@ func (a *Admin) apiReviewList(w http.ResponseWriter, r *http.Request) {
 		it := ReviewItem{SeriesID: m.SeriesID, State: m.State, LocalCoverURL: "/library/" + m.SeriesID + "/cover", annual: inside(m.SeriesID)}
 		if s, err := a.Store.GetSeries(m.SeriesID); err == nil {
 			it.Name = s.Name
+			if it.Reason, err = enrichment.MixedReason(a.Store, s); err != nil {
+				log.Printf("match: %s: %v", s.ID, err)
+			}
 		}
 		if m.State != store.MatchStateCollection {
 			a.fillGuess(&it, m, firsts[m.SeriesID])

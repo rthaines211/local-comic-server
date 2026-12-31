@@ -206,7 +206,11 @@ func (w *Worker) processOne() (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		if added > 0 {
+		again, err := w.Store.RequeueBooks(now)
+		if err != nil {
+			return false, err
+		}
+		if added+again > 0 {
 			return true, nil
 		}
 		if did, err := w.lookAgain(); did || err != nil {
@@ -301,6 +305,11 @@ func (w *Worker) lookUp(state *store.EnrichmentState) error {
 	}
 	if tags.sure {
 		return w.applyFound(series, tags.volumes[0])
+	}
+	if w.FromFile == nil || !w.FromFile() { // the file tells books apart itself
+		if did, err := w.matchBooks(series); did || err != nil {
+			return err
+		}
 	}
 
 	want, err := WantedFor(w.Store, series)
@@ -412,7 +421,7 @@ func (w *Worker) areSingles(s *store.Series, want Wanted, found []comicvine.Volu
 
 // rules goes up when Match got better at being sure, so that what waits in the
 // Inbox is looked up once more.
-const rules = 3
+const rules = 4
 
 func knownOf(w Wanted) string { return fmt.Sprintf("%d %+v", rules, w) }
 

@@ -169,7 +169,7 @@ func (a copyOf) same(b copyOf) (copyOf, bool) {
 }
 
 // fixExtras takes the details of issue 1 off Annual 1, which older versions
-// gave them to.
+// gave them to, and off the issue 1 of another series in the folder.
 func (w *Worker) fixExtras() error {
 	alike, err := w.Store.ListIssuesMatchedAlike()
 	if err != nil {
@@ -189,12 +189,19 @@ func (w *Worker) fixExtras() error {
 			return err
 		}
 		k := kindsOf(s, issues)
-		if k.count[single] == 0 {
-			continue
+		years, err := fileYears(w.Store, id)
+		if err != nil {
+			return err
+		}
+		clashing := clashing(s, issues, years)
+		details, err := w.Store.ListIssueEnrichmentForSeries(id)
+		if err != nil {
+			return err
 		}
 		fixed := false
 		for _, issue := range ids {
-			if k.of[issue] != annual && k.of[issue] != special {
+			extra := k.count[single] > 0 && (k.of[issue] == annual || k.of[issue] == special)
+			if !extra && !(clashing[issue] && !near(years[issue], yearOf(details[issue].CoverDate))) {
 				continue
 			}
 			if err := w.Store.ClearIssueMatchDetails(issue); err != nil {

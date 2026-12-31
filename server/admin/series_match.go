@@ -319,6 +319,11 @@ func (a *Admin) vineReviewList(w http.ResponseWriter) {
 		if st.Failure != "" {
 			it.Reason = "LCS tried five times to look this series up and got an error each time (" + st.Failure + ")."
 		}
+		if mixed, err := enrichment.MixedReason(a.Store, s); err != nil {
+			log.Printf("match: %s: %v", s.ID, err)
+		} else if mixed != "" {
+			it.Reason = mixed
+		}
 		if st.Status == "pending_review" {
 			it.Candidates, it.Likely = a.vineChoices(st, s)
 		}
@@ -361,6 +366,8 @@ func (a *Admin) vineFillMatch(info *SeriesMatchInfo) error {
 			info.State = matchNone
 		case "skipped", "skipped_manual":
 			info.State = matchSkipped
+		case "enriched":
+			info.State = matchCollection // unless it has a volume
 		}
 	}
 	e, err := a.Store.GetSeriesEnrichment(info.SeriesID)

@@ -67,7 +67,7 @@ func (s *Store) ListIssueDetails(seriesID string) (map[string]IssueEnrichment, e
 // ListFileDetails returns what a series' files say, by issue id. An issue
 // whose file hasn't been read is absent.
 func (s *Store) ListFileDetails(seriesID string) (map[string]FileDetails, error) {
-	rows, err := s.db.Query(`SELECT f.issue_id, f.title, f.summary, f.date
+	rows, err := s.db.Query(`SELECT f.issue_id, COALESCE(f.series, ''), f.title, f.summary, f.date
 		FROM issue_file_dates f JOIN issues i ON i.id = f.issue_id WHERE i.series_id = ?`, seriesID)
 	if err != nil {
 		return nil, err
@@ -77,7 +77,7 @@ func (s *Store) ListFileDetails(seriesID string) (map[string]FileDetails, error)
 	for rows.Next() {
 		var id string
 		var f FileDetails
-		if err := rows.Scan(&id, &f.Title, &f.Summary, &f.Date); err != nil {
+		if err := rows.Scan(&id, &f.Series, &f.Title, &f.Summary, &f.Date); err != nil {
 			return nil, err
 		}
 		m[id] = f

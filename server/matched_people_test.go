@@ -82,8 +82,7 @@ func TestNoNumbersAfterNames(t *testing.T) {
 			t.Fatal(q, err)
 		}
 	}
-	var made any
-	call(t, f.srv, "POST", "/smart-filters", `{"name":"BKV","match_mode":"all","rules":[{"field":"writer","op":"eq","value":"Brian K. Vaughan [1234]"}]}`, &made)
+	call(t, f.srv, "POST", "/smart-filters", `{"name":"BKV","conditions":[{"field":"writer","op":"eq","value":"Brian K. Vaughan [1234]"}]}`, nil)
 	h := f.srv.NewRouter()
 	for _, path := range []string{"/library", "/library/saga", "/library/y", "/sync?since=0", "/facets/writer", "/facets/penciller", "/stats/summary",
 		"/library?writer=Brian+K.+Vaughan", "/library?writer=Brian+K.+Vaughan+%5B1234%5D", "/creators", "/smart-filters/1/series",

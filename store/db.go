@@ -732,6 +732,9 @@ func migrate(db *sql.DB) error {
 	if err := once(db, "plain_credits", plainCredits); err != nil {
 		return err
 	}
+	if err := once(db, "separate_books", askAboutBooks); err != nil {
+		return err
+	}
 	if err := once(db, "lists_seen", seedListsSeen); err != nil {
 		return err
 	}
