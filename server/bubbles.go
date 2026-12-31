@@ -41,6 +41,16 @@ type sidecarBubble struct {
 
 var errNoSidecar = errors.New("page not processed")
 
+// hasBubbles is false when no page can have a sidecar: there is no folder of
+// them. Finding a page's hash means reading the page, so ask this first.
+func (s *Server) hasBubbles() bool {
+	if s.BubblesDir == "" {
+		return false
+	}
+	fi, err := os.Stat(s.BubblesDir)
+	return err == nil && fi.IsDir()
+}
+
 // pageSHA finds page num's sha1: from the host job's book index when it is
 // current, else by hashing the page.
 func (s *Server) pageSHA(absPath string, num int) (string, error) {
@@ -206,6 +216,10 @@ func (s *Server) pageSHAFromRequest(w http.ResponseWriter, r *http.Request) (str
 		writeJSONError(w, http.StatusNotFound, err.Error())
 		return "", false
 	}
+	if !s.hasBubbles() {
+		writeJSONError(w, http.StatusNotFound, errNoSidecar.Error())
+		return "", false
+	}
 	sha, err := s.pageSHA(absPath, num)
 	if err != nil {
 		writeJSONError(w, http.StatusNotFound, err.Error())
@@ -236,6 +250,10 @@ func (s *Server) HandleComicBubbles(w http.ResponseWriter, r *http.Request) {
 	absPath, err := s.resolveComicPath(r.PathValue("id"))
 	if err != nil {
 		writeJSONError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	if !s.hasBubbles() {
+		writeJSON(w, map[string]any{"pages": map[string]*bubbleSidecar{}})
 		return
 	}
 	cached, err := getArchive(absPath)

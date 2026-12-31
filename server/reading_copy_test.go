@@ -2,6 +2,7 @@ package server
 
 import (
 	"fmt"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -208,5 +209,33 @@ func TestReadingCopiesLeftovers(t *testing.T) {
 	NewReadingCopies(dir, 1)
 	if left := filesIn(dir); len(left) != 0 {
 		t.Errorf("still there: %v", left)
+	}
+}
+
+// LCS gets a comic's first page ready when its series is looked at. The comic
+// is copied off its drive only once someone reads it.
+func TestPageGotReadyAheadMakesNoCopy(t *testing.T) {
+	srv, _ := onADrive(t, "test.cbz", "Made Up/Made Up 001.cbz")
+	h, id := srv.NewRouter(), pathToID("Made Up/Made Up 001.cbz")
+	ask := func(ahead bool) {
+		t.Helper()
+		r := httptest.NewRequest("GET", "/comics/"+id+"/pages/0", nil)
+		if ahead {
+			r.Header.Set("Sec-Purpose", "prefetch")
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != 200 {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+		srv.Reading.making.Wait()
+	}
+	ask(true)
+	if got := filesIn(srv.Reading.dir); len(got) != 0 {
+		t.Errorf("copied before anyone read it: %v", got)
+	}
+	ask(false)
+	if got := filesIn(srv.Reading.dir); len(got) == 0 {
+		t.Error("no copy of the comic being read")
 	}
 }
