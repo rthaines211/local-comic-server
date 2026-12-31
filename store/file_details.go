@@ -112,7 +112,7 @@ type UnreadSeries struct {
 
 // unreadFile is whether an issue's file (issues as i, issue_file_dates as f, if
 // any) has to be read for details, or again.
-const unreadFile = `(f.issue_id IS NULL OR f.size < 0 OR f.problem IS NULL OR f.vine_issue IS NULL OR f.arcs IS NULL OR f.characters IS NULL OR f.pages IS NULL OR f.problem IN ('slow', 'no_access')
+const unreadFile = `(f.issue_id IS NULL OR f.size < 0 OR f.problem IS NULL OR f.vine_issue IS NULL OR f.arcs IS NULL OR f.characters IS NULL OR f.pages IS NULL OR f.problem IN ('slow', 'no_access', 'in_cloud')
 	OR (i.size > 0 AND f.size <> i.size) OR (i.mtime > 0 AND f.mtime <> i.mtime))`
 
 // FilePages is how many pages a comic had when its details were read, or 0: not
@@ -440,11 +440,12 @@ type UnreadableComic struct {
 	ID, SeriesID, Path, Problem string
 }
 
-// ListUnreadableComics lists the comics that can't be read, by series.
+// ListUnreadableComics lists the comics that can't be read, by series. One that
+// is only in a cloud isn't one: the scan tells of its folder.
 func (s *Store) ListUnreadableComics() ([]UnreadableComic, error) {
 	return s.listComics(`SELECT i.id, s.id, s.folder_path, i.filename, i.root, f.problem
 		FROM issue_file_dates f JOIN issues i ON i.id = f.issue_id JOIN series s ON s.id = i.series_id
-		WHERE f.problem <> '' ORDER BY s.name COLLATE NOCASE, s.id, i.position`)
+		WHERE f.problem NOT IN ('', 'in_cloud') ORDER BY s.name COLLATE NOCASE, s.id, i.position`)
 }
 
 func (s *Store) listComics(query string) ([]UnreadableComic, error) {

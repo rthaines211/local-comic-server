@@ -41,6 +41,7 @@ var RouteRegistry = []RouteInfo{
 	{"POST", "/series/metadata", "Library", "Give several series the same details: {series_ids, publisher, writer, penciller, genres}"},
 	{"GET", "/comics/{id}/people", "Comics", "Who made a comic, by job"},
 	{"PUT", "/library/hidden", "Library", "Hide series, or show them again"},
+	{"GET", "/library/arrived", "Library", "Comics that came since the last time you asked (since=, the latest of that answer), for a notification"},
 	{"GET", "/library/why", "Library", "Why a file or folder isn't in the library (path=)"},
 	{"GET", "/comics/{id}/info", "Comics", "Get comic metadata"},
 	{"GET", "/comics/{id}/manifest", "Comics", "Per-page pixel sizes, indexed like /pages/{num}"},

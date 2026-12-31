@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/rthaines211/gutter-server/archive"
+	"github.com/rthaines211/gutter-server/incloud"
 	"github.com/rthaines211/gutter-server/server/admin"
 	"github.com/rthaines211/gutter-server/store"
 )
@@ -35,6 +36,8 @@ type comicPicker struct {
 	asked  map[string]bool           // the ones this scan needed
 	fresh  map[string]bool           // left out by a look in this scan, so not said yet
 	failed int                       // files in a row that the drive didn't give us
+
+	inCloud []string // comics or not: their files are only in a cloud, and not listed
 }
 
 func newComicPicker(st *store.Store, ss *admin.ScanState) (*comicPicker, error) {
@@ -51,6 +54,13 @@ func (p *comicPicker) comics(root, dir string, entries []fs.DirEntry) ([]string,
 	packed := func(name string) bool { return packedExts[strings.ToLower(filepath.Ext(name))] }
 
 	// First the files that may be no comics.
+	files = slices.DeleteFunc(files, func(f string) bool {
+		if !mustLookInto(f) || !incloud.Only(at(f)) || p.looks[at(f)].Stamp == statStamp(at(f)) || p.st.ComicExists(id(f)) {
+			return false
+		}
+		p.inCloud = append(p.inCloud, at(f))
+		return true
+	})
 	files = slices.DeleteFunc(files, func(f string) bool { return archive.IsRARPart(f) && !p.st.ComicExists(id(f)) })
 	p.look(dir, slices.DeleteFunc(slices.Clone(files), func(f string) bool { return !packed(f) }))
 	files = slices.DeleteFunc(files, func(f string) bool {
@@ -129,6 +139,10 @@ func (p *comicPicker) look(dir string, files []string) {
 		}
 		stamp := stampOf(fi)
 		if was, ok := p.looks[path]; ok && was.Stamp == stamp {
+			continue
+		}
+		if incloud.OnlyThere(path, fi) {
+			delete(p.looks, path) // once it's here
 			continue
 		}
 		if someoneReads() {

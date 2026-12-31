@@ -23,6 +23,13 @@ type Scheduler struct {
 	// they are over. Set before Start.
 	Quiet func() config.QuietHours
 
+	// OnBattery, when set, puts a scan off until there is power again. Unchanged,
+	// when set, says that nothing changed in the comics folders since the last
+	// scan: then one a day is enough, and a drive nobody reads from can sleep.
+	// Set both before Start.
+	OnBattery func() bool
+	Unchanged func() bool
+
 	mu       sync.Mutex
 	interval time.Duration
 	stop     chan struct{}
@@ -101,12 +108,15 @@ func (s *Scheduler) loop(d, settle time.Duration, stop chan struct{}) {
 			wait = due
 		}
 		if wait <= 0 {
+			wait = s.holdOff(now)
+		}
+		if wait <= 0 {
 			tried = now
 			s.scanFn()
 			continue
 		}
 		select {
-		case <-time.After(min(wait, lookEvery)):
+		case <-time.After(min(wait, lookEvery)): // and see whether it still holds
 		case <-stop:
 			return
 		}
@@ -116,6 +126,22 @@ func (s *Scheduler) loop(d, settle time.Duration, stop chan struct{}) {
 		default:
 		}
 	}
+}
+
+// atLeast is how often everything is looked at, whatever was told of changes.
+const atLeast = 24 * time.Hour
+
+// holdOff is for a scan that is due: how long before looking again, or 0 to scan.
+func (s *Scheduler) holdOff(now time.Time) time.Duration {
+	if s.OnBattery != nil && s.OnBattery() {
+		return lookEvery
+	}
+	if s.Unchanged != nil && s.LastScan != nil && s.Unchanged() {
+		if age := now.Sub(s.LastScan().Round(0)); age >= 0 && age < atLeast {
+			return lookEvery
+		}
+	}
+	return 0
 }
 
 // dueIn is how long until the next scan. A time that is still to come was

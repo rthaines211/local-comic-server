@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rthaines211/gutter-server/incloud"
 	"github.com/rthaines211/gutter-server/store"
 )
 
@@ -23,17 +24,22 @@ type fileSizes map[string]int64
 func comicKey(path string) string { return strings.ToLower(filepath.Clean(path)) }
 
 // add notes the comics listed in dir. One that can't be asked counts as seen,
-// with no size. times gets when each was last changed.
-func (fs fileSizes) add(dir string, comics []string, times map[string]int64) {
+// with no size. times gets when each was last changed. It returns the ones that
+// are only in a cloud.
+func (fs fileSizes) add(dir string, comics []string, times map[string]int64) (inCloud []string) {
 	for _, c := range comics {
 		path := filepath.Join(dir, c)
 		var size int64
 		if fi, err := os.Stat(path); err == nil {
 			size = fi.Size()
 			times[comicKey(path)] = fi.ModTime().UnixMilli()
+			if incloud.OnlyThere(path, fi) {
+				inCloud = append(inCloud, path)
+			}
 		}
 		fs[comicKey(path)] = size
 	}
+	return inCloud
 }
 
 func (fs fileSizes) of(f comicFile) int64 { return fs[comicKey(filepath.Join(f.dir, f.name))] }

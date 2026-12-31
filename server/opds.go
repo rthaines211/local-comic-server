@@ -637,7 +637,7 @@ func (s *Server) opdsPageCount(id, filename string, p *store.Progress) int {
 // file's KOReader digests so kosync can match it without a library scan.
 func (s *Server) HandleOPDSDownload(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	if abs, err := s.resolveComicPath(id); err == nil {
+	if abs, err := s.resolveComicPath(id); err == nil && bringHere(abs) == nil {
 		if doc, err := kosyncDocumentFor(id, abs); err == nil {
 			if err := s.Store.UpsertKosyncDocument(doc); err != nil {
 				log.Printf("opds: recording kosync digest for %s: %v", id, err)

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/rthaines211/gutter-server/archive"
+	"github.com/rthaines211/gutter-server/incloud"
 	"github.com/rthaines211/gutter-server/match/parse"
 	"github.com/rthaines211/gutter-server/metadata"
 	"github.com/rthaines211/gutter-server/store"
@@ -110,6 +111,13 @@ func readThese(st *store.Store, unread []store.UnreadSeries, atOnce int, stop fu
 						fitPlace(st, iss.ID, path)
 					}
 				})
+			}
+			if d.Problem == whyInCloud {
+				if readBefore(st, iss.ID) {
+					continue // what it said when it was here still holds
+				}
+				details[iss.ID] = d
+				continue
 			}
 			details[iss.ID] = d // only its Problem, for a damaged comic, until it changes
 			if d.Problem != "" {
@@ -254,6 +262,9 @@ func readIssueDetails(folder, id, path string) (store.FileDetails, bool) {
 // readFileDetails reads a comic's ComicInfo.xml, and notes in Problem why the
 // comic can't be read. ok is false when its drive didn't give us the file.
 func readFileDetails(path string) (d store.FileDetails, ok bool) {
+	if incloud.Only(path) {
+		return store.FileDetails{Problem: whyInCloud}, true
+	}
 	type result struct {
 		d  store.FileDetails
 		ok bool

@@ -216,7 +216,7 @@ func TestFileDetailsDate(t *testing.T) {
 // Task 21, whole: a scan, a match, issue 6 in the folder, another scan, and the
 // title and date of issue 6 from ComicVine. ComicVine is a stand-in server.
 func TestIssueAddedToAMatchedSeriesGetsItsDetails(t *testing.T) {
-	var issues atomic.Int64 // the scan and the worker ask while the test goes on
+	var issues atomic.Int64 // read by the stand-in while this test changes it
 	issues.Store(5)
 	vine := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		last := int(issues.Load())

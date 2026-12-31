@@ -11,6 +11,7 @@ import (
 	"syscall"
 
 	"github.com/rthaines211/gutter-server/archive"
+	"github.com/rthaines211/gutter-server/incloud"
 	"github.com/rthaines211/gutter-server/server/admin"
 	"github.com/rthaines211/gutter-server/store"
 )
@@ -52,6 +53,9 @@ var problemTexts = map[string]string{
 }
 
 func problemText(code, path string) string {
+	if code == whyInCloud {
+		return inCloudText(path)
+	}
 	if code == archive.Locked && archive.IsEPUB(path) {
 		return "The store this book came from copy-locked it, so it can't be opened here."
 	}
@@ -74,6 +78,9 @@ func whyNot(path string, err error) string {
 	case errors.Is(err, syscall.EMFILE), errors.Is(err, syscall.ENFILE):
 		return ""
 	}
+	if incloud.Only(path) || errors.Is(err, incloud.Err) {
+		return whyInCloud
+	}
 	reads, late := driveGives(path)
 	if late || errors.Is(err, errDriveStuck) {
 		return driveStuck // slow, or about to go: nothing says that it's gone
@@ -90,6 +97,15 @@ func whyNot(path string, err error) string {
 		f.Close()
 	}
 	return archive.Problem(path, err)
+}
+
+// WhyNotOpened says in words why the comic at path gave err.
+func WhyNotOpened(path string, err error) string {
+	code := whyNot(path, err)
+	if code == "" {
+		return "LCS couldn't open this comic. Try again."
+	}
+	return problemText(code, path)
 }
 
 // away reports whether the drive or share that dir is on is gone.
