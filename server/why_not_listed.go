@@ -37,6 +37,7 @@ const (
 	whyBetterCopy  = "better_copy" // the same comic in a better kind of file, beside it
 	whySameIssue   = "same_issue"
 	whySameFile    = "same_file"
+	whyExactCopy   = "exact_copy"
 	whyOtherRun    = "other_run"
 	whyCopying     = "copying"
 	whyScanning    = "scanning"
@@ -275,6 +276,8 @@ func (s *Server) listedBeside(root, dir, name string) string {
 
 func leftOutText(l store.LeftOut) string {
 	switch l.Why {
+	case whyExactCopy:
+		return fmt.Sprintf("This is an exact copy of %s, and LCS lists the comic once. You can delete this copy.", l.Instead)
 	case whySameFile:
 		return fmt.Sprintf("There are two files with this name and size, and LCS lists the other one: %s.", l.Instead)
 	case whyOtherRun:
