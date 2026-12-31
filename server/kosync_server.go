@@ -254,7 +254,7 @@ func rawProgressResponse(p *store.KosyncProgress) kosync.ProgressResponse {
 // entries, which is what KOReader pages through), caching it.
 func (s *Server) kosyncPageCount(comicID string) int {
 	if s.Cache != nil {
-		if v, ok := s.Cache.Get(opdsPageCountKey(comicID)); ok {
+		if v, ok := s.Cache.Get(s.opdsPageCountKey(comicID)); ok {
 			if n, ok := v.(int); ok && n > 0 {
 				return n
 			}
@@ -273,7 +273,7 @@ func (s *Server) kosyncPageCount(comicID string) int {
 	n := cached.reader.PageCount()
 	cached.mu.RUnlock()
 	if s.Cache != nil && n > 0 {
-		s.Cache.Set(opdsPageCountKey(comicID), n)
+		s.Cache.Set(s.opdsPageCountKey(comicID), n)
 	}
 	return n
 }

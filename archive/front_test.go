@@ -82,8 +82,8 @@ func TestOpenFrontIsLikeOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 	cut := filepath.Join(t.TempDir(), "cut.cbr")
-	os.WriteFile(cut, b[:len(b)/2], 0o644)
+	os.WriteFile(cut, b[:300], 0o644) // in the first page
 	if _, err := OpenFront(cut, 2); err == nil {
-		t.Error("half a RAR 5 opened")
+		t.Error("a RAR 5 without a whole page opened")
 	}
 }

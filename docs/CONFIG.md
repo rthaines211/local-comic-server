@@ -293,7 +293,8 @@ sentence for the reader and a code for the app:
 
 | Code | What is wrong |
 |---|---|
-| `damaged` | The file can't be read: cut off, or not a comic at all. |
+| `damaged` | The file can't be read: it has no whole page, or isn't a comic at all. |
+| `incomplete` | It was cut off, by a download for example. The pages that arrived in full open; only `unreadable_comics` has this code. |
 | `locked` | It needs a password, or (an ePUB) its store copy-locked it. |
 | `empty` | The file is empty, or has no pages in it. |
 | `too_large` | More than can be unpacked or drawn here. |
@@ -310,11 +311,26 @@ doesn't open. A comic with no pages still gives its `info` with status 200,
 with the code beside `page_count: 0`. An error without a code isn't about the
 comic. Treat a code you don't know as one without.
 
+A comic that opens with something wrong answers `info` as usual, with
+`"incomplete": true` when it was cut off, and `"damaged_pages": [5]` for the
+pages of a CBR or CB7 that can't be unpacked, or only with a flaw. Pages count
+from 0, and a damaged one keeps its number. Neither file is ever changed: not
+converted, and no details written to it. When a complete copy takes the place of
+an incomplete one, the reading place, bookmarks and chapters stay with their
+pages, and a comic that was read to the end goes on at the first new page.
+A cut off ePUB or CB7 doesn't open.
+
 `GET /library/refresh/status` lists the comics with something wrong in
 `unreadable_comics` (`id`, `series_id`, `path`, `code`, `text`), 200 at most,
 and says how many there are in `unreadable_comic_count`. LCS looks at the start
 of each comic, once, and again when the file changes. It doesn't notice a page
 that is damaged further on.
+
+A comic that is still being copied into the library is left for the next scan:
+one that was changed in the last two minutes, and that grows while the scan
+looks at it for three seconds or isn't a whole comic yet. It isn't listed, or
+stays listed as it was. `still_copying` says how many there were, and LCS scans
+again a minute later, then less and less often until none is left.
 
 ## A drive inside a comics folder
 
@@ -322,3 +338,43 @@ A drive or share can be mounted on a folder inside a comics folder. When it goes
 away its series stay, as they do for a comics folder that goes away. If you stop
 using it for good, take the comics folder out of LCS and add it again, or put
 the comics in the folder itself.
+
+## Why a comic isn't in the library
+
+`GET /library/why?path=/full/path/to/file` says in a sentence why a file isn't
+listed and what to do about it. A folder can be asked about too. It reads, and
+changes nothing.
+
+```json
+{"path": "/comics/Saga/Saga 005.7z", "listed": false, "code": "packed",
+ "text": "LCS goes by the end of the name. If there are comic pages in this file, rename it to end in .cb7 and scan again."}
+```
+
+| Code | Why |
+|---|---|
+| `listed` | It is in the library, in the series named in `series`. With another code and `listed: true` it is there and can't be opened. |
+| `outside` | It isn't in a comics folder. |
+| `hidden`, `bin` | It, or a folder it is in, starts with a dot, or is the drive's own or its trash. |
+| `packed`, `picture`, `ebook`, `unfinished`, `wrong_kind` | It isn't a comic by its name. |
+| `no_comic`, `document`, `piece` | A ZIP or RAR without the pages of a comic in it, a PDF of text, or one piece of a RAR that was cut up. `damaged`: a ZIP or RAR that can't be read. |
+| `novel`, `locked`, `unsupported` | An ePUB that can't be shown as a comic. |
+| `better_copy` | The same comic lies beside it in a better kind of file, named in `instead`. |
+| `same_issue`, `same_file` | Another file, in `instead`, is listed for this issue. |
+| `other_run` | Its folder has the name of one on another disk, with another run of the series. |
+| `in_cloud`, `drive_away`, `no_access`, `missing` | The file can't be read now. |
+| `empty_folder` | The folder has nothing in it. |
+| `copying` | The last scan found it half copied. |
+| `scanning`, `not_scanned` | A scan hasn't come to it yet. |
+
+`GET /library/refresh/status` has the outcome of the last scan in `found`
+(`new_series`, `new_issues`, `removed_series`, `removed_issues`), which is null
+when no scan went well since LCS started. A comic that only got another name or
+place counts as neither. `skipped_folders` names the folders the scan couldn't
+read (`path`, `code`, `text`).
+
+`POST /library/{id}/refresh` scans one series: new comics in its folders and
+files that changed. It answers 202, and `series_scan` in the status says how it
+goes: `running`, then `new_issues` and `removed_issues`. `whole_library` is true
+when a comic was gone or moved, or came in a new folder. Only a look at
+everything can tell what happened then, so that is what LCS did. `gone` means the
+series left the library.

@@ -26,6 +26,29 @@
 - **A late mark leaves a newer reading place alone.** `PUT` and `DELETE
   /reading/batch` take a `read_at`, when the marks were made. One older than the
   saved place is ignored. Without it they work as before.
+- **How far ComicVine lookups have come.** `/enrichment/status` also gives
+  `total` and `waiting` series, `problem` ("key" when ComicVine refuses the API
+  key, "limit" or "down") and `continues_at` while the lookups are paused.
+- **Why a comic isn't in the library.** Ask with a file's path and LCS says why
+  it isn't listed, and what to do: wrong kind of file, in a hidden folder, the
+  same issue as another file, and so on. It works for a whole folder too. See
+  [Why a comic isn't in the library](docs/CONFIG.md#why-a-comic-isnt-in-the-library).
+- **Rescan one series.** `POST /library/{id}/refresh` looks only through that
+  series' own folders. When something in it was moved or deleted, LCS looks
+  through the whole library, so that no reading place or match is lost.
+- **What a scan found.** `/library/refresh/status` counts the series and comics
+  that came and left in the last scan, and gives a reason for each folder that
+  had to be skipped.
+- **Comics that were cut off open.** A CBZ, CBR or CBT whose download stopped
+  halfway shows the pages that arrived in full, and is listed as incomplete
+  instead of damaged. Put the complete file in its place and your reading place,
+  bookmarks and chapters stay with their pages. LCS never writes to such a file.
+- **One damaged page doesn't close a CBR.** The other pages open, and
+  `/comics/{id}/info` names the damaged one in `damaged_pages`. In a CBR that is
+  packed as one block ("solid") the pages after it are lost as well.
+- **A scan waits for files that are still being copied.** It leaves them for the
+  next scan, which comes by itself about a minute later, so a comic caught
+  halfway no longer shows up as damaged or without a cover.
 - **Smart lists find what they should.** "Genre contains Sci" found nothing,
   whatever you had. "Date added" went by the last scan or new cover, so old
   series came back as new; it now goes by the day the series was added. "Writer
@@ -203,6 +226,18 @@
   Folders matched to different books, or with details you typed in for just
   one of them, stay apart: change the match and scan again to join them. A
   series spread over several folders can't be renamed or organized yet.
+- **More styles of file names are read.** Underscores or dots for spaces
+  (`wolverine_002`, `Saga.001.2012.Digital`), a year or a full date after the
+  number (`Batman 025 2017`), volume and chapter together (`Naruto v01 c003`)
+  and European albums (`Asterix T01`). Numbers that were read wrong are put
+  right once, when this version starts. A number you typed stays, and so do
+  your series, matches and reading places.
+- **No more series called "TPB", "Issues" or "2016".** They are named after the
+  folder above: "Batman (TPB)", matched as collected editions, and "Batman
+  (2016)". `Batman/Issues` and `Batman/Digital` join "Batman".
+- **More volume folders join their series.** Band 2, Tomo 1, Libro 2, T01,
+  Book 3 and Chapter 5 do what Volume 1 did. One you matched to another book, or
+  named yourself, stays apart.
 
 ### Fixed
 
