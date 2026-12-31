@@ -255,7 +255,7 @@ func (s *Server) NewRouter() http.Handler {
 		// With no password it's the only thing between a web page and the library.
 		handler = refuseCrossSite(handler)
 	}
-	handler = protectPages(corsMiddleware(handler))
+	handler = squeeze(protectPages(corsMiddleware(handler)))
 	if s.Admin != nil && s.Admin.RequestLog != nil {
 		handler = s.Admin.RequestLog.Middleware(handler)
 	}

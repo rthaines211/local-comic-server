@@ -462,15 +462,8 @@ func (s *Store) FinishFolderRename(rename int64, undo bool, plan FolderRename) e
 				return err
 			}
 		}
-		for _, q := range []string{
-			`UPDATE series SET updated_at = CURRENT_TIMESTAMP WHERE id = ?1 AND ?2 = ?2`,
-			// A client only re-reads a list whose updated_at moved.
-			`UPDATE queues SET updated_at = CURRENT_TIMESTAMP WHERE ?1 <> ?2 AND id IN (SELECT queue_id FROM queue_series WHERE series_id = ?1)`,
-			`UPDATE collections SET updated_at = CURRENT_TIMESTAMP WHERE ?1 <> ?2 AND id IN (SELECT collection_id FROM collection_series WHERE series_id = ?1)`,
-		} {
-			if _, err := tx.Exec(q, sr.NowID, sr.WasID); err != nil {
-				return err
-			}
+		if _, err := tx.Exec(`UPDATE series SET updated_at = CURRENT_TIMESTAMP WHERE id = ?`, sr.NowID); err != nil {
+			return err
 		}
 	}
 	for _, p := range plan.Comics {

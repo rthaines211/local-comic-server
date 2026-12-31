@@ -105,6 +105,14 @@ type UnreadSeries struct {
 const unreadFile = `(f.issue_id IS NULL OR f.size < 0 OR f.problem IS NULL OR f.vine_issue IS NULL OR f.arcs IS NULL OR f.pages IS NULL OR f.problem IN ('slow', 'no_access')
 	OR (i.size > 0 AND f.size <> i.size) OR (i.mtime > 0 AND f.mtime <> i.mtime))`
 
+// FilePages is how many pages a comic had when its details were read, or 0: not
+// counted yet, changed since, or something is wrong with it.
+func (s *Store) FilePages(issueID string) (pages int) {
+	s.db.QueryRow(`SELECT f.pages FROM issue_file_dates f JOIN issues i ON i.id = f.issue_id
+		WHERE i.id = ? AND f.pages > 0 AND f.problem = '' AND f.size > 0 AND f.size = i.size AND f.mtime = i.mtime`, issueID).Scan(&pages)
+	return pages
+}
+
 // VineTag is ComicVine's numbers in a comic's own details, 0 for none.
 type VineTag struct{ Issue, Volume int }
 
