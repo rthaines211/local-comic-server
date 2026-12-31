@@ -50,6 +50,10 @@ const (
 	pdfMaxPixels    = 16 << 20
 	pdfJPEGQuality  = 90
 
+	// PDFZoom is how many times larger SharpPageAt draws a page than PageAt.
+	PDFZoom        = 2
+	pdfSharpPixels = 26 << 20 // 100 MB to draw on
+
 	pdfMaxRenders  = 1    // at once. Two are a third faster but take 0.9 GB, too much for a small box
 	pdfMaxStuck    = 8    // given up on (see withPDF)
 	pdfMemoryPages = 8192 // 64 KiB each: 512 MiB
@@ -348,14 +352,30 @@ func (r *PDFReader) PageSize(index int) (w, h int) {
 }
 
 func (r *PDFReader) PageAt(index int) (io.ReadCloser, string, error) {
+	return r.pageAt(index, 1)
+}
+
+// SharpPageAt is PageAt drawn PDFZoom times larger, for someone who looks at the
+// page up close. A page that is very large already is less than that, or the same.
+func (r *PDFReader) SharpPageAt(index int) (io.ReadCloser, string, error) {
+	return r.pageAt(index, PDFZoom)
+}
+
+func (r *PDFReader) pageAt(index, zoom int) (io.ReadCloser, string, error) {
 	if index < 0 || index >= len(r.sizes) {
 		return nil, "", fmt.Errorf("page index %d out of range (0-%d)", index, len(r.sizes)-1)
 	}
+	size, name := r.sizes[index], pdfPageName(index)
+	if zoom > 1 {
+		if sharp := pdfSharper(size, zoom); sharp != size {
+			size, name = sharp, fmt.Sprintf("page_%05d_%dx.jpg", index+1, zoom)
+		}
+	}
 	for {
-		if f := r.kept(index); f != nil {
+		if f := r.kept(name); f != nil {
 			return f, "image/jpeg", nil
 		}
-		data, err := r.render(index, false)
+		data, err := r.render(index, size, name, false)
 		if errors.Is(err, errPDFDone) {
 			continue // it was being drawn already, and is kept now
 		}
@@ -366,13 +386,26 @@ func (r *PDFReader) PageAt(index int) (io.ReadCloser, string, error) {
 	}
 }
 
+// pdfSharper is size zoom times larger, or as much of that as there is room for.
+func pdfSharper(size [2]int, zoom int) [2]int {
+	w, h := float64(size[0]), float64(size[1])
+	if w == 0 || h == 0 {
+		return size
+	}
+	by := min(float64(zoom), pdfMaxSide/w, pdfMaxSide/h, math.Sqrt(pdfSharpPixels/(w*h)))
+	if by <= 1 {
+		return size
+	}
+	return [2]int{int(math.Round(w * by)), int(math.Round(h * by))}
+}
+
 // kept opens a page that was drawn before, or returns nil.
-func (r *PDFReader) kept(index int) *os.File {
+func (r *PDFReader) kept(name string) *os.File {
 	if r.dir == "" {
 		return nil
 	}
-	f, err := os.Open(filepath.Join(r.dir, pdfPageName(index)))
-	if err != nil || !r.isKept(index) {
+	f, err := os.Open(filepath.Join(r.dir, name))
+	if err != nil || !r.has(name) {
 		if err == nil {
 			f.Close()
 		}
@@ -383,11 +416,13 @@ func (r *PDFReader) kept(index int) *os.File {
 	return f
 }
 
-func (r *PDFReader) isKept(index int) bool {
+func (r *PDFReader) isKept(index int) bool { return r.has(pdfPageName(index)) }
+
+func (r *PDFReader) has(name string) bool {
 	if r.dir == "" {
 		return false
 	}
-	fi, err := os.Stat(filepath.Join(r.dir, pdfPageName(index)))
+	fi, err := os.Stat(filepath.Join(r.dir, name))
 	return err == nil && fi.Size() > 0 // a power cut can leave an empty one
 }
 
@@ -430,27 +465,26 @@ func (r *PDFReader) DrawAhead(index int) {
 			}
 			r.aheadMu.Unlock()
 			// An error is told to whoever turns to the page.
-			_, _ = r.render(next, true)
+			_, _ = r.render(next, r.sizes[next], pdfPageName(next), true)
 			next++
 		}
 	}()
 }
 
-// render draws a page and keeps it. It answers errPDFDone when someone else kept
+// render draws a page at size and keeps it as name. It answers errPDFDone when someone else kept
 // it while this one waited for its turn, or it is too late to draw it ahead.
-func (r *PDFReader) render(index int, ahead bool) ([]byte, error) {
-	size := r.sizes[index]
+func (r *PDFReader) render(index int, size [2]int, name string, ahead bool) ([]byte, error) {
 	if size[0] == 0 {
 		return nil, fmt.Errorf("%w: page has no size", ErrPDF)
 	}
 	var data []byte
-	done := func() bool { return r.isKept(index) }
+	done := func() bool { return r.has(name) }
 	if ahead {
 		done = func() bool {
 			r.aheadMu.Lock()
 			late := time.Since(r.aheadAt) > pdfAheadFor
 			r.aheadMu.Unlock()
-			return late || r.isKept(index)
+			return late || r.has(name)
 		}
 	}
 	err := withPDFTurn(r.path, pdfRenderTimeout, ahead, done, func(p pdfium.Pdfium, doc references.FPDF_DOCUMENT) error {
@@ -471,7 +505,7 @@ func (r *PDFReader) render(index int, ahead bool) ([]byte, error) {
 		}
 		data = *res.ImageBytes
 		if r.dir != "" { // before the next one's turn, who may want this page
-			if err := cachePDFPage(r.dir, filepath.Join(r.dir, pdfPageName(index)), data); err != nil {
+			if err := cachePDFPage(r.dir, filepath.Join(r.dir, name), data); err != nil {
 				log.Printf("pdf: caching page %d of %s: %v", index, r.path, err) // served all the same
 			}
 		}

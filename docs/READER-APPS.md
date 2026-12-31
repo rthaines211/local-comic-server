@@ -144,6 +144,9 @@ GET /comics/U2FnYS9TYWdhIDAwMS5jYno/manifest
 { "pages": [{ "width": 1600, "height": 2400 }, { "width": 1600, "height": 2400 }, { "width": 1600, "height": 2400 }] }
 ```
 
+For a PDF it also says `"zoom": 2`: `/pages/0?zoom=2` is that page drawn twice as
+large, for someone who looks at it up close.
+
 The comic's own file, for reading offline. Parts of it can be asked for with
 `Range`, so a download that broke off can go on.
 
