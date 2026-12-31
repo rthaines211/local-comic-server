@@ -216,6 +216,27 @@ func (d *DB) IssuesByVolume(volumeID int64) ([]Issue, error) {
 	return issues, nil
 }
 
+// CreditsByVolume returns the person_credits of a volume's issues, in the order
+// they came out.
+func (d *DB) CreditsByVolume(volumeID int64) ([]string, error) {
+	rows, err := d.db.Query(`SELECT person_credits FROM cv_issue
+		WHERE volume_id = ? AND COALESCE(person_credits, '') NOT IN ('', '[]')
+		ORDER BY COALESCE(cover_date, ''), id`, volumeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		out = append(out, raw)
+	}
+	return out, rows.Err()
+}
+
 // Volume is a bare cv_volume row plus its publisher name.
 type Volume struct {
 	VolumeID    int64
