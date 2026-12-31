@@ -140,13 +140,18 @@ func (a *Admin) removeDir(dir string) error {
 }
 
 func (a *Admin) syncDirs() {
-	dirs := a.libraryDirs()
-	if err := a.Store.UseLibraryRoots(dirs); err != nil {
+	if err := a.FoldersChanged(); err != nil {
 		log.Printf("admin: library folders: %v", err)
 	}
-	if a.matcher() != nil {
-		a.matcher().SetRoots(dirs)
+}
+
+// FoldersChanged has the rest of the program go by the config's folders.
+func (a *Admin) FoldersChanged() error {
+	dirs := a.libraryDirs()
+	if m := a.matcher(); m != nil {
+		m.SetRoots(dirs)
 	}
+	return a.Store.UseLibraryRoots(dirs)
 }
 
 func (a *Admin) handleRemoveDir(w http.ResponseWriter, r *http.Request) {
