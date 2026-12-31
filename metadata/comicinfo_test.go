@@ -1,8 +1,14 @@
 package metadata
 
 import (
+	"fmt"
 	"strings"
 	"testing"
+	"unicode/utf8"
+
+	"golang.org/x/text/encoding"
+	"golang.org/x/text/encoding/charmap"
+	"golang.org/x/text/encoding/unicode"
 )
 
 func TestParseComicInfo(t *testing.T) {
@@ -167,138 +173,124 @@ func TestParseComicInfoNoChapters(t *testing.T) {
 	}
 }
 
-func TestMarshalComicInfoRoundTrip(t *testing.T) {
-	in := &ComicInfo{
-		Title:     "The Test",
-		Series:    "Test Series",
-		Number:    "3",
-		Writer:    "A. Writer",
-		Publisher: "Test House",
-		Year:      2020,
-		Summary:   "A summary.",
-		Format:    "TPB",
-		Volume:    "2",
+func TestParseComicInfoEncodings(t *testing.T) {
+	const doc = `<?xml version="1.0" encoding="%s"?><ComicInfo><Title>Astérix “à”</Title><Writer>René</Writer></ComicInfo>`
+	const latin = `<?xml version="1.0" encoding="%s"?><ComicInfo><Title>Astérix à</Title><Writer>René</Writer></ComicInfo>`
+	utf16 := func(e unicode.Endianness, b unicode.BOMPolicy) encoding.Encoding { return unicode.UTF16(e, b) }
+	for _, c := range []struct {
+		name, says, doc string
+		enc             encoding.Encoding
+		sure            bool
+	}{
+		{"latin 1", "ISO-8859-1", latin, charmap.ISO8859_1, true},
+		{"windows 1252", "windows-1252", doc, charmap.Windows1252, true},
+		{"utf 16 le", "utf-16", doc, utf16(unicode.LittleEndian, unicode.UseBOM), true},
+		{"utf 16 be", "UTF-16", doc, utf16(unicode.BigEndian, unicode.UseBOM), true},
+		{"utf 16 le, no mark", "utf-16", doc, utf16(unicode.LittleEndian, unicode.IgnoreBOM), true},
+		{"utf 16 be, no mark", "utf-16", doc, utf16(unicode.BigEndian, unicode.IgnoreBOM), true},
+		{"utf 8 with mark", "utf-8", doc, unicode.UTF8BOM, true},
+		{"says utf 16, is utf 8", "utf-16", doc, encoding.Nop, true},
+		{"says latin 1, is utf 8", "iso-8859-1", doc, encoding.Nop, true},
+		{"says utf 8, is latin 1", "utf-8", latin, charmap.ISO8859_1, false},
+	} {
+		data, err := c.enc.NewEncoder().Bytes([]byte(fmt.Sprintf(c.doc, c.says)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := "Astérix à"
+		if c.doc == doc {
+			want = "Astérix “à”"
+		}
+		info, err := ParseComicInfo(data)
+		if err != nil || info.Title != want || info.Writer != "René" {
+			t.Errorf("%s: %+v, %v", c.name, info, err)
+		}
+		out, err := UpdateComicInfo(data, &ComicInfo{Number: "7"})
+		if (err == nil) != c.sure {
+			t.Errorf("%s: writing: %v", c.name, err)
+		}
+		if err != nil {
+			continue
+		}
+		if info, err := ParseComicInfo(out); err != nil || info.Title != want || info.Number != "7" || !utf8.Valid(out) {
+			t.Errorf("%s: written: %s, %v", c.name, out, err)
+		}
 	}
-	data, err := MarshalComicInfo(in)
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
-	}
-	if !strings.HasPrefix(string(data), "<?xml") {
-		t.Fatalf("missing xml header: %q", data[:20])
-	}
-	out, err := ParseComicInfo(data)
-	if err != nil {
-		t.Fatalf("parse: %v", err)
-	}
-	if out.Title != in.Title || out.Number != in.Number || out.Format != "TPB" || out.Volume != "2" || out.Year != 2020 {
-		t.Fatalf("round trip mismatch: %+v", out)
-	}
-}
-
-func TestComicInfoRoundTripPreservesUnmodeledElements(t *testing.T) {
-	xmlIn := []byte(`<?xml version="1.0" encoding="utf-8"?>
-<ComicInfo>
-  <Title>Batman #1</Title>
-  <Series>Batman</Series>
-  <Notes>keep me</Notes>
-  <Web>http://x</Web>
-  <Characters>Batman</Characters>
-</ComicInfo>`)
-
-	info, err := ParseComicInfo(xmlIn)
-	if err != nil {
-		t.Fatalf("parse: %v", err)
-	}
-	data, err := MarshalComicInfo(info)
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
-	}
-	out := string(data)
-	if !strings.Contains(out, "<Notes>keep me</Notes>") {
-		t.Errorf("Notes not preserved, got: %s", out)
-	}
-	if !strings.Contains(out, "<Web>http://x</Web>") {
-		t.Errorf("Web not preserved, got: %s", out)
-	}
-	if !strings.Contains(out, "<Characters>Batman</Characters>") {
-		t.Errorf("Characters not preserved, got: %s", out)
+	if _, err := ParseComicInfo([]byte("<?xml version='1.0' encoding='klingon'?><ComicInfo><Title>\xe9</Title></ComicInfo>")); err == nil {
+		t.Error("an unknown encoding was read")
 	}
 }
 
-func TestComicInfoRoundTripNoDuplicateModeledFields(t *testing.T) {
-	xmlIn := []byte(`<ComicInfo><Title>Batman #1</Title><Series>Batman</Series><Notes>hi</Notes></ComicInfo>`)
-	info, err := ParseComicInfo(xmlIn)
+func TestParseComicInfoKeepsTheGoodFields(t *testing.T) {
+	info, err := ParseComicInfo([]byte(`<ComicInfo><Title>Tom & Jerry&nbsp;1</Title><Year>2016?</Year><Month> 3 </Month><Day>-1</Day>
+<PageCount>many</PageCount><Summary>a&#x1F;b` + "\x0b" + `c &#233;&#xD800;</Summary><Writer>W</Writer>
+<Pages><Page Image="x" Bookmark="Bad"/><Page Image="4" Bookmark="Good" ImageSize="big"/></Pages></ComicInfo>`))
 	if err != nil {
-		t.Fatalf("parse: %v", err)
+		t.Fatal(err)
 	}
-	data, err := MarshalComicInfo(info)
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
+	if info.Title != "Tom & Jerry\u00a01" || info.Year != 0 || info.Month != 3 || info.Day != 0 || info.PageCount != 0 ||
+		info.Summary != "abc é" || info.Writer != "W" {
+		t.Errorf("%+v", info)
 	}
-	out := string(data)
-	if n := strings.Count(out, "<Title>"); n != 1 {
-		t.Errorf("expected exactly one <Title>, got %d: %s", n, out)
+	if len(info.Chapters) != 1 || info.Chapters[0] != (Chapter{4, "Good"}) {
+		t.Errorf("chapters %+v", info.Chapters)
 	}
-	if n := strings.Count(out, "<Series>"); n != 1 {
-		t.Errorf("expected exactly one <Series>, got %d: %s", n, out)
+	if _, err := ParseComicInfo([]byte("<ComicInfo><Title>Cut o")); err == nil {
+		t.Error("a file cut short was read")
 	}
 }
 
-func TestComicInfoRoundTripPagesNotDuplicated(t *testing.T) {
-	xmlIn := []byte(`<ComicInfo><Title>Collected</Title><PageCount>10</PageCount><Pages><Page Image="0" Bookmark="Chapter One"/><Page Image="1"/></Pages></ComicInfo>`)
-	info, err := ParseComicInfo(xmlIn)
-	if err != nil {
-		t.Fatalf("parse: %v", err)
+func TestUpdateComicInfoChangesOnlyWhatIsSet(t *testing.T) {
+	const old = `<?xml version="1.0" encoding="UTF-8"?>
+<!-- made by hand -->
+<ComicInfo xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="a b">
+  <Title>Old &amp; worn</Title>
+  <Year>2016?</Year>
+  <Writer />
+  <Notes>keep   <![CDATA[<me>]]></Notes>
+  <Count xsi:nil="true" />
+  <x:Series xmlns:x="other">theirs</x:Series>
+  <Pages>
+    <Page Image="0" Type="FrontCover" ImageSize="123" ImageWidth="10" Key="k"/>
+    <Page Image="1" Bookmark="One" DoublePage="true"><Title>inside</Title></Page>
+  </Pages>
+</ComicInfo>
+`
+	want := strings.NewReplacer("Old &amp; worn", "New &lt;1&gt;", "<Writer />", "<Writer>W</Writer>",
+		"\n</ComicInfo>", "\n  <Series>S</Series>\n  <PageCount>2</PageCount>\n</ComicInfo>").Replace(old)
+	got, err := UpdateComicInfo([]byte(old), &ComicInfo{Title: "New <1>", Series: "S", Writer: "W", PageCount: 2})
+	if err != nil || string(got) != want {
+		t.Errorf("%v\n%s", err, got)
 	}
-	data, err := MarshalComicInfo(info)
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
+	if again, err := UpdateComicInfo(got, &ComicInfo{Title: "New <1>", Series: "S", Writer: "W", PageCount: 2}); err != nil || string(again) != want {
+		t.Errorf("a second time: %v\n%s", err, again)
 	}
-	out := string(data)
-	if n := strings.Count(out, "<Pages>"); n != 1 {
-		t.Errorf("expected exactly one <Pages> container, got %d: %s", n, out)
-	}
-	roundTripped, err := ParseComicInfo(data)
-	if err != nil {
-		t.Fatalf("re-parse: %v", err)
-	}
-	if len(roundTripped.Pages) != 2 {
-		t.Fatalf("expected 2 pages, got %d: %+v", len(roundTripped.Pages), roundTripped.Pages)
-	}
-	if roundTripped.Pages[0].Bookmark != "Chapter One" {
-		t.Errorf("page 0 bookmark: got %q", roundTripped.Pages[0].Bookmark)
+	for _, empty := range []string{"", " \n", "<ComicInfo/>", "<ComicInfo></ComicInfo>", "<?xml version='1.0'?>"} {
+		got, err := UpdateComicInfo([]byte(empty), &ComicInfo{Title: "T", Year: 1999})
+		if err != nil {
+			t.Errorf("%q: %v", empty, err)
+			continue
+		}
+		if info, err := ParseComicInfo(got); err != nil || info.Title != "T" || info.Year != 1999 {
+			t.Errorf("%q: %s, %v", empty, got, err)
+		}
 	}
 }
 
-func TestComicInfoRoundTripCreditFields(t *testing.T) {
-	in := &ComicInfo{
-		Series:      "Batman",
-		Number:      "1",
-		Writer:      "Tom King",
-		Penciller:   "David Finch",
-		Inker:       "Danny Miki",
-		Colorist:    "Jordie Bellaire",
-		Letterer:    "John Workman",
-		CoverArtist: "David Finch, Matt Banning",
-		Editor:      "Jamie Rich",
-		Year:        2016,
-		Month:       8,
-		Day:         3,
-	}
-	data, err := MarshalComicInfo(in)
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
-	}
-	got, err := ParseComicInfo(data)
-	if err != nil {
-		t.Fatalf("parse: %v", err)
-	}
-	if got.Inker != "Danny Miki" || got.Colorist != "Jordie Bellaire" ||
-		got.Letterer != "John Workman" || got.CoverArtist != "David Finch, Matt Banning" ||
-		got.Editor != "Jamie Rich" {
-		t.Errorf("credit fields not round-tripped: %+v", got)
-	}
-	if got.Month != 8 || got.Day != 3 {
-		t.Errorf("date fields not round-tripped: month=%d day=%d", got.Month, got.Day)
+func TestUpdateComicInfoRefusesWhatItCantRead(t *testing.T) {
+	for _, old := range []string{
+		"<ComicInfo><Title>Cut o",
+		"<ComicInfo><Title>Tom & Jerry</Title></ComicInfo>",
+		"<ComicInfo><Title>a</Writer></ComicInfo>",
+		"<ComicInfo><Title>a</Title></ComicInfo><ComicInfo></ComicInfo>",
+		"<ComicInfo><Title>a\x0b</Title></ComicInfo>",
+		"<ComicInfo><Title>Ast\xe9rix</Title></ComicInfo>",
+		"<comet><title>a</title></comet>",
+		"just words",
+		"\x00\x00\x00\x00",
+	} {
+		if got, err := UpdateComicInfo([]byte(old), &ComicInfo{Title: "T"}); err == nil {
+			t.Errorf("%q became %s", old, got)
+		}
 	}
 }

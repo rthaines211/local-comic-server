@@ -9,7 +9,8 @@ import (
 )
 
 // RewriteComicInfoXML replaces (or inserts) ComicInfo.xml inside a cbz,
-// preserving all other entries. The rewrite is atomic: it writes to a
+// preserving all other entries, also the ComicInfo.xml of other comics packed
+// in it: only the one ReadComicInfo gives is replaced. The rewrite is atomic: it writes to a
 // temp file in the same directory and renames over the original.
 func RewriteComicInfoXML(cbzPath string, xmlData []byte) error {
 	src, err := zip.OpenReader(cbzPath)
@@ -34,9 +35,15 @@ func RewriteComicInfoXML(cbzPath string, xmlData []byte) error {
 		return err
 	}
 
+	var old *zip.File
+	for _, f := range src.File {
+		if isComicInfo(f.Name) {
+			old = f
+		}
+	}
 	zw := zip.NewWriter(tmp)
 	for _, f := range src.File {
-		if strings.EqualFold(filepath.Base(f.Name), "comicinfo.xml") {
+		if f == old || strings.EqualFold(f.Name, "ComicInfo.xml") {
 			continue
 		}
 		// Copy the entry's compressed bytes verbatim: inflating and
@@ -57,6 +64,11 @@ func RewriteComicInfoXML(cbzPath string, xmlData []byte) error {
 		return err
 	}
 	if err := zw.Close(); err != nil {
+		cleanup()
+		return err
+	}
+	// On disk before it takes the comic's place, or a power cut could leave neither.
+	if err := tmp.Sync(); err != nil {
 		cleanup()
 		return err
 	}

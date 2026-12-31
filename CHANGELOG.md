@@ -10,6 +10,16 @@
   file you tag later is read again on the next scan. A library you already
   have is read in the background when this version starts. Files are only
   read, never changed.
+- **Details in more files are read.** A ComicInfo.xml saved as Latin 1,
+  Windows 1252, UTF 16 and other text encodings now shows its title, writer
+  and the rest. One field that makes no sense, such as a year of "2016?" or a
+  bare "&", no longer hides the others.
+- **Writing details into files keeps what's there.** With writing turned on,
+  a comic whose details can't be read in full is left alone, with the reason
+  in `writeback_error`; it used to lose all it had. Only the fields LCS sets
+  change: page notes (kinds, sizes, bookmarks) and everything else stay
+  character for character. An issue also keeps its own year, writer and
+  artist, where the series' used to be written over them.
 - **New issues of a matched series get their details.** With a ComicVine key,
   a series is looked up again when a comic lands in it. When ComicVine doesn't
   have the issue yet, LCS asks again after 1, 2, 4 and 8 days. The match, the
