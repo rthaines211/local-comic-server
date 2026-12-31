@@ -20,8 +20,7 @@ It scans a
 comics folder laid out as one folder per series, CBZ, CBR, PDF or comic ePUB files inside
 (`<comics>/<Series>/*.cbz`), serves pages and covers, and syncs reading
 progress. Libraries laid out for Komga or Kavita work as they are; see
-[How folders become series](#how-folders-become-series). Loose files at the
-top level are skipped.
+[How folders become series](#how-folders-become-series).
 
 ## How folders become series
 
@@ -40,6 +39,16 @@ That is one series, "Naruto": volumes in order, then loose chapters, then
 specials. A folder with a year in its name (`Batman/Batman Vol. 2 (2011)`) is
 a run of its own and stays a separate series. So does a folder you matched to
 another book than the rest. LCS never moves or renames files to do this.
+
+Comics that lie loose in the comics folder itself are grouped by their names:
+`Batman 001 (2016).cbz` and `Batman 002 (2017).cbz` are the series "Batman".
+When a folder of that name is beside them, they show in its series. A file
+whose name has only a number goes to a series named after the comics folder.
+A loose series has no folder to rename, so renaming and organizing it isn't
+supported.
+
+A comics folder inside another one is fine to add. Its comics are listed once,
+and series and reading progress stay when you add or remove either folder.
 
 ### Annuals
 

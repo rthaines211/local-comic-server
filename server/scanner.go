@@ -3,6 +3,7 @@ package server
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log"
 	"os"
@@ -51,6 +52,9 @@ func slugify(name string) string { return store.SlugifyName(name) }
 // It is the id of a new series. A scan asks scanIDs, which knows the rows that
 // have an older one.
 func entryID(e seriesEntry) string {
+	if e.loose {
+		return slugify(e.name)
+	}
 	rel, err := filepath.Rel(e.root, e.dir)
 	if err != nil || filepath.Dir(rel) == "." {
 		return slugify(e.name)
@@ -157,8 +161,25 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		ss.StartScan()
 	}
 
+	// abort ends a scan that can't tell anything about the library.
+	abort := func(msg string, err error) error {
+		if ss != nil {
+			ss.AddLog("ERROR", msg)
+			ss.FinishScan(admin.ScanResult{})
+		}
+		return err
+	}
+
 	// Issue ids are root-relative; IssueDir resolves them against these.
-	store.SetLibraryRoots(comicDirs)
+	// A folder inside another is walked as part of it.
+	err := st.UseLibraryRoots(comicDirs)
+	if err == nil {
+		err = st.RebaseSeries()
+	}
+	if err != nil {
+		return abort("aborting: cannot read the database", fmt.Errorf("scanner: library folders: %w", err))
+	}
+	comicDirs = store.LibraryRoots()
 
 	// Phase 1: enumerate all series directories, at any depth. Every folder
 	// below a root that holds comics is a series (a parent and its child
@@ -177,7 +198,12 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		}
 		partial = true
 		skipped = append(skipped, dir)
+		if ss != nil && !store.RootOffline(dir) { // the user knows about those
+			ss.AddUnreadable(dir)
+		}
 	}
+	usable := len(comicDirs) // library folders this scan can go by
+	var rootErr error        // why the last one that should be readable isn't
 
 	// walkedOn: the device each root was on when its walk began. A root that
 	// is elsewhere later in the scan went away meanwhile (even if it came
@@ -200,6 +226,7 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 	for _, root := range comicDirs {
 		if store.RootOffline(root) {
 			skip(root, errRootOffline) // never opened; its series are left alone
+			usable--
 			continue
 		}
 		if ss != nil {
@@ -213,18 +240,18 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 			_, err = os.ReadDir(resolved)
 		}
 		if err != nil {
-			// A root we cannot read usually means the drive is unmounted.
-			// Abort without pruning so a disconnected drive never wipes
-			// the library rows.
-			if ss != nil {
-				ss.AddLog("ERROR", fmt.Sprintf("aborting: cannot read %s: %v", root, err))
-				ss.FinishScan(admin.ScanResult{})
-			}
-			return fmt.Errorf("scanner: root %s unreadable, aborting scan: %w", root, err)
+			// A root we cannot read usually means the drive is unmounted, or
+			// that macOS doesn't let us in. Its series are left alone, and the
+			// other folders are scanned.
+			skip(root, err)
+			usable--
+			rootErr = fmt.Errorf("scanner: root %s unreadable: %w", root, err)
+			continue
 		}
 		dev, ok := checkRootDevice(st, root)
 		if !ok {
 			skip(root, errRootMoved)
+			usable--
 			continue
 		}
 		walkedOn[root] = dev
@@ -235,7 +262,16 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 				skip(dir, err)
 				return fs.SkipDir
 			}
-			if walked == resolved || !d.IsDir() {
+			if walked == resolved {
+				comics, err := listComics(root)
+				if err != nil {
+					skip(root, err)
+					return fs.SkipDir
+				}
+				entries = append(entries, looseEntries(st, root, comics)...)
+				return nil
+			}
+			if !d.IsDir() {
 				return nil
 			}
 			// Dot folders are hidden; a root inside this root is walked as its own.
@@ -261,9 +297,13 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		})
 	}
 
+	if rootErr != nil && usable == 0 {
+		return abort("aborting: no comics folder can be read", rootErr)
+	}
+
 	recheckRoots()
 
-	keepOrphans := offlineRootUnseen(comicDirs, st)
+	keepOrphans := unseenRoot(comicDirs, skipped, st)
 	// protected: a scan that couldn't read everything can't tell whether
 	// this series' files are gone, so its rows are neither changed nor pruned.
 	protected := func(s *store.Series) bool {
@@ -286,11 +326,7 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 	}
 	ids, err := readScanIDs(st, coverDir, protected)
 	if err != nil {
-		if ss != nil {
-			ss.AddLog("ERROR", "aborting: cannot read the database")
-			ss.FinishScan(admin.ScanResult{})
-		}
-		return fmt.Errorf("scanner: reading series ids: %w", err)
+		return abort("aborting: cannot read the database", fmt.Errorf("scanner: reading series ids: %w", err))
 	}
 	entries = joinVolumeFolders(st, ids, entries, isRoot, coverDir, protected, note)
 
@@ -302,18 +338,28 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 	// own path-derived id. Twin folders are Mylar's: nothing here moves them.
 	// (Processing each twin as its own series replaced the issue rows twice
 	// per scan and CASCADE-wiped their matches — the PR #20 loop.)
-	keep := map[string]string{} // slug -> dir
-	owned := map[string]bool{}  // slug whose kept dir is the row's own folder
-	sizes := map[string]int{}   // dir -> comic count
+	keep := map[string]string{}   // slug -> dir
+	owned := map[string]bool{}    // slug whose kept dir is the row's own folder
+	sizes := map[string]int{}     // dir -> comic count
+	inFolder := map[string]bool{} // root + slug that has a real folder
 	for _, e := range entries {
 		sizes[e.dir] = e.count()
+		if !e.loose {
+			inFolder[e.root+"\x00"+ids.of(e)] = true
+		}
 	}
 	for _, e := range entries {
 		slug := ids.of(e)
 		if owned[slug] {
 			continue
 		}
-		if s, err := st.GetSeries(slug); err == nil && strings.EqualFold(s.FolderPath, e.dir) {
+		// Loose comics of a series that has a folder beside them are shown in
+		// it, also when they were a series before the folder was made.
+		if e.loose && inFolder[e.root+"\x00"+slug] {
+			continue
+		}
+		if s, err := st.GetSeries(slug); err == nil && (strings.EqualFold(s.FolderPath, e.dir) ||
+			strings.EqualFold(s.FolderPath, store.LooseFolder(e.root, filepath.Base(s.FolderPath)))) {
 			keep[slug], owned[slug] = e.dir, true
 			continue
 		}
@@ -338,10 +384,10 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		if tw.root != p.root {
 			// Same root-relative folder in two roots: the issue ids would
 			// collide too (they are root-relative), so only one can be listed.
-			msg = fmt.Sprintf("skipping %s: same series id as %s in another root", tw.dir, p.dir)
+			msg = fmt.Sprintf("skipping %s in %s: same series id as %s in another root", tw.name, tw.comicsDir(), p.dir)
 		} else {
 			p.twins = append(p.twins, tw)
-			msg = fmt.Sprintf("merging twin folder %s into series %s", tw.dir, p.dir)
+			msg = fmt.Sprintf("merging twin folder %s into series %s", tw.comicsDir(), p.dir)
 		}
 		note(msg)
 	}
@@ -363,12 +409,19 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 
 	// Phase 2: process each series, skipping unchanged
 	var allIDs []string
-	var newCount int
-	consecutiveFailures := 0
+	var newCount, damagedCount int
+	failures := map[string]int{} // root -> comics in a row that couldn't be read
+	lost := map[string]bool{}    // roots whose drive went away during this scan
 
 	for _, e := range entries {
 		seriesID := ids.of(e)
 		allIDs = append(allIDs, seriesID)
+		if lost[e.root] {
+			if ss != nil {
+				ss.IncrScanned()
+			}
+			continue
+		}
 
 		// Check if series exists with same issue count AND same folder — skip if
 		// unchanged. The path check matters: a folder that moved roots (or had a
@@ -390,7 +443,7 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 			}
 			continue
 		}
-		if !isNew && existing.FolderPath != e.dir && strings.EqualFold(existing.FolderPath, e.dir) {
+		if !isNew && !e.loose && existing.FolderPath != e.dir && strings.EqualFold(existing.FolderPath, e.dir) {
 			// Case-only drift (a case-insensitive volume kept the old
 			// spelling): carry every issue's rows to the disk spelling's ids
 			// instead of replacing them, which would CASCADE away matches
@@ -429,23 +482,45 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 
 		// Full processing: metadata, cover, upsert, issues
 		thumbPath := filepath.Join(coverDir, "series_"+seriesID+".jpg")
-		first := comicFile{root: e.root, dir: e.dir}
+		first := comicFile{root: e.root, dir: e.comicsDir()}
 		if e.hasParts() {
 			first = files[0]
 		} else {
 			first.name = e.comics[0]
 		}
-		m, ok := extractMetadataAndCover(filepath.Join(first.dir, first.name), thumbPath)
+		firstPath := filepath.Join(first.dir, first.name)
+		m, ok := extractMetadataAndCover(firstPath, thumbPath)
+		if !ok && fileReads(firstPath) {
+			// The drive gave us the file, so it's the file: it is listed like
+			// any other, and says nothing about the drive.
+			ok = true
+			damagedCount++
+			msg := "can't open " + firstPath + ": the file looks damaged"
+			log.Printf("scanner: %s", msg)
+			if ss != nil {
+				ss.AddLog("WARN", msg)
+			}
+		}
 		if ok {
-			consecutiveFailures = 0
+			failures[e.root] = 0
 		} else {
-			consecutiveFailures++
-			if consecutiveFailures >= maxConsecutiveScanFailures {
+			failures[e.root]++
+			recheckRoots() // gone, or an empty mount point left behind?
+			_, there := walkedOn[e.root]
+			if there && failures[e.root] >= maxConsecutiveScanFailures {
+				skip(e.root, errDriveLost)
+				delete(walkedOn, e.root)
+				there = false
+			}
+			if !there {
+				// Its series stay as they are; the other folders go on.
+				lost[e.root] = true
+				usable--
+				rootErr = fmt.Errorf("scanner: root %s: %w", e.root, errDriveLost)
 				if ss != nil {
-					ss.AddLog("ERROR", "aborting: drive appears unavailable (repeated read failures)")
-					ss.FinishScan(admin.ScanResult{})
+					ss.IncrScanned()
 				}
-				return fmt.Errorf("scanner: %d consecutive archive-open failures, aborting scan", consecutiveFailures)
+				continue
 			}
 		}
 
@@ -525,6 +600,10 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		}
 	}
 
+	if len(lost) > 0 && usable == 0 {
+		return abort("aborting: drive appears unavailable (repeated read failures)", rootErr)
+	}
+
 	// Prune what's gone, but keep series under a folder we couldn't read:
 	// their files may still be there. An unreadable folder with no series in
 	// it (lost+found) doesn't stop pruning.
@@ -560,6 +639,7 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 			SeriesCount:  len(allIDs),
 			NewCount:     newCount,
 			RemovedCount: removedCount,
+			WarningCount: len(skipped) + damagedCount,
 		})
 		ss.AddLog("DONE", fmt.Sprintf("scan complete · %d series · %d new · %d removed", len(allIDs), newCount, removedCount))
 	}
@@ -587,7 +667,7 @@ var naturalLess = archive.NaturalLess
 func oldestMtime(e seriesEntry) time.Time {
 	var oldest time.Time
 	for _, name := range e.comics {
-		fi, err := os.Stat(filepath.Join(e.dir, name))
+		fi, err := os.Stat(filepath.Join(e.comicsDir(), name))
 		if err != nil {
 			continue
 		}
@@ -701,14 +781,79 @@ func lockedEPUBs(roots []string) []string {
 	return out
 }
 
-var errRootOffline = errors.New("folder is offline")
+var (
+	errRootOffline = errors.New("folder is offline")
+	errDriveLost   = errors.New("its drive looks disconnected (repeated read failures)")
+)
 
-// offlineRootUnseen reports whether a declared-offline root holds no stored
+// fileReadTimeout bounds fileReads on a drive that hangs; a var for tests.
+var fileReadTimeout = 10 * time.Second
+
+// fileReads tells a damaged comic from a lost drive, once a comic couldn't be
+// opened: whether the drive still hands over both ends of the file (where its
+// format is told and a zip has its index). A file we may not read counts as
+// read: the drive is there to say so.
+func fileReads(path string) bool {
+	ch := make(chan bool, 1)
+	go func() {
+		f, err := os.Open(path)
+		if err != nil {
+			ch <- errors.Is(err, fs.ErrPermission)
+			return
+		}
+		defer f.Close()
+		fi, err := f.Stat()
+		if err != nil {
+			ch <- false
+			return
+		}
+		buf := make([]byte, 64<<10)
+		for _, at := range []int64{0, max(0, fi.Size()-int64(len(buf)))} {
+			if _, err := f.ReadAt(buf, at); err != nil && err != io.EOF {
+				ch <- false
+				return
+			}
+		}
+		ch <- true
+	}()
+	select {
+	case ok := <-ch:
+		return ok
+	case <-time.After(fileReadTimeout):
+		return false
+	}
+}
+
+// looseEntries groups the comics that lie in the library folder itself into
+// series by their names. One that is listed already keeps the name it was
+// first given, whatever its first file is called now.
+func looseEntries(st *store.Store, root string, comics []string) []seriesEntry {
+	sort.Slice(comics, func(i, j int) bool { return naturalLess(comics[i], comics[j]) })
+	var out []seriesEntry
+	at := map[string]int{} // series id -> index in out
+	for _, c := range comics {
+		name := store.LooseSeriesName(c, filepath.Base(root))
+		id := slugify(name)
+		i, ok := at[id]
+		if !ok {
+			if s, err := st.GetSeries(id); err == nil && store.IsLoose(s.FolderPath) && strings.EqualFold(store.DiskFolder(s.FolderPath), root) {
+				name = filepath.Base(s.FolderPath)
+			}
+			i = len(out)
+			at[id] = i
+			out = append(out, seriesEntry{name: name, dir: store.LooseFolder(root, name), root: root, loose: true})
+		}
+		out[i].comics = append(out[i].comics, c)
+	}
+	return out
+}
+
+// unseenRoot reports whether a root this scan can't read holds no stored
 // series. It may be a folder never scanned, or one whose path was spelled
 // differently when it was: then its rows look like a removed folder's. The
 // scan can't tell the two apart, so it keeps every series outside the roots
 // until that folder is back.
-func offlineRootUnseen(comicDirs []string, st *store.Store) bool {
+func unseenRoot(comicDirs, skipped []string, st *store.Store) bool {
 	seen := map[string]bool{}
 	all, err := st.ListSeries()
 	if err != nil {
@@ -720,7 +865,7 @@ func offlineRootUnseen(comicDirs []string, st *store.Store) bool {
 		}
 	}
 	for _, root := range comicDirs {
-		if store.RootOffline(root) && !seen[filepath.Clean(root)] {
+		if slices.Contains(skipped, root) && !seen[filepath.Clean(root)] {
 			return true
 		}
 	}
@@ -910,6 +1055,15 @@ type seriesEntry struct {
 	root   string
 	twins  []seriesEntry
 	parts  []seriesPart // volume and Specials folders inside dir (joinVolumeFolders)
+	loose  bool         // comics lie in root itself; dir is made up (store.LooseFolder)
+}
+
+// comicsDir is the folder on disk that holds e.comics.
+func (e seriesEntry) comicsDir() string {
+	if e.loose {
+		return e.root
+	}
+	return e.dir
 }
 
 // comicFile is one comic of a series: its library root, folder and filename.
@@ -961,7 +1115,7 @@ func (e seriesEntry) files(skip func(string)) []comicFile {
 			for _, k := range keys {
 				mine[k] = filepath.Join(dir, c)
 			}
-			out = insertByNumber(out, comicFile{root: e.root, dir: dir, name: c}, dir != e.dir)
+			out = insertByNumber(out, comicFile{root: e.root, dir: dir, name: c}, dir != e.comicsDir())
 		}
 		for k, v := range mine {
 			if _, ok := seen[k]; !ok {
@@ -969,9 +1123,9 @@ func (e seriesEntry) files(skip func(string)) []comicFile {
 			}
 		}
 	}
-	add(e.dir, e.comics)
+	add(e.comicsDir(), e.comics)
 	for _, tw := range e.twins {
-		add(tw.dir, tw.comics)
+		add(tw.comicsDir(), tw.comics)
 	}
 	return out
 }

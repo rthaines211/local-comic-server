@@ -112,7 +112,7 @@ func (s *Server) HandleSync(w http.ResponseWriter, r *http.Request) {
 		resp := SyncSeriesResponse{
 			ID:         series.ID,
 			Name:       series.Name,
-			FolderPath: series.FolderPath,
+			FolderPath: store.DiskFolder(series.FolderPath),
 			IssueCount: series.IssueCount,
 			CoverURL:   coverURL,
 			Writer:     series.Writer,

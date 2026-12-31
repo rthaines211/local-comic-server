@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/rthaines211/gutter-server/store"
 )
 
 // relToComicDir maps an absolute path (as the enrichment app sees it) to a
@@ -17,7 +19,11 @@ func (s *Server) relToComicDir(abs string) (string, bool) {
 	// Longest matching root: issue ids are relative to the innermost one.
 	abs = filepath.Clean(abs) // ".." must not climb out of a root
 	best := ""
-	for _, root := range s.ComicDirs {
+	roots := store.LibraryRoots() // without those inside another
+	if len(roots) == 0 {
+		roots = s.ComicDirs
+	}
+	for _, root := range roots {
 		if strings.HasPrefix(abs, root+string(filepath.Separator)) && len(root) > len(best) {
 			best = root
 		}

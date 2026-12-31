@@ -62,6 +62,20 @@
 
 ### Fixed
 
+- **Loose comics are listed.** A comics folder with the files right in it gave
+  an empty library. They are now grouped into series by their names. See
+  [How folders become series](README.md#how-folders-become-series).
+- **Damaged comics don't end a scan.** Five in a row did, and no series after
+  them ever showed. LCS now checks whether the drive still reads the file. If it
+  does, only that comic is damaged, and the scan log names it. A drive that
+  goes away still removes nothing.
+- **One folder that can't be read doesn't stop the others.** Its series are
+  kept, the other folders are scanned, and the scan log and
+  `/library/refresh/status` (`unreadable_folders`) name it.
+- **A comics folder inside another one loses nothing.** Adding `Comics/DC`
+  beside `Comics` made its series vanish and come back without their reading
+  progress. Series, matches and progress now stay when either folder is added
+  or removed.
 - **A series isn't matched to another of the same name without asking.** With a
   ComicVine key, LCS could take the 1988 Wolverine for the 2003 one, or a
   foreign edition for the original, because the right one was an issue short.

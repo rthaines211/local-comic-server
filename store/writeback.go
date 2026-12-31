@@ -28,8 +28,14 @@ func stripYearSuffix(name string) string {
 func IssueDir(seriesFolder, issueID, filename string) string {
 	b, err := base64.RawURLEncoding.DecodeString(issueID)
 	rel := string(b)
-	if err != nil || !filepath.IsLocal(rel) || filepath.Base(rel) != filename || filepath.Dir(rel) == "." {
-		return seriesFolder
+	if err != nil || !filepath.IsLocal(rel) || filepath.Base(rel) != filename {
+		return DiskFolder(seriesFolder)
+	}
+	if filepath.Dir(rel) == "." { // loose in the library folder
+		if root, ok := RootOf(seriesFolder); ok {
+			return root
+		}
+		return DiskFolder(seriesFolder)
 	}
 	if root, ok := RootOf(seriesFolder); ok {
 		return filepath.Join(root, filepath.Dir(rel))
@@ -43,7 +49,7 @@ func IssueDir(seriesFolder, issueID, filename string) string {
 // the primary folder is not a twin. Nor is a folder inside the primary one
 // (InSubfolder): that is the user's own.
 func InTwinFolder(seriesFolder, issueID, filename string) bool {
-	return !strings.EqualFold(IssueDir(seriesFolder, issueID, filename), seriesFolder) &&
+	return !strings.EqualFold(IssueDir(seriesFolder, issueID, filename), DiskFolder(seriesFolder)) &&
 		!InSubfolder(seriesFolder, issueID, filename)
 }
 

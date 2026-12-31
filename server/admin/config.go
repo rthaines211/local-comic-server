@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"log"
 	"net/http"
 	"os"
 	"regexp"
@@ -139,7 +140,9 @@ func (a *Admin) removeDir(dir string) error {
 
 func (a *Admin) syncDirs() {
 	a.ComicDirs = a.Config.Snapshot().ComicDirs
-	store.SetLibraryRoots(a.ComicDirs)
+	if err := a.Store.UseLibraryRoots(a.ComicDirs); err != nil {
+		log.Printf("admin: library folders: %v", err)
+	}
 }
 
 func (a *Admin) handleRemoveDir(w http.ResponseWriter, r *http.Request) {

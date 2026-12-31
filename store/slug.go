@@ -102,7 +102,7 @@ func (s *Store) OldSeriesIDs() (old map[string]string, unnamed []UnnamedSeries, 
 			return nil, nil, err
 		}
 		root, ok := RootOf(folder)
-		if !ok {
+		if !ok || IsLoose(folder) {
 			continue
 		}
 		rel, err := filepath.Rel(root, folder)

@@ -88,6 +88,9 @@ type seriesPart struct {
 func partOf(e seriesEntry, isRoot map[string]bool) (dir string, part seriesPart, ok bool) {
 	part = seriesPart{seriesEntry: e, kind: plainFolder}
 	dir = e.dir
+	if e.loose {
+		return dir, part, false
+	}
 	for {
 		parent := filepath.Dir(dir)
 		if isRoot[parent] || parent == dir {
@@ -345,7 +348,7 @@ func (e seriesEntry) joinedFiles(skip func(string)) []comicFile {
 	for i, s := range append([]seriesEntry{e}, e.twins...) {
 		mine := map[string]string{}
 		add := func(dir string, comics []string, kind folderKind, volume float64) {
-			rel, _ := filepath.Rel(s.dir, dir)
+			rel, _ := filepath.Rel(s.comicsDir(), dir)
 			for _, c := range comics {
 				f := placed{comicFile: comicFile{root: s.root, dir: dir, name: c}, rank: 1, twin: i}
 				where := "folder:" + strings.ToLower(rel)
@@ -387,7 +390,7 @@ func (e seriesEntry) joinedFiles(skip func(string)) []comicFile {
 				out = append(out, f)
 			}
 		}
-		add(s.dir, s.comics, plainFolder, 0)
+		add(s.comicsDir(), s.comics, plainFolder, 0)
 		for _, p := range s.parts {
 			add(p.dir, p.comics, p.kind, p.volume)
 		}

@@ -90,6 +90,13 @@ func holdsLibrary(st *store.Store, root string) bool {
 			continue
 		}
 		total++
+		if store.IsLoose(s.FolderPath) {
+			issues, _ := st.ListIssues(s.ID)
+			if slices.ContainsFunc(issues, func(i store.Issue) bool { return existsFold(root, i.Filename, listings) }) {
+				there++
+			}
+			continue
+		}
 		if rel, err := filepath.Rel(root, s.FolderPath); err == nil && existsFold(root, rel, listings) {
 			there++
 		}

@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -33,6 +34,8 @@ type ScanSnapshot struct {
 	LogEntries      []ScanLogEntry `json:"log_entries"`
 	// File names of copy-locked ePUBs that can't be listed; set by the handler.
 	LockedEPUBs []string `json:"locked_epubs"`
+	// Folders the last scan couldn't read. Their series are kept as they were.
+	UnreadableFolders []string `json:"unreadable_folders"`
 }
 
 type ScanState struct {
@@ -47,6 +50,7 @@ type ScanState struct {
 	removedCount     int
 	warningCount     int
 	logEntries       []ScanLogEntry
+	unreadable       []string
 
 	// organizeRunning mirrors Admin.organizeRunning so the scanner (which has
 	// no reference to Admin) can refuse to start while an organize apply is
@@ -110,6 +114,7 @@ func (ss *ScanState) StartScan() {
 	ss.scanned = 0
 	ss.total = 0
 	ss.logEntries = nil
+	ss.unreadable = nil
 	ss.lastProgress = time.Time{}
 	ss.mu.Unlock()
 	ss.Events.Publish("scan.started", map[string]any{})
@@ -146,10 +151,23 @@ func (ss *ScanState) progressLocked() (scanned, total int, ok bool) {
 	return ss.scanned, ss.total, true
 }
 
+// AddUnreadable names a folder this scan couldn't read.
+func (ss *ScanState) AddUnreadable(dir string) {
+	ss.mu.Lock()
+	defer ss.mu.Unlock()
+	if !slices.Contains(ss.unreadable, dir) {
+		ss.unreadable = append(ss.unreadable, dir)
+	}
+}
+
 func (ss *ScanState) AddLog(level, message string) {
 	ss.mu.Lock()
 	defer ss.mu.Unlock()
-	if len(ss.logEntries) < 100 {
+	limit := 100
+	if level == "WARN" || level == "ERROR" {
+		limit = 200 // a big library's OK lines must not push out what went wrong
+	}
+	if len(ss.logEntries) < limit {
 		ss.logEntries = append(ss.logEntries, ScanLogEntry{
 			Timestamp: time.Now(),
 			Level:     level,
@@ -191,5 +209,7 @@ func (ss *ScanState) Snapshot() ScanSnapshot {
 		RemovedCount:    ss.removedCount,
 		WarningCount:    ss.warningCount,
 		LogEntries:      entries,
+
+		UnreadableFolders: append([]string{}, ss.unreadable...),
 	}
 }

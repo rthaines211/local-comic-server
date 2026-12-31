@@ -101,7 +101,6 @@ func main() {
 	if err := cfg.Validate(); err != nil {
 		log.Fatal(err)
 	}
-	store.SetLibraryRoots(cfg.ComicDirs)
 	go server.RecordRootDevices(cfg.ComicDirs) // a stat on a slow NAS must not hold the start
 	if cfg.AuthOff {
 		log.Printf("WARNING: auth is OFF (GUTTER_AUTH=off) — anyone who can reach this port can read and change your library")
@@ -115,6 +114,12 @@ func main() {
 		log.Fatalf("failed to open database: %v", err)
 	}
 	defer db.Close()
+	if err := db.UseLibraryRoots(cfg.ComicDirs); err != nil {
+		log.Fatalf("failed to read the library: %v", err)
+	}
+	if err := db.RebaseSeries(); err != nil {
+		log.Printf("library folders: %v", err) // each scan tries again
+	}
 
 	if err := os.MkdirAll(cfg.CoverDir, 0755); err != nil {
 		log.Fatalf("failed to create cover directory: %v", err)
