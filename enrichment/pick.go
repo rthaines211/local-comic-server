@@ -1,6 +1,7 @@
 package enrichment
 
 import (
+	"errors"
 	"regexp"
 	"sort"
 	"strconv"
@@ -60,17 +61,17 @@ func Likeliest[T any](meanings []Wanted, list []T, facts func(T) Facts) {
 // end is only one more word to ComicVine, so the name is looked up without it
 // too.
 func (w *Worker) Search(query string) ([]Candidate, error) {
-	if w.Client.Available(comicvine.Searches) < 1 {
-		return nil, comicvine.ErrLimit
-	}
-	vols, err := w.Client.SearchVolumes(query)
-	if w.note(err) != nil {
+	vols, err := w.asked(query)
+	if err != nil && !spent(err) {
 		return nil, err
 	}
-	if m := Typed(query, nil); len(m) > 0 && w.Client.Available(comicvine.Searches) > 0 {
-		more, err := w.Client.SearchVolumes(m[0].Name)
-		if w.note(err) != nil {
-			return nil, err
+	if m := Typed(query, nil); len(m) > 0 {
+		more, merr := w.asked(m[0].Name)
+		if merr != nil && !spent(merr) {
+			return nil, merr
+		}
+		if merr == nil {
+			err = nil // half an answer is better than none
 		}
 		have := map[int]bool{}
 		for _, v := range vols {
@@ -82,6 +83,9 @@ func (w *Worker) Search(query string) ([]Candidate, error) {
 			}
 		}
 	}
+	if err != nil {
+		return nil, err
+	}
 	out := make([]Candidate, 0, len(vols))
 	for _, v := range vols {
 		out = append(out, NewCandidate(v))
@@ -89,14 +93,25 @@ func (w *Worker) Search(query string) ([]Candidate, error) {
 	return out, nil
 }
 
+// asked is what ComicVine finds for a name, from what it said before when that's not
+// long ago: then it works with the hour's lookups used up too.
+func (w *Worker) asked(name string) ([]comicvine.Volume, error) {
+	vols, err := w.Client.SearchVolumes(name)
+	if !spent(err) { // nobody was asked then
+		w.note(err)
+	}
+	return vols, err
+}
+
+// ErrNoneOfThem is for a volume that has none of the comics' issues.
+var ErrNoneOfThem = errors.New("that series has none of the issues in the folder")
+
 // Pick makes volumeID the series' match, in place of any it has. Nothing
-// changes unless ComicVine answers.
+// changes unless ComicVine answers, or answered before, and the volume has at least
+// one of the comics' issues.
 func (w *Worker) Pick(seriesID string, volumeID int) error {
 	if _, err := w.Store.GetSeries(seriesID); err != nil {
 		return err
-	}
-	if w.Client.Available(comicvine.Volumes) < 1 || w.Client.Available(comicvine.Lists) < 1 {
-		return comicvine.ErrLimit
 	}
 	vd, vines, err := w.fetch(volumeID)
 	if err != nil {
@@ -104,6 +119,13 @@ func (w *Worker) Pick(seriesID string, volumeID int) error {
 	}
 	w.writes.Lock()
 	defer w.writes.Unlock()
+	b, err := w.binderFor(seriesID, vd.Name, vines)
+	if err != nil {
+		return err
+	}
+	if b.hasNone() {
+		return ErrNoneOfThem
+	}
 	// Before the old details go, so the worker leaves the series alone even if
 	// this stops halfway.
 	if err := w.Store.SetEnrichmentState(seriesID, "enriched", volumeID); err != nil {

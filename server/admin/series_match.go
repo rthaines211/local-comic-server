@@ -176,11 +176,7 @@ func (a *Admin) repick(ctx context.Context, id, source, vol string, before *stor
 	} else {
 		// Another series than before: its issues are bound anew, or they'd
 		// keep the old one's titles and dates.
-		if err := a.Store.RestoreSeriesMatch(id, &store.SeriesMatch{Source: source,
-			State: store.MatchStateNoMatch, Candidates: "[]", Penalties: "{}", UpdatedAt: time.Now().UnixMilli()}, nil); err != nil {
-			return err
-		}
-		if err := a.Match.Rematch(ctx, id, source, vol); err != nil {
+		if err := a.bindAnew(ctx, id, source, vol); err != nil {
 			return err
 		}
 	}
@@ -394,10 +390,8 @@ func (a *Admin) vineFillMatch(info *SeriesMatchInfo) error {
 		h.Year = strconv.Itoa(e.StartYear)
 	}
 	// On disk since the match was made, so this seldom asks ComicVine.
-	if a.Vine.Client.Available(comicvine.Volumes) > 0 {
-		if v, err := a.Vine.Client.GetVolume(e.VolumeID); err == nil {
-			h = vineHit(enrichment.NewCandidate(v.Volume))
-		}
+	if v, err := a.Vine.Client.GetVolume(e.VolumeID); err == nil {
+		h = vineHit(enrichment.NewCandidate(v.Volume))
 	}
 	info.Match = &h
 	return nil
@@ -461,5 +455,9 @@ func (a *Admin) vinePick(_ context.Context, id, source, vol string, replace bool
 			return ErrAlreadyConfirmed
 		}
 	}
-	return vineErr(a.Vine.Pick(id, n))
+	if err := a.Vine.Pick(id, n); errors.Is(err, enrichment.ErrNoneOfThem) {
+		return fmt.Errorf("cannot match %s to %s %s: %w", id, source, vol, ErrNoVolume)
+	} else {
+		return vineErr(err)
+	}
 }

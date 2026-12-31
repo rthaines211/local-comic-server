@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -402,6 +403,12 @@ func (a *Admin) setVolume(ctx context.Context, id, source, vol string) error {
 	if err != nil {
 		return err
 	}
+	if len(ims) > 0 && source == m.Source && vol != m.VolumeID {
+		// Those that are the volume's already stay as they are, some by hand.
+		if theirs := a.tiedTo(ims, source, vol); len(theirs) < len(ims) {
+			return a.rebind(ctx, id, source, vol, m, ims, theirs)
+		}
+	}
 	if len(ims) == 0 || source != m.Source {
 		// A cross-source pin invalidates the existing issue rows: the id
 		// spaces overlap, so a comicvine issue id is meaningless under a gcd
@@ -414,12 +421,60 @@ func (a *Admin) setVolume(ctx context.Context, id, source, vol string) error {
 				return err
 			}
 		}
-		return a.Match.Rematch(ctx, id, source, vol)
+		if err := a.Match.Rematch(ctx, id, source, vol); err != nil {
+			return err
+		}
+		return a.Store.TouchSeries(id)
 	}
 	if err := a.Store.SetSeriesMatchVolume(id, source, vol, time.Now().UnixMilli()); err != nil {
 		return err
 	}
-	return a.Match.Reverify(id)
+	if err := a.Match.Reverify(id); err != nil {
+		return err
+	}
+	return a.Store.TouchSeries(id)
+}
+
+// tiedTo is which of the ties are to issues of a volume.
+func (a *Admin) tiedTo(ims []store.IssueMatch, source, vol string) []store.IssueMatch {
+	return slices.DeleteFunc(slices.Clone(ims), func(im store.IssueMatch) bool {
+		up, err := a.Match.LookupIssue(im.Source, im.UpstreamID)
+		return err != nil || im.Source != source || strconv.FormatInt(up.VolumeID, 10) != vol
+	})
+}
+
+// rebind ties a series' comics to the issues of another volume than they were tied
+// to, or they'd be given the old one's titles and dates. Those in keep stay. A
+// volume that has none of them leaves everything as it was.
+func (a *Admin) rebind(ctx context.Context, id, source, vol string, before *store.SeriesMatch, ims, keep []store.IssueMatch) error {
+	err := a.bindAnew(ctx, id, source, vol)
+	for _, im := range keep {
+		if err == nil {
+			err = a.Store.ReplaceIssueMatch(im)
+		}
+	}
+	if err == nil && len(keep) > 0 {
+		err = a.Match.Reverify(id)
+	}
+	if err == nil {
+		err = a.pickTook(id, source, vol)
+	}
+	if err != nil {
+		if err := a.Store.RestoreSeriesMatch(id, before, ims); err != nil {
+			log.Printf("match: put back %s: %v", id, err)
+		}
+		return err
+	}
+	return a.Store.TouchSeries(id)
+}
+
+// bindAnew takes a series' ties off and ties its comics to a volume's issues.
+func (a *Admin) bindAnew(ctx context.Context, id, source, vol string) error {
+	if err := a.Store.RestoreSeriesMatch(id, &store.SeriesMatch{Source: source,
+		State: store.MatchStateNoMatch, Candidates: "[]", Penalties: "{}", UpdatedAt: time.Now().UnixMilli()}, nil); err != nil {
+		return err
+	}
+	return a.Match.Rematch(ctx, id, source, vol)
 }
 
 // handleMatchMarkCollection is the manual counterpart to the runner's
@@ -482,7 +537,10 @@ func (a *Admin) markCollection(id string) error {
 	if len(ims) == 0 {
 		return ErrNoIssueMatches
 	}
-	return a.Store.UpdateSeriesMatchReview(id, "", store.MatchStateCollection, "{}", time.Now().UnixMilli())
+	if err := a.Store.UpdateSeriesMatchReview(id, "", store.MatchStateCollection, "{}", time.Now().UnixMilli()); err != nil {
+		return err
+	}
+	return a.Store.TouchSeries(id)
 }
 
 // decodeRepinVolume splits the picker's "<source>:<id>" value. The two dumps'
@@ -583,7 +641,10 @@ func (a *Admin) repin(seriesID, issueID, upstreamID, repinVolume string) error {
 	if err := a.Match.RepinIssue(issueID, m.Source, upstreamID); err != nil {
 		return err
 	}
-	return a.Match.Reverify(seriesID)
+	if err := a.Match.Reverify(seriesID); err != nil {
+		return err
+	}
+	return a.Store.TouchSeries(seriesID)
 }
 
 func (a *Admin) handleMatchDontMatch(w http.ResponseWriter, r *http.Request) {
@@ -592,7 +653,11 @@ func (a *Admin) handleMatchDontMatch(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "series_id required", http.StatusBadRequest)
 		return
 	}
-	if err := a.Store.SetDontMatch(id, true); err != nil {
+	err := a.Store.SetDontMatch(id, true)
+	if err == nil {
+		err = a.Store.TouchSeries(id)
+	}
+	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -627,7 +692,10 @@ func (a *Admin) unconfirm(seriesID string) error {
 	if err := a.Store.ClearMatchDetails(seriesID); err != nil {
 		return err
 	}
-	return a.toGuess(*m)
+	if err := a.toGuess(*m); err != nil {
+		return err
+	}
+	return a.Store.TouchSeries(seriesID)
 }
 
 // deriveUnconfirmState re-derives which queue an unconfirmed series should
@@ -693,7 +761,7 @@ func (a *Admin) confirmBy(seriesID, by string) error {
 	} else if err := a.Store.EnqueueWriteback(ids...); err != nil {
 		log.Printf("writeback enqueue %s: %v", seriesID, err)
 	}
-	return nil
+	return a.Store.TouchSeries(seriesID)
 }
 
 // handleMatchWriteback enqueues a writeback job for every confirmed series'

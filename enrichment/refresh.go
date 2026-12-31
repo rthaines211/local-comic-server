@@ -76,13 +76,7 @@ func ignoreGone(err error) error {
 // (store.UpsertIssueEnrichment), and what ComicVine doesn't say any more too.
 // Callers hold w.writes.
 func (w *Worker) saveIssues(seriesID, volumeName string, vines []comicvine.Issue, onlyNew bool) (filled, missing int, err error) {
-	byNumber := make(map[string]comicvine.Issue, len(vines))
-	byID := make(map[int]comicvine.Issue, len(vines))
-	for _, vi := range vines {
-		byID[vi.ID] = vi
-		byNumber[NormalizeIssueNumber(vi.Number)] = vi
-	}
-	issues, err := w.Store.ListIssues(seriesID)
+	b, err := w.binderFor(seriesID, volumeName, vines)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -90,32 +84,19 @@ func (w *Worker) saveIssues(seriesID, volumeName string, vines []comicvine.Issue
 	if err != nil {
 		return 0, 0, err
 	}
-	series, err := w.Store.GetSeries(seriesID)
-	if err != nil {
-		return 0, 0, err
-	}
-	kinds := kindsOf(series, issues)
-	tags, err := w.Store.ListVineTags(seriesID)
-	if err != nil {
-		return 0, 0, err
-	}
 
 	now := time.Now().UnixMilli()
-	for _, i := range issues {
-		number := NormalizeIssueNumber(i.Number)
+	for _, i := range b.issues {
 		was := have[i.ID]
 		if onlyNew && was.VineID != 0 {
 			continue
 		}
-		vi, ok := byID[tags[i.ID].Issue]
-		if !ok || number != "" && number != NormalizeIssueNumber(vi.Number) && parse.WithoutVariant(number) != NormalizeIssueNumber(vi.Number) {
-			if number == "" || !kinds.inVolume(i.ID, volumeName) {
-				continue
-			}
-			if vi, ok = parse.ByNumber(byNumber, number); !ok {
-				missing++
-				continue
-			}
+		vi, ok, lacks := b.issueOf(i)
+		if lacks {
+			missing++
+		}
+		if !ok {
+			continue
 		}
 		title, summary, date := vi.Title, vi.Summary, vi.CoverDate
 		if was.VineID == vi.ID {
@@ -139,4 +120,67 @@ func (w *Worker) saveIssues(seriesID, volumeName string, vines []comicvine.Issue
 		filled++
 	}
 	return filled, missing, nil
+}
+
+// binder tells which issue of a volume each comic of a series is.
+type binder struct {
+	issues   []store.Issue
+	volume   string
+	count    int
+	byNumber map[string]comicvine.Issue
+	byID     map[int]comicvine.Issue
+	kinds    kinds
+	tags     map[string]store.VineTag
+}
+
+func (w *Worker) binderFor(seriesID, volumeName string, vines []comicvine.Issue) (*binder, error) {
+	b := &binder{volume: volumeName, count: len(vines), byNumber: make(map[string]comicvine.Issue, len(vines)), byID: make(map[int]comicvine.Issue, len(vines))}
+	for _, vi := range vines {
+		b.byID[vi.ID] = vi
+		b.byNumber[NormalizeIssueNumber(vi.Number)] = vi
+	}
+	series, err := w.Store.GetSeries(seriesID)
+	if err != nil {
+		return nil, err
+	}
+	if b.issues, err = w.Store.ListIssues(seriesID); err != nil {
+		return nil, err
+	}
+	b.kinds = kindsOf(series, b.issues)
+	b.tags, err = w.Store.ListVineTags(seriesID)
+	return b, err
+}
+
+// issueOf is the volume's issue that a comic is. lacks is true when the volume has
+// none of the comic's number, and not when the comic says nothing about that: it has
+// no number, or is an annual beside the issues.
+func (b *binder) issueOf(i store.Issue) (vi comicvine.Issue, ok, lacks bool) {
+	number := NormalizeIssueNumber(i.Number)
+	vi, ok = b.byID[b.tags[i.ID].Issue]
+	if ok && (number == "" || number == NormalizeIssueNumber(vi.Number) || parse.WithoutVariant(number) == NormalizeIssueNumber(vi.Number)) {
+		return vi, true, false
+	}
+	if number == "" || !b.kinds.inVolume(i.ID, b.volume) {
+		return vi, false, false
+	}
+	vi, ok = parse.ByNumber(b.byNumber, number)
+	return vi, ok, !ok
+}
+
+// hasNone is whether the volume has none of the series' issues, so that it can't be
+// the right one. A book is often the only issue of a volume of its own, whatever
+// number it has here.
+func (b *binder) hasNone() bool {
+	if b.count == 0 || b.count == 1 && (len(b.issues) == 1 || b.kinds.count[book] == len(b.issues)) {
+		return false
+	}
+	lacked := false
+	for _, i := range b.issues {
+		_, ok, lacks := b.issueOf(i)
+		if ok {
+			return false
+		}
+		lacked = lacked || lacks
+	}
+	return lacked
 }

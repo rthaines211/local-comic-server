@@ -481,12 +481,18 @@ func (w *Worker) apply(series *store.Series, volumeID int, status string) error 
 }
 
 func (w *Worker) fetch(volumeID int) (*comicvine.VolumeDetail, []comicvine.Issue, error) {
+	note := func(err error) error {
+		if spent(err) { // nobody was asked
+			return err
+		}
+		return w.note(err)
+	}
 	vd, err := w.Client.GetVolume(volumeID)
 	if err != nil {
-		return nil, nil, w.note(err)
+		return nil, nil, note(err)
 	}
 	vines, err := w.Client.ListVolumeIssues(volumeID)
-	return vd, vines, w.note(err)
+	return vd, vines, note(err)
 }
 
 // save writes a volume's details to a series. Callers hold w.writes.

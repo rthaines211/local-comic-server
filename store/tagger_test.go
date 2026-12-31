@@ -22,7 +22,7 @@ func TestTaggerQueueLifecycle(t *testing.T) {
 	seedIssue(t, s, "comicB")
 
 	// Both are taggable initially.
-	id, ok, err := s.NextTaggableComic()
+	id, ok, err := s.NextTaggableComic("")
 	if err != nil || !ok {
 		t.Fatalf("want a taggable comic, ok=%v err=%v", ok, err)
 	}
@@ -37,7 +37,7 @@ func TestTaggerQueueLifecycle(t *testing.T) {
 	if err := s.MarkTagged("comicA", "processed"); err != nil {
 		t.Fatal(err)
 	}
-	id2, _, _ := s.NextTaggableComic()
+	id2, _, _ := s.NextTaggableComic("")
 	if id2 != "comicB" {
 		t.Fatalf("comicA should be done; want comicB, got %q", id2)
 	}
@@ -46,7 +46,7 @@ func TestTaggerQueueLifecycle(t *testing.T) {
 	if err := s.MarkTagged("comicB", "processed"); err != nil {
 		t.Fatal(err)
 	}
-	_, ok3, _ := s.NextTaggableComic()
+	_, ok3, _ := s.NextTaggableComic("")
 	if ok3 {
 		t.Fatal("queue should be empty")
 	}

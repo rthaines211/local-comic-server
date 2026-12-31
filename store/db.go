@@ -703,6 +703,12 @@ func migrate(db *sql.DB) error {
 	if err := once(db, "unusual_numbers", rereadUnusualNumbers); err != nil {
 		return err
 	}
+	if err := once(db, "retry_failed_chapters", retryFailedChapters); err != nil {
+		return err
+	}
+	if err := once(db, "volume_issues", rereadVolumeIssues); err != nil {
+		return err
+	}
 	if err := once(db, "series_in_details", rereadVagueFolders); err != nil {
 		return err
 	}
