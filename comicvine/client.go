@@ -50,6 +50,8 @@ type Volume struct {
 	CountOfIssues int
 	CoverURL      string
 	Description   string // plain text, HTML stripped
+	// Aliases are the other names it goes by. Only a search says them.
+	Aliases []string
 }
 
 type Creator struct {
@@ -238,6 +240,7 @@ type rawVolume struct {
 		MediumURL string `json:"medium_url"`
 	} `json:"image"`
 	PersonCredits []Creator `json:"person_credits"`
+	Aliases       string    `json:"aliases"` // one a line
 }
 
 func (r rawVolume) toVolume() Volume {
@@ -248,6 +251,7 @@ func (r rawVolume) toVolume() Volume {
 		StartYear:     year,
 		CountOfIssues: r.CountOfIssues,
 		Description:   StripHTML(r.Description),
+		Aliases:       SplitAliases(r.Aliases),
 	}
 	if r.Publisher != nil {
 		v.Publisher = r.Publisher.Name
@@ -256,6 +260,17 @@ func (r rawVolume) toVolume() Volume {
 		v.CoverURL = r.Image.MediumURL
 	}
 	return v
+}
+
+// SplitAliases is ComicVine's list of other names, which has one a line.
+func SplitAliases(s string) []string {
+	var out []string
+	for _, a := range strings.FieldsFunc(s, func(r rune) bool { return r == '\n' || r == '\r' }) {
+		if a = strings.TrimSpace(html.UnescapeString(a)); a != "" {
+			out = append(out, a)
+		}
+	}
+	return out
 }
 
 const (
@@ -281,7 +296,7 @@ func (c *Client) SearchVolumes(name string) ([]Volume, error) {
 			"resources":  {"volume"},
 			"query":      {name},
 			"limit":      {strconv.Itoa(searchPage)},
-			"field_list": {"id,name,start_year,publisher,count_of_issues,image,description"},
+			"field_list": {"id,name,start_year,publisher,count_of_issues,image,description,aliases"},
 		}
 		if page > 1 {
 			// Not offset, which this one resource ignores.
@@ -308,12 +323,58 @@ func (c *Client) SearchVolumes(name string) ([]Volume, error) {
 	return vols, nil
 }
 
-func (c *Client) GetVolume(id int) (*VolumeDetail, error) {
-	params := url.Values{
+// volumeParams stay as they are: another field_list is another question, and all
+// that is on disk would be asked for again.
+func volumeParams() url.Values {
+	return url.Values{
 		"format":     {"json"},
 		"field_list": {"id,name,start_year,publisher,count_of_issues,image,description,person_credits"},
 	}
-	env, err := c.get(Volumes, fmt.Sprintf("/volume/4050-%d/", id), params)
+}
+
+func volumePath(id int) string { return fmt.Sprintf("/volume/4050-%d/", id) }
+
+// SavedVolume is a volume that GetVolume was asked for before, nil for any other.
+// It never asks ComicVine, so a list of many series can use it.
+func (c *Client) SavedVolume(id int) *Volume {
+	body, err := os.ReadFile(c.cachePath(volumePath(id), volumeParams()))
+	if err != nil || !usable(body) {
+		return nil
+	}
+	var env envelope
+	var raw rawVolume
+	if json.Unmarshal(body, &env) != nil || json.Unmarshal(env.Results, &raw) != nil {
+		return nil
+	}
+	v := raw.toVolume()
+	return &v
+}
+
+// SavedIssues is a volume's list of issues as it was last asked for, nil when it
+// never was, or not to the end. It never asks ComicVine.
+func (c *Client) SavedIssues(volumeID int) []Issue {
+	var all []Issue
+	for offset := 0; ; offset += 100 {
+		body, err := os.ReadFile(c.cachePath("/issues/", listParams(volumeID, offset)))
+		if err != nil || !usable(body) {
+			return nil
+		}
+		var env envelope
+		var raws []rawIssue
+		if json.Unmarshal(body, &env) != nil || json.Unmarshal(env.Results, &raws) != nil {
+			return nil
+		}
+		for _, r := range raws {
+			all = append(all, r.toIssue())
+		}
+		if len(raws) == 0 || offset+100 >= env.NumberOfTotalResults {
+			return all
+		}
+	}
+}
+
+func (c *Client) GetVolume(id int) (*VolumeDetail, error) {
+	env, err := c.get(Volumes, volumePath(id), volumeParams())
 	if err != nil {
 		return nil, err
 	}
@@ -330,6 +391,10 @@ type rawIssue struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	CoverDate   string `json:"cover_date"`
+}
+
+func (r rawIssue) toIssue() Issue {
+	return Issue{ID: r.ID, Number: r.IssueNumber, Title: r.Name, Summary: StripHTML(r.Description), CoverDate: r.CoverDate}
 }
 
 // listAge is how long the list of a series that still comes out is good for:
@@ -394,13 +459,7 @@ func (c *Client) listVolumeIssues(volumeID int, maxAge time.Duration) ([]Issue, 
 			return nil, err
 		}
 		for _, r := range raws {
-			all = append(all, Issue{
-				ID:        r.ID,
-				Number:    r.IssueNumber,
-				Title:     r.Name,
-				Summary:   StripHTML(r.Description),
-				CoverDate: r.CoverDate,
-			})
+			all = append(all, r.toIssue())
 		}
 		if len(raws) == 0 || offset+100 >= env.NumberOfTotalResults {
 			break

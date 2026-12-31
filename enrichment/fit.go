@@ -91,7 +91,25 @@ type Facts struct {
 	Issues    int
 	Publisher string
 	Books     bool // collected editions of another volume
+	Aliases   []string
 }
+
+// Alias is the other name of a volume that name is, "" when it is the volume's own
+// or neither. One that is only alike says nothing: aliases are full of subtitles.
+func Alias(name, volume string, aliases []string) string {
+	n := NormalizeName(name)
+	if n == "" || nameScore(name, volume) == scoreExactName {
+		return ""
+	}
+	for _, a := range aliases {
+		if nameScore(name, a) == scoreExactName {
+			return a
+		}
+	}
+	return ""
+}
+
+func (v Facts) aliased(name string) bool { return Alias(name, v.Name, v.Aliases) != "" }
 
 // Fit points are hundredths of score's, so that two issue counts that both fall
 // short still differ.
@@ -105,6 +123,9 @@ const (
 	fitOtherwise = 100 // taken off for a The one has and the other hasn't
 	fitForeign   = 150 // taken off for an edition in another language
 	fitBooks     = 120 // taken off for books when the files are single issues
+	// Taken off for having the name only among its others: one that is really called
+	// that comes first when its year is near.
+	fitAlias = 2500
 )
 
 // Fit says how well a volume fits, to put the likeliest first for a person.
@@ -116,6 +137,9 @@ func (w Wanted) Fit(v Facts) int {
 	p := 100 * nameScore(w.Name, v.Name)
 	if p == 100*scoreExactName && spelled(w.Name) != spelled(v.Name) {
 		p -= fitOtherwise
+	}
+	if v.aliased(w.Name) {
+		p = 100*scoreExactName - fitAlias
 	}
 	if !w.foreign() && metadata.ReprintPublisher(v.Publisher) {
 		p -= fitForeign
@@ -151,7 +175,12 @@ func Clear(w Wanted, list []Facts) bool {
 		return false
 	}
 	v := list[0]
-	if nameScore(w.Name, v.Name) != scoreExactName || v.Issues*2 < w.Issues {
+	other := v.aliased(w.Name)
+	if !other && nameScore(w.Name, v.Name) != scoreExactName || v.Issues*2 < w.Issues {
+		return false
+	}
+	// Another name is only as good as the year beside it.
+	if other && (w.Year == 0 || v.Year == 0) {
 		return false
 	}
 	if w.Year > 0 && v.Year > 0 && (w.Year-v.Year > 1 || v.Year-w.Year > 1) {
@@ -179,6 +208,11 @@ func NearlySure(w Wanted, list []Facts) bool {
 		return false
 	case w.Publisher != "" && v.Publisher != "" && !samePublisher(w.Publisher, v.Publisher):
 		return false
+	}
+	for _, o := range list[1:] {
+		if v.aliased(w.Name) && nameScore(w.Name, o.Name) == scoreExactName {
+			return false
+		}
 	}
 	return w.Year > 0 && v.Year > 0 || spelled(w.Name) == spelled(v.Name)
 }
