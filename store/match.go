@@ -487,3 +487,23 @@ func (s *Store) ListIssueMatchesForSeries(seriesID string) ([]IssueMatch, error)
 	}
 	return out, rows.Err()
 }
+
+// SureIssueMatches is the one issue that a comic is matched to for certain, by the
+// comic's id. A book that holds several issues isn't in it.
+func (s *Store) SureIssueMatches() (map[string]string, error) {
+	rows, err := s.db.Query(`SELECT issue_id, MIN(source || ':' || upstream_id) FROM issue_match
+		WHERE state IN (?, ?) AND source = 'comicvine' GROUP BY issue_id HAVING COUNT(*) = 1`, MatchStateConfirmed, MatchStateHighConfidence)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var id, issue string
+		if err := rows.Scan(&id, &issue); err != nil {
+			return nil, err
+		}
+		out[id] = issue
+	}
+	return out, rows.Err()
+}

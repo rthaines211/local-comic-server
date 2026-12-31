@@ -1,0 +1,75 @@
+{{define "content"}}
+<div class="page-head">
+  <div class="page-head-titles">
+    <span class="page-sub" id="twice-sub">&nbsp;</span>
+    <span class="page-title">Comics you own twice</span>
+  </div>
+  <div class="page-head-actions">
+    <button type="button" class="btn btn-sm" id="twice-go">Look for them</button>
+  </div>
+</div>
+
+<div class="card" style="margin-bottom:14px">
+  <div style="font-size:13px;line-height:1.55;color:var(--text-secondary)">
+    LCS only lists them. It never deletes a comic: to free the space, delete the copies you don't want yourself, then scan.
+    Files of the same size are read to the end, so this takes a while on a network drive.
+  </div>
+</div>
+<div id="twice-list" class="flex-col gap-14"></div>
+
+<script>
+(() => {
+  const list = document.getElementById('twice-list'), sub = document.getElementById('twice-sub'), go = document.getElementById('twice-go');
+  const kinds = {
+    exact: 'Exact copies',
+    same_pages: 'The same pages, with other details in the file',
+    same_issue: 'The same issue, in another scan or kind of file',
+  };
+  const size = n => n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : n >= 1e6 ? Math.round(n / 1e6) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB';
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
+  let running = false, shown = '';
+  function draw(r) {
+    running = r.state === 'running';
+    go.textContent = running ? 'Stop' : r.state === 'never' ? 'Look for them' : 'Look again';
+    const n = r.groups.length;
+    sub.textContent = running ? (r.total ? `Reading ${r.compared} of ${r.total} files of the same size` : 'Looking through your folders')
+      : r.state === 'stopped' ? 'Stopped before the end'
+      : r.state === 'done' ? (n ? `${n} ${n === 1 ? 'comic' : 'comics'} · ${size(r.extra)} more than you need` : 'You own every comic once')
+      : 'Not looked for yet';
+    const now = r.state + r.finished_at;
+    if (now === shown) return;
+    shown = now;
+    list.replaceChildren();
+    if (r.skipped.length) list.append(el('div', 'card', `Not looked at, because the drive isn't connected: ${r.skipped.join(', ')}`));
+    if (r.unread) list.append(el('div', 'card', `${r.unread} files couldn't be read.`));
+    for (const kind of Object.keys(kinds)) {
+      const groups = r.groups.filter(g => g.kind === kind);
+      if (!groups.length) continue;
+      const card = el('div', 'card'), head = el('div', 'card-header');
+      head.append(el('span', 'card-title', kinds[kind]), el('span', 'cap cap-right', size(groups.reduce((a, g) => a + g.extra, 0))));
+      card.append(head);
+      for (const g of groups) {
+        const row = el('div');
+        row.style.cssText = 'padding:10px 0;border-top:1px solid var(--border)';
+        for (const f of g.files) {
+          const line = el('div', 'mono');
+          line.style.cssText = 'font-size:12px;line-height:1.6;overflow-wrap:anywhere';
+          line.append(`${f.path} · ${size(f.size)}${f.listed ? '' : ' · not in the library'}`);
+          row.append(line);
+        }
+        card.append(row);
+      }
+      list.append(card);
+    }
+  }
+  async function ask(method) {
+    const res = await fetch('/library/duplicates', { method });
+    if (res.ok) draw(await res.json());
+    else sub.textContent = 'LCS could not answer. Try again.';
+  }
+  go.onclick = () => ask(running ? 'DELETE' : 'POST');
+  ask('GET');
+  setInterval(() => running && ask('GET'), 2000);
+})();
+</script>
+{{end}}

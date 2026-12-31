@@ -319,6 +319,11 @@ func (a *Admin) Register(root *http.ServeMux) {
 	mux.HandleFunc("GET /_admin/endpoints", a.handleEndpoints)
 	mux.HandleFunc("GET /_admin/logs", a.handleLogs)
 	mux.HandleFunc("GET /_admin/activity", a.handleActivity)
+	mux.HandleFunc("GET /_admin/duplicates", func(w http.ResponseWriter, r *http.Request) {
+		data := a.baseData("duplicates") // the page asks GET /library/duplicates
+		data.Title = "Comics you own twice"
+		a.render(w, "duplicates.html", data)
+	})
 	mux.HandleFunc("GET /_admin/match/series/{id}", a.handleMatchSeriesDetail)
 	mux.HandleFunc("GET /_admin/match/review", a.handleMatchReview)
 	mux.HandleFunc("POST /_admin/match/review/skip", a.handleMatchReviewSkip)

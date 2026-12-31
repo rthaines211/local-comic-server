@@ -14,7 +14,7 @@ import (
 )
 
 func (a *Admin) organizer() *organize.Organizer {
-	return organize.New(a.Store, a.Match, a.libraryDirs(), a.CoverDir)
+	return organize.New(a.Store, a.Match, a.Store.WithAliases(a.libraryDirs()), a.CoverDir)
 }
 
 // OrganizeData is the view model for organize.html.
