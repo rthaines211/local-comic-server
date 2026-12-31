@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rthaines211/gutter-server/archive"
 	"github.com/rthaines211/gutter-server/config"
@@ -69,7 +70,14 @@ func TestClearStorage(t *testing.T) {
 		t.Fatalf("%+v", was)
 	}
 	// Someone just looked at the small pictures, but the one who clears wants room.
-	if code, now := ask("DELETE", ""); code != 200 || now.Covers != 1 || now.Pages != 0 {
+	// The next pages may still be getting ready: a comic in use keeps its pages.
+	code, now := ask("DELETE", "")
+	for end := time.Now().Add(5 * time.Second); code == 200 && now.Pages != 0 && time.Now().Before(end); {
+		time.Sleep(20 * time.Millisecond)
+		letGo(filepath.Join(root, "Saga", "Saga 001.cbr"))
+		code, now = ask("DELETE", "")
+	}
+	if code != 200 || now.Covers != 1 || now.Pages != 0 {
 		t.Errorf("cleared: %d %+v", code, now)
 	}
 	look()
