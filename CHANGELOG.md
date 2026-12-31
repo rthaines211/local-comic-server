@@ -7,6 +7,11 @@
 - **A faster first scan of a network drive.** With 10,000 comics on a slow drive it
   takes about a third less time: LCS asked the drive for the date of each comic
   more than once.
+- **It says why it can't start.** When the server stops by itself, the last line
+  of its log is the reason in plain words and what to do: the disk is full, the
+  port is taken, a folder can't be opened.
+- **The log holds what matters.** The status checks that apps make every few
+  seconds are left out, unless one fails.
 - **iPads sync with far less data.** Lists and details go out squeezed to every
   app that takes gzip, which all of them do by themselves. The first sync of a
   big library is a small part of what it was, which counts most away from home.
