@@ -131,7 +131,7 @@ func TestConfirmAcceptsSeriesWithVolume(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	a := &Admin{Store: st}
+	a := &Admin{Store: st, Match: match.NewRunner(st, nil, nil, func() int64 { return 1 })}
 	if err := a.confirm("saga"); err != nil {
 		t.Fatalf("confirm on a matched series must succeed, got %v", err)
 	}
@@ -286,7 +286,7 @@ func TestConfirmAcceptsCollectionFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	a := &Admin{Store: st}
+	a := &Admin{Store: st, Match: match.NewRunner(st, nil, nil, func() int64 { return 1 })}
 	if err := a.confirm("criminal"); err != nil {
 		t.Fatalf("confirm on a collection folder must succeed, got %v", err)
 	}
