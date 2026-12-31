@@ -3,6 +3,7 @@ package server
 import (
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -167,8 +168,20 @@ func TestLooseSeriesRefusesFolderRename(t *testing.T) {
 	addComics(t, root, "Saga 001.cbz")
 	srv := newTestServer(t)
 	mustScan(t, srv, root)
-	if !store.NestedSeries(store.LooseFolder(root, "Saga")) {
-		t.Error("a loose series has no folder of its own to rename")
+	for _, req := range []*http.Request{
+		httptest.NewRequest(http.MethodPut, "/series/saga/rename-folder", strings.NewReader(`{"name":"Saga (2012)"}`)),
+		httptest.NewRequest(http.MethodPost, "/series/saga/apply-template", nil),
+	} {
+		req.SetPathValue("id", "saga")
+		rec := httptest.NewRecorder()
+		if strings.HasSuffix(req.URL.Path, "folder") {
+			srv.HandleRenameFolder(rec, req)
+		} else {
+			srv.HandleApplyTemplate(rec, req)
+		}
+		if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "no folder of its own") {
+			t.Errorf("%s: %d %s", req.URL.Path, rec.Code, rec.Body)
+		}
 	}
 	issues, _ := srv.Store.ListIssues("saga")
 	if store.InTwinFolder(store.LooseFolder(root, "Saga"), issues[0].ID, issues[0].Filename, "") {

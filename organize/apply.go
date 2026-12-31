@@ -1,12 +1,12 @@
 package organize
 
 import (
+	"errors"
 	"fmt"
-	"log"
 	"os"
-	"path/filepath"
+	"slices"
 
-	"github.com/rthaines211/gutter-server/rename"
+	"github.com/rthaines211/gutter-server/moves"
 	"github.com/rthaines211/gutter-server/store"
 )
 
@@ -40,30 +40,6 @@ func filterOps(p *Plan, kind OpKind, seriesID string) []Op {
 	return out
 }
 
-// seriesFolderAbs is the authoritative on-disk location of a series: the
-// absolute folder_path stored on its row, verified present. Never resolve a
-// series folder by basename across roots — duplicate folder names in two
-// roots (a real occurrence in this library: an empty leftover "Battleworld
-// (2025)" in one root, the real one in the other) make basename search pick
-// whichever root lists first.
-func (o *Organizer) seriesFolderAbs(seriesID string) (string, error) {
-	series, err := o.St.GetSeries(seriesID)
-	if err != nil {
-		return "", err
-	}
-	if _, err := os.Stat(series.FolderPath); err != nil {
-		return "", err
-	}
-	return series.FolderPath, nil
-}
-
-func (o *Organizer) removeThumb(name string) {
-	if o.CoverDir == "" {
-		return
-	}
-	os.Remove(filepath.Join(o.CoverDir, name))
-}
-
 // Apply executes the current plan. seriesID == "" applies everything;
 // otherwise only ops whose SeriesID matches (after each phase the id is
 // re-derived, since a folder rename changes the slug).
@@ -86,6 +62,17 @@ func (o *Organizer) Apply(seriesID string) (Report, error) {
 		}
 	}
 
+	if o.batch == nil {
+		what := o.What
+		if what == "" {
+			what = "Organize: all series"
+			if s, err := o.St.GetSeries(seriesID); err == nil {
+				what = "Organize: " + s.Name
+			}
+		}
+		o.batch = moves.Start(o.St, o.Roots, o.CoverDir, what)
+	}
+
 	// --- Phase 1: folder renames (plus the one-time flag accounting). ---
 	plan1, err := o.Plan()
 	if err != nil {
@@ -97,12 +84,16 @@ func (o *Organizer) Apply(seriesID string) (Report, error) {
 	for _, op := range filterOps(plan1, OpFlag, seriesID) {
 		recordSkip(&report, op, op.Reason)
 	}
-	for _, op := range filterOps(plan1, OpRenameFolder, seriesID) {
-		if err := o.applyRenameFolder(&report, op); err != nil {
+	// A folder inside another first: its series' id changes with the outer one.
+	folders := filterOps(plan1, OpRenameFolder, seriesID)
+	slices.SortStableFunc(folders, func(a, b Op) int { return len(b.in) - len(a.in) })
+	for _, op := range folders {
+		id, _, err := o.batch.Folder(op.SeriesID, op.New)
+		if err := settle(&report, op, err); err != nil {
 			return report, err
 		}
-		if seriesID != "" && op.SeriesID == seriesID {
-			seriesID = store.SlugifyName(op.New)
+		if err == nil && op.SeriesID == seriesID {
+			seriesID = id
 		}
 	}
 
@@ -112,7 +103,8 @@ func (o *Organizer) Apply(seriesID string) (Report, error) {
 		return report, err
 	}
 	for _, op := range filterOps(plan2, OpMoveFile, seriesID) {
-		if err := o.applyMoveFile(&report, op); err != nil {
+		_, err := o.batch.ToSeries(op.IssueID, op.Target)
+		if err := settle(&report, op, err); err != nil {
 			return report, err
 		}
 	}
@@ -123,7 +115,8 @@ func (o *Organizer) Apply(seriesID string) (Report, error) {
 		return report, err
 	}
 	for _, op := range filterOps(plan3, OpRenameFile, seriesID) {
-		if err := o.applyRenameFile(&report, op); err != nil {
+		_, err := o.batch.Comic(op.IssueID, op.New)
+		if err := settle(&report, op, err); err != nil {
 			return report, err
 		}
 	}
@@ -131,199 +124,19 @@ func (o *Organizer) Apply(seriesID string) (Report, error) {
 	return report, nil
 }
 
-// applyRenameFolder executes one OpRenameFolder: disk rename, then DB
-// migration of the series and every issue in its folder, with rollback of
-// the disk rename on DB failure. Store errors that indicate a broken DB
-// (rather than an expected conflict) are returned to abort Apply.
-func (o *Organizer) applyRenameFolder(report *Report, op Op) error {
-	series, err := o.St.GetSeries(op.SeriesID)
-	if err != nil {
+// settle notes how one op went. An error that isn't about this op alone (the
+// database can't be read) is returned to end Apply.
+func settle(report *Report, op Op, err error) error {
+	var no moves.Refusal
+	var disk *os.LinkError
+	switch {
+	case err == nil:
+		report.Applied++
+	case errors.As(err, &no), errors.As(err, &disk), errors.Is(err, store.ErrNotFound):
+		recordSkip(report, op, err.Error())
+	default:
+		recordSkip(report, op, err.Error())
 		return err
 	}
-	oldAbs, err := o.seriesFolderAbs(op.SeriesID)
-	if err != nil {
-		recordSkip(report, op, "series folder not found on disk at its recorded path")
-		return nil
-	}
-	newAbs := filepath.Join(filepath.Dir(oldAbs), op.New)
-
-	if !rename.Free(oldAbs, newAbs) {
-		recordSkip(report, op, "target folder already exists")
-		return nil
-	}
-
-	newSlug := store.SlugifyName(op.New)
-	if newSlug != op.SeriesID {
-		exists, err := o.St.SeriesExists(newSlug)
-		if err != nil {
-			return err
-		}
-		if exists {
-			recordSkip(report, op, "a series with that name already exists")
-			return nil
-		}
-	}
-
-	// Snapshot the folder's issues (old ids/filenames) before mutating
-	// anything: MigrateSeriesFolder needs the full IDPair list — every issue
-	// in the folder, not just the ones this op happens to reference — and
-	// the thumbnail cleanup below needs the old ids.
-	issues, err := o.St.ListIssues(op.SeriesID)
-	if err != nil {
-		return err
-	}
-
-	if err := os.Rename(oldAbs, newAbs); err != nil {
-		recordSkip(report, op, err.Error())
-		return nil
-	}
-
-	pairs := make([]store.IDPair, len(issues))
-	for i, iss := range issues {
-		pairs[i] = store.IDPair{Old: iss.ID, New: store.PathToID(filepath.Join(op.New, iss.Filename))}
-	}
-
-	if err := o.St.MigrateSeriesFolder(op.SeriesID, newSlug, newAbs, store.NameAfterRename(series, op.New), pairs); err != nil {
-		if rerr := os.Rename(newAbs, oldAbs); rerr != nil {
-			log.Printf("organize: rollback rename %s -> %s failed: %v", newAbs, oldAbs, rerr)
-		}
-		recordSkip(report, op, err.Error())
-		return nil
-	}
-
-	o.removeThumb(store.CoverFile("series", op.SeriesID))
-	for _, iss := range issues {
-		o.removeThumb(store.CoverFile("comic", iss.ID))
-	}
-
-	// MigrateSeriesFolder doesn't bump series.updated_at itself; touch it so
-	// delta sync picks up the rename (rename_folder.go step 11).
-	if err := o.St.TouchSeries(newSlug); err != nil {
-		log.Printf("organize: TouchSeries %s: %v", newSlug, err)
-	}
-
-	log.Printf("organize: %s %s -> %s", op.Kind, op.Old, op.New)
-	report.Applied++
-	return nil
-}
-
-// applyMoveFile executes one OpMoveFile: disk rename into the destination
-// series' folder, then DB migration of series membership. Rolls the disk
-// move back on DB failure.
-func (o *Organizer) applyMoveFile(report *Report, op Op) error {
-	filename := filepath.Base(op.Old)
-	dstFolder := filepath.Dir(op.New)
-
-	srcFolderAbs, err := o.seriesFolderAbs(op.SeriesID)
-	if err != nil {
-		recordSkip(report, op, "source series folder not found on disk at its recorded path")
-		return nil
-	}
-	srcAbs := filepath.Join(srcFolderAbs, filename)
-	if _, err := os.Stat(srcAbs); err != nil {
-		recordSkip(report, op, "file not on disk under this name — DB is stale, run a library rescan first")
-		return nil
-	}
-	// Series IDs are always the slug of their current folder basename
-	// (scanner and rename_folder.go both maintain this invariant), so the
-	// destination series' row — and its authoritative folder_path — can be
-	// found from the planned folder name. A name in another script can still
-	// have the slug of before December 2026.
-	targetSeriesID := store.SlugifyName(dstFolder)
-	old, err := o.St.OldSeriesIDs()
-	if err != nil {
-		return err
-	}
-	if id, ok := old.ByID[targetSeriesID]; ok {
-		targetSeriesID = id
-	}
-	dstFolderAbs, err := o.seriesFolderAbs(targetSeriesID)
-	if err != nil {
-		recordSkip(report, op, "target series folder not found on disk")
-		return nil
-	}
-	dstAbs := filepath.Join(dstFolderAbs, filename)
-	if !rename.Free(srcAbs, dstAbs) {
-		recordSkip(report, op, "target file already exists")
-		return nil
-	}
-
-	if err := os.Rename(srcAbs, dstAbs); err != nil {
-		recordSkip(report, op, err.Error())
-		return nil
-	}
-
-	newID := store.PathToID(filepath.Join(dstFolder, filename))
-
-	if err := o.St.MigrateComicToSeries(op.IssueID, newID, targetSeriesID); err != nil {
-		if rerr := os.Rename(dstAbs, srcAbs); rerr != nil {
-			log.Printf("organize: rollback move %s -> %s failed: %v", dstAbs, srcAbs, rerr)
-		}
-		recordSkip(report, op, err.Error())
-		return nil
-	}
-
-	o.removeThumb(store.CoverFile("comic", op.IssueID))
-
-	log.Printf("organize: %s %s -> %s", op.Kind, op.Old, op.New)
-	report.Applied++
-	return nil
-}
-
-// applyRenameFile executes one OpRenameFile: disk rename within the series'
-// current folder, then DB migration of the comic id, with rollback on DB
-// failure and a cover_path fixup if the renamed file was the series cover.
-func (o *Organizer) applyRenameFile(report *Report, op Op) error {
-	series, err := o.St.GetSeries(op.SeriesID)
-	if err != nil {
-		return err
-	}
-	folderAbs, err := o.seriesFolderAbs(op.SeriesID)
-	if err != nil {
-		recordSkip(report, op, "series folder not found on disk at its recorded path")
-		return nil
-	}
-	folderBase := filepath.Base(folderAbs)
-	oldAbs := filepath.Join(folderAbs, op.Old)
-	newAbs := filepath.Join(folderAbs, op.New)
-
-	// A missing source means the DB row is stale (the file was renamed outside
-	// the app). Raw ENOENT from os.Rename reads like an organize bug; name the
-	// actual problem and its remedy instead.
-	if _, err := os.Stat(oldAbs); err != nil {
-		recordSkip(report, op, "file not on disk under this name — DB is stale, run a library rescan first")
-		return nil
-	}
-
-	if !rename.Free(oldAbs, newAbs) {
-		recordSkip(report, op, "target file already exists")
-		return nil
-	}
-
-	if err := os.Rename(oldAbs, newAbs); err != nil {
-		recordSkip(report, op, err.Error())
-		return nil
-	}
-
-	newID := store.PathToID(filepath.Join(folderBase, op.New))
-	if err := o.St.MigrateComicIDFull(op.IssueID, newID, op.New); err != nil {
-		if rerr := os.Rename(newAbs, oldAbs); rerr != nil {
-			log.Printf("organize: rollback rename %s -> %s failed: %v", newAbs, oldAbs, rerr)
-		}
-		recordSkip(report, op, err.Error())
-		return nil
-	}
-
-	o.removeThumb(store.CoverFile("comic", op.IssueID))
-
-	if filepath.Base(series.CoverPath) == op.Old {
-		newCoverPath := filepath.Join(folderBase, op.New)
-		if err := o.St.UpdateSeriesCoverPath(op.SeriesID, newCoverPath); err != nil {
-			log.Printf("organize: UpdateSeriesCoverPath %s: %v", op.SeriesID, err)
-		}
-	}
-
-	log.Printf("organize: %s %s -> %s", op.Kind, op.Old, op.New)
-	report.Applied++
 	return nil
 }

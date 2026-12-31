@@ -2,22 +2,23 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log"
 	"net/http"
-	"os"
 	"path/filepath"
 
+	"github.com/rthaines211/gutter-server/moves"
 	"github.com/rthaines211/gutter-server/rename"
 	"github.com/rthaines211/gutter-server/store"
 )
 
 // HandleRenameFolder handles PUT /series/{id}/rename-folder.
-// It renames the series folder on disk, migrates all IDs in the DB,
-// and removes stale cover thumbnails.
+// It renames the series folder on disk, where it is, and migrates all IDs in the
+// DB: those of the series, its comics, and the series in folders inside it.
 func (s *Server) HandleRenameFolder(w http.ResponseWriter, r *http.Request) {
 	seriesID := r.PathValue("id")
 
-	// 1. Decode and validate request body.
 	var body struct {
 		Name string `json:"name"`
 	}
@@ -25,13 +26,9 @@ func (s *Server) HandleRenameFolder(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, "invalid JSON body")
 		return
 	}
-	newName, err := rename.SanitizeFilename(body.Name)
+	newName, err := rename.TypedFolder(body.Name)
 	if err != nil {
-		msg := "invalid folder name"
-		if err.Error() == rename.DotRefusal {
-			msg = rename.DotRefusal
-		}
-		writeJSONError(w, http.StatusBadRequest, msg)
+		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
@@ -42,132 +39,85 @@ func (s *Server) HandleRenameFolder(w http.ResponseWriter, r *http.Request) {
 	defer done()
 
 	series, err := s.Store.GetSeries(seriesID)
-	if err == nil && store.NestedSeries(series.FolderPath) {
-		writeJSONError(w, http.StatusConflict, store.NestedRefusal)
+	if errors.Is(err, store.ErrNotFound) {
+		writeJSONError(w, http.StatusNotFound, "series not found")
 		return
-	} else if err == nil && store.FolderOffline(series.FolderPath) {
-		writeJSONError(w, http.StatusConflict, store.OfflineRefusal)
-		return
-	} else if joined, jerr := s.Store.JoinedSeries(seriesID); err == nil && jerr == nil && joined {
-		writeJSONError(w, http.StatusConflict, store.JoinedRefusal)
+	} else if err != nil {
+		writeInternalError(w, err)
 		return
 	}
-
-	// 2. Load issues to get the current folder name and all filenames.
-	issues, ierr := s.Store.IssuesForTemplateRename(seriesID)
-	if ierr != nil {
-		writeJSONError(w, http.StatusInternalServerError, "store error")
+	if !s.renamable(w, series) {
 		return
 	}
-	if err != nil || len(issues) == 0 {
+	issues, err := s.Store.IssuesForTemplateRename(seriesID)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	if len(issues) == 0 {
 		writeJSONError(w, http.StatusNotFound, "series not found")
 		return
 	}
-
-	// 2a. A series that also reads a downloader's twin folder keeps its
-	// folder: the rename could change the series id under the twin's issues.
+	// A series that also reads a downloader's twin folder keeps its folder: the
+	// rename could change the series id under the twin's issues.
 	if twin, err := s.Store.HasTwinFolder(seriesID); err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "store error")
+		writeInternalError(w, err)
 		return
 	} else if twin {
 		writeJSONError(w, http.StatusConflict, "series also reads from a twin folder; merge the folders first")
 		return
 	}
 
-	// 3. Derive the old folder basename from the first issue.
-	oldFolder := issues[0].FolderName // filepath.Base of folder_path
-
-	// 4. No-op if name is unchanged.
-	if newName == oldFolder {
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]string{
-			"id":   seriesID,
-			"name": newName,
-		})
-		return
-	}
-
-	// 5. The folder the library lists, not another of its name.
-	oldAbsPath := s.seriesFolder(series)
-	if oldAbsPath == "" {
-		writeJSONError(w, http.StatusNotFound, "series folder not found on disk")
-		return
-	}
-
-	libRoot := filepath.Dir(oldAbsPath)
-	newAbsPath := filepath.Join(libRoot, newName)
-
-	// 6. Check for disk conflict.
-	if !rename.Free(oldAbsPath, newAbsPath) {
-		writeJSONError(w, http.StatusConflict, "target folder already exists")
-		return
-	}
-
-	// 7. Compute new IDs.
-	newSeriesID := slugify(newName)
-	if newSeriesID == slugify(oldFolder) {
-		newSeriesID = seriesID // only capitals or signs changed; it can have an older id
-	}
-	newFolderPath := newAbsPath // folder_path is stored as absolute path
-
-	// 7a. Guard against slug collision with a different existing series.
-	if newSeriesID != seriesID {
-		exists, err := s.Store.SeriesExists(newSeriesID)
+	id, name := seriesID, newName
+	if old := filepath.Base(series.FolderPath); newName != old {
+		// The folder the library lists, not another of its name.
+		if s.seriesFolder(series) == "" {
+			writeJSONError(w, http.StatusNotFound, "series folder not found on disk")
+			return
+		}
+		id, name, err = s.renames(fmt.Sprintf("Folder %s", old)).Folder(seriesID, newName)
 		if err != nil {
-			writeJSONError(w, http.StatusInternalServerError, "store error")
-			return
-		}
-		if exists {
-			writeJSONError(w, http.StatusConflict, "a series with that name already exists")
+			s.writeNotRenamed(w, err)
 			return
 		}
 	}
-
-	pairs := make([]store.IDPair, 0, len(issues))
-	for _, iss := range issues {
-		newRelPath := filepath.Join(newName, iss.Filename)
-		pairs = append(pairs, store.IDPair{
-			Old: iss.ID,
-			New: pathToID(newRelPath),
-		})
-	}
-
-	// 8. Rename folder on disk.
-	if err := os.Rename(oldAbsPath, newAbsPath); err != nil {
-		log.Printf("rename-folder: os.Rename %s -> %s: %v", oldAbsPath, newAbsPath, err)
-		writeJSONError(w, http.StatusInternalServerError, "failed to rename folder")
-		return
-	}
-
-	// 9. Migrate all DB rows.
-	name := store.NameAfterRename(series, newName)
-	if err := s.Store.MigrateSeriesFolder(seriesID, newSeriesID, newFolderPath, name, pairs); err != nil {
-		log.Printf("rename-folder: MigrateSeriesFolder %s -> %s: %v", seriesID, newSeriesID, err)
-		// Rollback disk rename.
-		if rerr := os.Rename(newAbsPath, oldAbsPath); rerr != nil {
-			log.Printf("rename-folder: rollback rename failed: %v", rerr)
-		}
-		writeJSONError(w, http.StatusInternalServerError, "failed to migrate database")
-		return
-	}
-
-	// 10. Remove stale cover thumbnails (best-effort).
-	if s.CoverDir != "" {
-		os.Remove(filepath.Join(s.CoverDir, store.CoverFile("series", seriesID)))
-		for _, iss := range issues {
-			os.Remove(filepath.Join(s.CoverDir, store.CoverFile("comic", iss.ID)))
-		}
-	}
-
-	// 11. Touch series so delta sync picks it up.
-	if err := s.Store.TouchSeries(newSeriesID); err != nil {
-		log.Printf("rename-folder: TouchSeries %s: %v", newSeriesID, err)
-	}
-
-	// 12. Return new id and name.
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]string{
-		"id":   newSeriesID,
-		"name": name,
-	})
+	json.NewEncoder(w).Encode(map[string]string{"id": id, "name": name})
+}
+
+// renames starts a batch of renames, which can be undone as one.
+func (s *Server) renames(what string) *moves.Batch {
+	return moves.Start(s.Store, s.ComicDirs, s.CoverDir, what)
+}
+
+// renamable answers the request when a series' folder and comics can't be
+// renamed at all.
+func (s *Server) renamable(w http.ResponseWriter, series *store.Series) bool {
+	refusal := ""
+	if store.FolderOffline(series.FolderPath) {
+		refusal = store.OfflineRefusal
+	} else if store.IsLoose(series.FolderPath) {
+		refusal = store.LooseRefusal
+	} else if joined, err := s.Store.JoinedSeries(series.ID); err != nil {
+		writeInternalError(w, err)
+		return false
+	} else if joined {
+		refusal = store.JoinedRefusal
+	}
+	if refusal != "" {
+		writeJSONError(w, http.StatusConflict, refusal)
+	}
+	return refusal == ""
+}
+
+// writeNotRenamed answers for a rename that didn't happen: with the reason, when
+// there is one for the person.
+func (s *Server) writeNotRenamed(w http.ResponseWriter, err error) {
+	var no moves.Refusal
+	if errors.As(err, &no) {
+		writeJSONError(w, http.StatusConflict, no.Error())
+		return
+	}
+	log.Printf("rename: %v", err)
+	writeJSONError(w, http.StatusInternalServerError, "rename failed")
 }

@@ -21,23 +21,36 @@ type Progress struct {
 
 var ErrStaleWrite = errors.New("stale progress write")
 
-// UpsertProgress writes p unless it is stale: when both the request and the
-// stored row carry read_at and the request's is not newer, the write is
-// rejected with ErrStaleWrite (study rec 4). Writes without read_at always
-// apply (legacy clients).
+// placeTime is when a stored reading place was read, in unix ms. One without a
+// read_at counts from when it arrived.
+const placeTime = `COALESCE(reading_progress.read_at, CAST(strftime('%s', reading_progress.updated_at) AS INTEGER) * 1000)`
+
+// putPlace stores a reading place unless the stored one is newer. A place
+// without a read_at always counts as new.
+const putPlace = `
+	INSERT INTO reading_progress (comic_id, current_page, total_pages, updated_at, read_at)
+	VALUES (?, ?, ?, CURRENT_TIMESTAMP, ?)
+	ON CONFLICT(comic_id) DO UPDATE SET
+		current_page = excluded.current_page,
+		total_pages = excluded.total_pages,
+		updated_at = CURRENT_TIMESTAMP,
+		read_at = excluded.read_at
+	WHERE excluded.read_at IS NULL OR excluded.read_at > ` + placeTime
+
+// notAhead caps a device's time at ours: with its clock a year ahead, nothing
+// read in the year after would count as newer.
+func notAhead(readAt *int64) *int64 {
+	if now := time.Now().UnixMilli(); readAt != nil && *readAt > now {
+		return &now
+	}
+	return readAt
+}
+
+// UpsertProgress writes p unless it is stale: when the request carries read_at
+// and the stored place isn't older, the write is rejected with ErrStaleWrite
+// (study rec 4). Writes without read_at always apply (legacy clients).
 func (s *Store) UpsertProgress(p Progress) error {
-	res, err := s.db.Exec(`
-		INSERT INTO reading_progress (comic_id, current_page, total_pages, updated_at, read_at)
-		VALUES (?, ?, ?, CURRENT_TIMESTAMP, ?)
-		ON CONFLICT(comic_id) DO UPDATE SET
-			current_page = excluded.current_page,
-			total_pages = excluded.total_pages,
-			updated_at = CURRENT_TIMESTAMP,
-			read_at = excluded.read_at
-		WHERE excluded.read_at IS NULL
-		   OR reading_progress.read_at IS NULL
-		   OR excluded.read_at > reading_progress.read_at
-	`, p.ComicID, p.CurrentPage, p.TotalPages, p.ReadAt)
+	res, err := s.db.Exec(putPlace, p.ComicID, p.CurrentPage, p.TotalPages, notAhead(p.ReadAt))
 	if err != nil {
 		return err
 	}
@@ -125,6 +138,10 @@ func (s *Store) ListInProgress() ([]Progress, error) {
 	return list, rows.Err()
 }
 
+// BatchUpsertProgress writes marks (read, or a place put back). One that carries
+// ReadAt was made then and is skipped when the stored place is newer. One
+// without was made just now: it always applies, and is stamped so that an older
+// write still waiting on a device can't undo it.
 func (s *Store) BatchUpsertProgress(items []Progress) error {
 	if len(items) == 0 {
 		return nil
@@ -134,31 +151,33 @@ func (s *Store) BatchUpsertProgress(items []Progress) error {
 		return err
 	}
 	defer tx.Rollback()
-	stmt, err := tx.Prepare(`
-		INSERT INTO reading_progress (comic_id, current_page, total_pages, updated_at, read_at)
-		VALUES (?, ?, ?, CURRENT_TIMESTAMP, ?)
-		ON CONFLICT(comic_id) DO UPDATE SET
-			current_page = excluded.current_page,
-			total_pages = excluded.total_pages,
-			updated_at = CURRENT_TIMESTAMP,
-			read_at = excluded.read_at
-	`)
+	dated, err := tx.Prepare(putPlace)
 	if err != nil {
 		return err
 	}
-	defer stmt.Close()
-	// Batch writes are explicit user actions (mark read/unread) happening now:
-	// stamp read_at so an older queued offline write can't undo them.
+	defer dated.Close()
+	stamp, err := tx.Prepare(`UPDATE reading_progress SET read_at = ? WHERE comic_id = ?`)
+	if err != nil {
+		return err
+	}
+	defer stamp.Close()
 	now := time.Now().UnixMilli()
 	for _, p := range items {
-		if _, err := stmt.Exec(p.ComicID, p.CurrentPage, p.TotalPages, now); err != nil {
+		if _, err := dated.Exec(p.ComicID, p.CurrentPage, p.TotalPages, notAhead(p.ReadAt)); err != nil {
 			return err
+		}
+		if p.ReadAt == nil {
+			if _, err := stamp.Exec(now, p.ComicID); err != nil {
+				return err
+			}
 		}
 	}
 	return tx.Commit()
 }
 
-func (s *Store) BatchDeleteProgress(comicIDs []string) error {
+// BatchDeleteProgress marks comics unread. With readAt (unix ms), when the
+// marks were made, a place read after that stays.
+func (s *Store) BatchDeleteProgress(comicIDs []string, readAt *int64) error {
 	if len(comicIDs) == 0 {
 		return nil
 	}
@@ -167,13 +186,13 @@ func (s *Store) BatchDeleteProgress(comicIDs []string) error {
 		return err
 	}
 	defer tx.Rollback()
-	stmt, err := tx.Prepare("DELETE FROM reading_progress WHERE comic_id = ?")
+	stmt, err := tx.Prepare(`DELETE FROM reading_progress WHERE comic_id = ? AND (? IS NULL OR ` + placeTime + ` <= ?)`)
 	if err != nil {
 		return err
 	}
 	defer stmt.Close()
 	for _, id := range comicIDs {
-		if _, err := stmt.Exec(id); err != nil {
+		if _, err := stmt.Exec(id, readAt, readAt); err != nil {
 			return err
 		}
 	}

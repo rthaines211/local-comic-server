@@ -2,12 +2,13 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
-	"os"
 	"path/filepath"
 
+	"github.com/rthaines211/gutter-server/moves"
 	"github.com/rthaines211/gutter-server/rename"
 	"github.com/rthaines211/gutter-server/store"
 )
@@ -34,15 +35,15 @@ func (s *Server) HandleApplyTemplate(w http.ResponseWriter, r *http.Request) {
 		defer done()
 	}
 
-	series, seriesErr := s.Store.GetSeries(seriesID)
-	if err := seriesErr; err == nil && store.NestedSeries(series.FolderPath) {
-		writeJSONError(w, http.StatusConflict, store.NestedRefusal)
+	series, err := s.Store.GetSeries(seriesID)
+	if errors.Is(err, store.ErrNotFound) {
+		writeJSONError(w, http.StatusNotFound, "series not found")
 		return
-	} else if err == nil && store.FolderOffline(series.FolderPath) {
-		writeJSONError(w, http.StatusConflict, store.OfflineRefusal)
+	} else if err != nil {
+		writeInternalError(w, err)
 		return
-	} else if joined, jerr := s.Store.JoinedSeries(seriesID); err == nil && jerr == nil && joined {
-		writeJSONError(w, http.StatusConflict, store.JoinedRefusal)
+	}
+	if !s.renamable(w, series) {
 		return
 	}
 
@@ -59,13 +60,12 @@ func (s *Server) HandleApplyTemplate(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusInternalServerError, "store error")
 		return
 	}
-	if seriesErr != nil || len(issues) == 0 {
+	if len(issues) == 0 {
 		writeJSONError(w, http.StatusNotFound, "series not found")
 		return
 	}
 
 	// The folder the library lists, not another of its name.
-	firstIssue := issues[0]
 	seriesFolder := s.seriesFolder(series)
 	if seriesFolder == "" {
 		writeJSONError(w, http.StatusNotFound, "series folder not found under any configured library root")
@@ -129,7 +129,10 @@ func (s *Server) HandleApplyTemplate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// --- Pass 2: apply or flag conflicts ---
-	anyApplied := false
+	var batch *moves.Batch
+	if !dryRun { // a dry run doesn't hold the files
+		batch = s.renames(fmt.Sprintf("Names from the pattern: %s", series.Name))
+	}
 
 	for i, iss := range issues {
 		res := &results[i]
@@ -162,47 +165,12 @@ func (s *Server) HandleApplyTemplate(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 
-		// Apply: rename on disk.
-		if err := os.Rename(oldAbsPath, newAbsPath); err != nil {
-			log.Printf("apply-template rename %s -> %s: %v", oldAbsPath, newAbsPath, err)
+		if _, err := batch.Comic(iss.ID, res.NewName); err != nil {
+			log.Printf("apply-template: %s -> %s: %v", oldAbsPath, newAbsPath, err)
 			res.Conflict = true
 			continue
 		}
-
-		// Update DB: compute new ID and migrate.
-		// New relative path = FolderName/newName (relative to library root).
-		newRelPath := filepath.Join(firstIssue.FolderName, res.NewName)
-		newID := pathToID(newRelPath)
-
-		if err := s.Store.MigrateComicIDFull(iss.ID, newID, res.NewName); err != nil {
-			log.Printf("apply-template MigrateComicIDFull %s -> %s: %v", iss.ID, newID, err)
-			// Rollback disk rename.
-			if rerr := os.Rename(newAbsPath, oldAbsPath); rerr != nil {
-				log.Printf("apply-template rollback rename failed: %v", rerr)
-			}
-			res.Conflict = true
-			continue
-		}
-
-		// Delete old thumbnail.
-		if s.CoverDir != "" {
-			thumbPath := filepath.Join(s.CoverDir, store.CoverFile("comic", iss.ID))
-			os.Remove(thumbPath)
-		}
-
-		// If this issue was the series cover, update cover_path to the new filename
-		// so the next sync/listing returns the correct path.
-		if series, serr := s.Store.GetSeries(seriesID); serr == nil && series != nil {
-			if filepath.Base(series.CoverPath) == iss.Filename {
-				newCoverPath := filepath.Join(firstIssue.FolderName, res.NewName)
-				if err := s.Store.UpdateSeriesCoverPath(seriesID, newCoverPath); err != nil {
-					log.Printf("apply-template UpdateSeriesCoverPath %s: %v", seriesID, err)
-				}
-			}
-		}
-
 		res.Applied = true
-		anyApplied = true
 	}
 
 	// TouchSeries on every real (non-dry) run so delta sync picks up the series
@@ -212,8 +180,6 @@ func (s *Server) HandleApplyTemplate(w http.ResponseWriter, r *http.Request) {
 			log.Printf("apply-template TouchSeries %s: %v", seriesID, err)
 		}
 	}
-
-	_ = anyApplied // kept for potential future use
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{"results": results})
