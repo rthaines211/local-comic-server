@@ -95,9 +95,9 @@ type WritebackSource struct {
 	// InTwinFolder: the file lives in a downloader's twin folder, not the
 	// series' primary folder, and must keep its name.
 	InTwinFolder bool
-	Filename   string
-	Number     string
-	Format     string
+	Filename     string
+	Number       string
+	Format       string
 	// IssueWriter/IssuePenciller come from issues.writer/penciller (edited per-issue).
 	IssueWriter, IssuePenciller string
 	// SeriesWriter/SeriesPenciller/Publisher come from the series row.
@@ -106,7 +106,8 @@ type WritebackSource struct {
 	// Title and Summary come from issue_enrichment (may be empty).
 	Title, Summary string
 	Genres         []string
-	// Creators is the typed roster from series_enrichment.creators (may be empty).
+	// Creators is who made this issue, and the jobs someone typed for the series;
+	// the series' whole roster where only that is known. May be empty.
 	Creators []Creator
 	// CoverYear/Month/Day are parsed from issue_enrichment.cover_date (0 = absent).
 	CoverYear, CoverMonth, CoverDay int
@@ -118,7 +119,7 @@ type WritebackSource struct {
 // both tables, so manual edits and confirmed ComicVine matches take the same path here.
 func (s *Store) WritebackSource(comicID string) (*WritebackSource, error) {
 	var src WritebackSource
-	var creatorsJSON, coverDate, volumeName, root string
+	var creatorsJSON, theirs, coverDate, volumeName, root string
 	var startYear int
 	err := s.db.QueryRow(`
 		SELECT
@@ -139,6 +140,7 @@ func (s *Store) WritebackSource(comicID string) (*WritebackSource, error) {
 			COALESCE(ie.summary, ''),
 			COALESCE(ie.cover_date, ''),
 			COALESCE(se.creators, '[]'),
+			COALESCE(ie.creators, ''),
 			i.root,
 			COALESCE(se.start_year, 0)
 		FROM issues i
@@ -163,6 +165,7 @@ func (s *Store) WritebackSource(comicID string) (*WritebackSource, error) {
 		&src.Summary,
 		&coverDate,
 		&creatorsJSON,
+		&theirs,
 		&root,
 		&startYear,
 	)
@@ -191,6 +194,21 @@ func (s *Store) WritebackSource(comicID string) (*WritebackSource, error) {
 		src.SeriesName = stripYearSuffix(withoutBookTag(src.Dir, src.SeriesName))
 	}
 	src.CoverYear, src.CoverMonth, src.CoverDay = parseCoverDate(coverDate)
+	if theirs != "" {
+		// Who made this issue, not the whole series.
+		tx, err := s.db.Begin()
+		if err != nil {
+			return nil, err
+		}
+		typed, err := typedInTx(tx, src.SeriesID)
+		tx.Rollback()
+		if err != nil {
+			return nil, err
+		}
+		if creatorsJSON, err = mergeCredits(creatorsJSON, theirs, typed); err != nil {
+			return nil, err
+		}
+	}
 	if creatorsJSON != "" && creatorsJSON != "[]" {
 		_ = json.Unmarshal([]byte(creatorsJSON), &src.Creators) // bad JSON -> empty roster, never fatal
 	}

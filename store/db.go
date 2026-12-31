@@ -531,6 +531,7 @@ func migrate(db *sql.DB) error {
 		// a "pre-tracking / unknown" sentinel — this keeps them out of the
 		// recently-added window so they never falsely show as new.
 		"ALTER TABLE series ADD COLUMN created_at DATETIME",
+		"ALTER TABLE issue_enrichment ADD COLUMN creators TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE series_enrichment ADD COLUMN genre TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE series_enrichment ADD COLUMN gcd_series_id INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE series_enrichment ADD COLUMN secondary_source TEXT NOT NULL DEFAULT ''",
@@ -576,6 +577,7 @@ func migrate(db *sql.DB) error {
 		// The story arcs the comic names, as JSON (store/filearcs.go), NULL = not
 		// looked for yet.
 		"ALTER TABLE issue_file_dates ADD COLUMN arcs TEXT",
+		"ALTER TABLE issue_file_dates ADD COLUMN series TEXT NOT NULL DEFAULT ''",
 		"CREATE INDEX IF NOT EXISTS idx_issue_file_problem ON issue_file_dates(problem) WHERE problem <> ''",
 		// What is kept in and above a series' folder (store/folder_facts.go).
 		"ALTER TABLE series ADD COLUMN folder_name TEXT NOT NULL DEFAULT ''",
@@ -675,6 +677,9 @@ func migrate(db *sql.DB) error {
 	if err := once(db, "unusual_numbers", rereadUnusualNumbers); err != nil {
 		return err
 	}
+	if err := once(db, "series_in_details", rereadVagueFolders); err != nil {
+		return err
+	}
 	if err := once(db, "repair_places", repairPlaces); err != nil {
 		return err
 	}
@@ -726,6 +731,18 @@ func addColumn(db *sql.DB, stmt string, after func(*sql.Tx) error) error {
 		}
 	}
 	return tx.Commit()
+}
+
+// Done and MarkDone are once for what needs more than the library file.
+func (s *Store) Done(name string) (bool, error) {
+	var n int
+	err := s.db.QueryRow(`SELECT COUNT(*) FROM migrations WHERE name = ?`, name).Scan(&n)
+	return n > 0, err
+}
+
+func (s *Store) MarkDone(name string) error {
+	_, err := s.db.Exec(`INSERT OR REPLACE INTO migrations (name, done_at) VALUES (?, ?)`, name, time.Now().Unix())
+	return err
 }
 
 // once does something to a library the first time a version that has it starts.

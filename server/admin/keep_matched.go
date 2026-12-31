@@ -158,7 +158,47 @@ func (a *Admin) keepMatched(ctx context.Context) error {
 			return err
 		}
 	}
-	return a.Store.SetMatchedWith(a.DataFile.stamp, until)
+	if err := a.Store.SetMatchedWith(a.DataFile.stamp, until); err != nil {
+		return err
+	}
+	return a.applyOnceMore()
+}
+
+// applyOnceMore gives series matched by an older version what it didn't take from
+// the data file: everyone who made them, and the text about the series itself. It
+// writes to no comic.
+func (a *Admin) applyOnceMore() error {
+	const job = "whole series from the data file"
+	if done, err := a.Store.Done(job); err != nil || done {
+		return err
+	}
+	if !a.canStartMatchRun() {
+		return errBusy
+	}
+	defer a.matchRunning.Store(false)
+	all, err := a.Store.ListSeries()
+	if err != nil {
+		return err
+	}
+	for _, s := range all {
+		m, err := a.Store.GetSeriesMatch(s.ID)
+		if errors.Is(err, store.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if m.State != store.MatchStateConfirmed || m.DontMatch || m.VolumeID == "" || m.Source != store.SourceComicVine {
+			continue
+		}
+		if err := a.Match.Apply(s.ID); err != nil {
+			return err
+		}
+		if err := a.Store.TouchSeries(s.ID); err != nil {
+			return err
+		}
+	}
+	return a.Store.MarkDone(job)
 }
 
 func (a *Admin) matchThese(ctx context.Context, todo map[string]bool) error {

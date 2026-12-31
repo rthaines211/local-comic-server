@@ -86,6 +86,20 @@ type volumeIndex struct {
 	// byKey has each volume under its CanonicalKey, and under its JoinedKey where
 	// that is another.
 	byKey map[string][]localcv.Volume
+	// byAlias has the volumes under the keys of their other names.
+	byAlias map[string][]localcv.Volume
+}
+
+// alsoNamed returns the volumes that have a name among their others only.
+func (x *volumeIndex) alsoNamed(name string) []localcv.Volume {
+	key, joined := parse.CanonicalKey(name), parse.JoinedKey(name)
+	var out []localcv.Volume
+	for _, v := range append(slices.Clone(x.byAlias[key]), x.byAlias[joined]...) {
+		if !sameTitle(v.Name, name) && !slices.ContainsFunc(out, func(o localcv.Volume) bool { return o.VolumeID == v.VolumeID }) {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 // named returns the volumes of a name, "Batman & Robin" also for "Batman and Robin".
@@ -138,12 +152,22 @@ func (r *Runner) volumes(source string) (*volumeIndex, error) {
 	if err != nil {
 		return nil, err
 	}
-	idx := &volumeIndex{all: all, byKey: make(map[string][]localcv.Volume, len(all))}
+	idx := &volumeIndex{all: all, byKey: make(map[string][]localcv.Volume, len(all)), byAlias: map[string][]localcv.Volume{}}
 	for _, v := range all {
 		k := parse.CanonicalKey(v.Name)
 		idx.byKey[k] = append(idx.byKey[k], v)
 		if joined := parse.JoinedKey(v.Name); joined != k {
 			idx.byKey[joined] = append(idx.byKey[joined], v)
+		}
+		for _, a := range v.Aliases {
+			k, joined := parse.CanonicalKey(a), parse.JoinedKey(a)
+			if k == "" {
+				continue
+			}
+			idx.byAlias[k] = append(idx.byAlias[k], v)
+			if joined != k {
+				idx.byAlias[joined] = append(idx.byAlias[joined], v)
+			}
 		}
 	}
 	*slot = idx
@@ -159,6 +183,20 @@ func (r *Runner) issuesFor(source string, id int64) ([]localcv.Issue, error) {
 		return r.gcd.IssuesBySeries(id)
 	}
 	return r.cv.IssuesByVolume(id)
+}
+
+// NumbersIn lists the numbers of a volume's issues.
+func (r *Runner) NumbersIn(source, volumeID string) ([]string, error) {
+	id, err := strconv.ParseInt(volumeID, 10, 64)
+	if err != nil {
+		return nil, nil
+	}
+	issues, err := r.issuesFor(source, id)
+	numbers := make([]string, len(issues))
+	for i, iss := range issues {
+		numbers[i] = iss.IssueNumber
+	}
+	return numbers, err
 }
 
 // SearchHit is a console search result: a volume and which dump it is from.
@@ -212,7 +250,8 @@ func (r *Runner) SearchVolumes(q string, limit int, fit func(localcv.Volume) int
 			hasAll := func(k string, words []string) bool {
 				return !slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(k, w) })
 			}
-			if hasAll(parse.CanonicalKey(v.Name), words) || hasAll(parse.JoinedKey(v.Name), joined) {
+			if hasAll(parse.CanonicalKey(v.Name), words) || hasAll(parse.JoinedKey(v.Name), joined) ||
+				slices.ContainsFunc(v.Aliases, func(a string) bool { return hasAll(parse.CanonicalKey(a), words) }) {
 				hits = append(hits, v)
 			}
 		}
@@ -479,6 +518,9 @@ func (r *Runner) matchSeries(ctx context.Context, s store.Series, forcedSource, 
 		return 0, "", ErrOffline
 	}
 
+	if err := r.st.NameFromFiles(&s); err != nil {
+		return 0, "", err
+	}
 	folder := parse.ParseFolder(store.SeriesFolderName(&s))
 	foreign := foreignEdition(&s, issues)
 	title := seriesTitle(s, issues)
@@ -622,6 +664,8 @@ func (r *Runner) matchSeries(ctx context.Context, s store.Series, forcedSource, 
 		if pinnedVolume != "" {
 			seriesMethod = MethodFileTag
 		} else if pinnedVolume = r.pinByName(folder, foreign, unmatched, store.SourceComicVine); pinnedVolume != "" {
+			seriesMethod = MethodNameYear
+		} else if pinnedVolume = r.pinByAlias(folder, foreign, unmatched); pinnedVolume != "" {
 			seriesMethod = MethodNameYear
 		}
 	}
@@ -939,6 +983,37 @@ func (r *Runner) pinByName(folder parse.Folder, foreign bool, items []unmatchedI
 	}
 	// ponytail: two same-name volumes in the same year (an ongoing beside its
 	// one-shot) with nothing in the files to separate them stay unpinned.
+	if len(pick) != 1 {
+		return ""
+	}
+	return strconv.FormatInt(pick[0].VolumeID, 10)
+}
+
+// pinByAlias is pinByName for a folder that has one of the other names of a
+// ComicVine volume. A wrong one is easy to get, so neither database may have
+// anything that is really called that, and only one volume may fit.
+func (r *Runner) pinByAlias(folder parse.Folder, foreign bool, items []unmatchedIssue) string {
+	if folder.Series == "" || folder.Year == 0 || allCollections(items) {
+		return ""
+	}
+	for _, source := range []string{store.SourceComicVine, store.SourceGCD} {
+		idx, err := r.volumes(source)
+		if err != nil {
+			log.Printf("match: %s volume index: %v", source, err)
+			return ""
+		}
+		if len(idx.named(folder.Series)) > 0 {
+			return ""
+		}
+	}
+	idx, err := r.volumes(store.SourceComicVine)
+	if err != nil {
+		return ""
+	}
+	pick := slices.DeleteFunc(idx.alsoNamed(folder.Series), func(v localcv.Volume) bool {
+		y, err := strconv.Atoi(v.StartYear)
+		return err != nil || folder.Year-y > yearSlack || y-folder.Year > yearSlack || !foreign && metadata.ReprintPublisher(v.Publisher)
+	})
 	if len(pick) != 1 {
 		return ""
 	}

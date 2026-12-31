@@ -158,7 +158,7 @@ func (a *Admin) dataLikely(it ReviewItem, m store.SeriesMatch) bool {
 	hits := make([]VolumeHit, 0, len(named))
 	for _, v := range named {
 		hits = append(hits, VolumeHit{Source: m.Source, VolumeID: strconv.FormatInt(v.VolumeID, 10), Name: v.Name,
-			Year: v.StartYear, Publisher: v.Publisher, IssueCount: v.IssueCount})
+			Year: v.StartYear, Publisher: v.Publisher, IssueCount: v.IssueCount, aliases: v.Aliases})
 	}
 	likeliestFirst([]enrichment.Wanted{want}, hits)
 	return len(hits) > 0 && hits[0].VolumeID == m.VolumeID && enrichment.NearlySure(want, factsOf(hits))

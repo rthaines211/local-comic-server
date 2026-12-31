@@ -356,6 +356,7 @@ func main() {
 			srv.Enrichment.Kick() // it waited for these
 		}
 	})
+	srv.Details = details
 	// From the start of a scan until the reader knows of what it found, so that
 	// the worker never sees a gap between them.
 	var scanned atomic.Bool
