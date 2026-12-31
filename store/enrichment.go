@@ -86,6 +86,9 @@ var againAt = fmt.Sprintf(`(last_attempt_at + (%d << MIN(MAX(attempts - 1, 0), 3
 
 func againAfter(attempts int) time.Duration { return askAgain << min(max(attempts-1, 0), 3) }
 
+// enrichmentDue is when a queued series may be tried, in unix ms.
+const enrichmentDue = `last_attempt_at + (60000 << (2 * attempts))`
+
 // NextQueuedEnrichment returns the oldest eligible queued row, honoring
 // exponential backoff (60s << 2*attempts) and a 5-attempt cap, or else a series
 // that is to be asked about again. With onlyRead it passes over series with
@@ -96,7 +99,7 @@ func (s *Store) NextQueuedEnrichment(nowMs int64, onlyRead bool) (*EnrichmentSta
 	err := s.db.QueryRow(`
 		SELECT series_id, status, candidates, chosen_volume_id, attempts, last_attempt_at
 		FROM enrichment_state
-		WHERE (status = 'queued' AND attempts < 5 AND last_attempt_at + (60000 << (2 * attempts)) <= ?1
+		WHERE (status = 'queued' AND attempts < 5 AND `+enrichmentDue+` <= ?1
 		       OR status = 'unmatched' AND last_attempt_at > 0 AND `+againAt+` <= ?1)
 		  AND (NOT ?2 OR chosen_volume_id <> 0 OR NOT EXISTS (
 		       SELECT 1 FROM issues i LEFT JOIN issue_file_dates f ON f.issue_id = i.id
@@ -310,6 +313,18 @@ func (s *Store) CountSeriesNotLookedUp() (int, error) {
 		WHERE es.status IS NULL OR es.status = 'queued'
 	`).Scan(&n)
 	return n, err
+}
+
+// EnrichmentProgress counts the series, and those still to be looked up: unlike
+// CountSeriesNotLookedUp without the ones given up on, which wait for a restart.
+// due is when the first of them may be tried, in unix ms.
+func (s *Store) EnrichmentProgress() (total, waiting int, due int64, err error) {
+	err = s.db.QueryRow(`
+		SELECT (SELECT COUNT(*) FROM series), COUNT(*), COALESCE(MIN(COALESCE(`+enrichmentDue+`, 0)), 0)
+		FROM series se LEFT JOIN enrichment_state es ON es.series_id = se.id
+		WHERE es.status IS NULL OR es.status = 'queued' AND es.attempts < 5
+	`).Scan(&total, &waiting, &due)
+	return total, waiting, due, err
 }
 
 func (s *Store) ListPendingReview() ([]EnrichmentState, error) {

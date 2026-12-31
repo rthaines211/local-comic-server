@@ -99,14 +99,14 @@ func TestNextQueuedEnrichmentBackoff(t *testing.T) {
 	if err := s.RecordEnrichmentAttempt("saga", now); err != nil {
 		t.Fatal(err)
 	}
-	state, err = s.NextQueuedEnrichment(now + 1000, false)
+	state, err = s.NextQueuedEnrichment(now+1000, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if state != nil {
 		t.Fatalf("expected backoff to hide row, got %+v", state)
 	}
-	state, err = s.NextQueuedEnrichment(now + 5*60_000, false)
+	state, err = s.NextQueuedEnrichment(now+5*60_000, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +123,7 @@ func TestNextQueuedEnrichmentBackoff(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	state, err = s.NextQueuedEnrichment(now + 100*365*24*3600*1000, false)
+	state, err = s.NextQueuedEnrichment(now+100*365*24*3600*1000, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +171,7 @@ func TestEnrichmentStateTransitions(t *testing.T) {
 	}
 
 	// Worker reads the chosen volume through NextQueuedEnrichment.
-	next, err := s.NextQueuedEnrichment(1<<62 - 1, false)
+	next, err := s.NextQueuedEnrichment(1<<62-1, false)
 	if err != nil {
 		t.Fatal(err)
 	}

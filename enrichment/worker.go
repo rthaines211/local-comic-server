@@ -48,6 +48,7 @@ type Worker struct {
 	Reading  func() bool
 	writes   sync.Mutex // one match is saved at a time: the worker's or a person's
 	problem  atomic.Pointer[error]
+	wakes    atomic.Int64 // unix ms of the next look for work; 0 while working
 	kick     chan struct{}
 	stop     chan struct{}
 	stopOnce sync.Once
@@ -60,6 +61,9 @@ func NewWorker(st *store.Store, c VineClient) *Worker {
 // peopleReserve is how many of the hour's requests of each kind the worker leaves for a
 // person's searches and picks.
 const peopleReserve = 20
+
+// pollEvery is how often an idle worker looks for work.
+const pollEvery = 5 * time.Minute
 
 func (w *Worker) Start() {
 	// A restart is how a new key arrives, so what the old one failed on is
@@ -82,12 +86,14 @@ func (w *Worker) Start() {
 			if did {
 				continue
 			}
+			w.wakes.Store(time.Now().Add(pollEvery).UnixMilli())
 			select {
 			case <-w.kick:
-			case <-time.After(5 * time.Minute):
+			case <-time.After(pollEvery):
 			case <-w.stop:
 				return
 			}
+			w.wakes.Store(0)
 		}
 	}()
 }
@@ -106,6 +112,29 @@ func (w *Worker) Problem() error {
 		return *p
 	}
 	return nil
+}
+
+// Progress is how far looking the library up has come.
+type Progress struct {
+	Total   int // series in the library
+	Waiting int // of those, still to be looked up
+	// ContinuesAt is when the worker, now waiting for more requests or for
+	// ComicVine to answer, goes on: unix ms, 0 while it works or has nothing to do.
+	ContinuesAt int64
+}
+
+func (w *Worker) Progress() (Progress, error) {
+	total, waiting, due, err := w.Store.EnrichmentProgress()
+	p := Progress{Total: total, Waiting: waiting}
+	if wakes := w.wakes.Load(); err == nil && waiting > 0 && wakes > 0 {
+		// It looks every pollEvery, and a series that failed isn't due at each.
+		if late := due - wakes; late > 0 {
+			every := pollEvery.Milliseconds()
+			wakes += (late + every - 1) / every * every
+		}
+		p.ContinuesAt = wakes
+	}
+	return p, err
 }
 
 func (w *Worker) note(err error) error {

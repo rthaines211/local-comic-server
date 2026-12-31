@@ -348,3 +348,10 @@ changes nothing.
 when no scan went well since LCS started. A comic that only got another name or
 place counts as neither. `skipped_folders` names the folders the scan couldn't
 read (`path`, `code`, `text`).
+
+`POST /library/{id}/refresh` scans one series: new comics in its folders and
+files that changed. It answers 202, and `series_scan` in the status says how it
+goes: `running`, then `new_issues` and `removed_issues`. `whole_library` is true
+when a comic was gone or moved, or came in a new folder. Only a look at
+everything can tell what happened then, so that is what LCS did. `gone` means the
+series left the library.
