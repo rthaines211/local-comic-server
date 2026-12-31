@@ -51,7 +51,7 @@ func walkPack(path string, visit func(name string, write func(io.Writer) error) 
 	}
 	defer r.Close()
 	for _, f := range r.zr.File {
-		if isComicInfo(f.Name) || isImageName(f.Name) && !isMacJunk(f.Name) {
+		if isDetails(f.Name) || isImageName(f.Name) && !isMacJunk(f.Name) {
 			if err := visit(f.Name, copyZipFile(f)); err != nil {
 				return err
 			}
@@ -105,7 +105,7 @@ func walkInner(f *zip.File, visit func(name string, write func(io.Writer) error)
 	defer os.Remove(tmp)
 	folder := strings.TrimSuffix(f.Name, path.Ext(f.Name))
 	each := func(name string, write func(io.Writer) error) error {
-		if isMacJunk(name) || isComicInfo(name) {
+		if isMacJunk(name) || isDetails(name) {
 			return nil
 		}
 		err := visit(folder+"/"+name, write)
@@ -216,7 +216,7 @@ func (r *innerFront) Close() error {
 func pagesByContent(path string) (map[string]bool, error) {
 	pages := map[string]bool{}
 	err := walkCBR(path, func(name string, write func(io.Writer) error) error {
-		if isMacJunk(name) || isComicInfo(name) {
+		if isMacJunk(name) || isDetails(name) {
 			return nil
 		}
 		var h headTaste

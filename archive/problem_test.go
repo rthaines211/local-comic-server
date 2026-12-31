@@ -162,7 +162,7 @@ func TestProblemNotTheFiles(t *testing.T) {
 func TestInspectReadsDetails(t *testing.T) {
 	for _, name := range []string{"rar5.cbr", "rar5-solid.cbr", "copy.cb7", "solid.cb7", "ustar.cbt"} {
 		path := filepath.Join("testdata", name)
-		want, err := ReadComicInfo(path)
+		want, err := ReadDetails(path)
 		if err != nil {
 			t.Fatal(err)
 		}

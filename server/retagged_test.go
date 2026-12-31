@@ -25,8 +25,10 @@ func info(t *testing.T, root, rel, details string) {
 	zw := zip.NewWriter(f)
 	w, _ := zw.CreateHeader(&zip.FileHeader{Name: "ComicInfo.xml"}) // stored, so sizes are plain
 	fmt.Fprintf(w, "<ComicInfo>%s</ComicInfo>", details)
-	p, _ := zw.Create("1.jpg")
-	p.Write([]byte("not a picture"))
+	for n := range 20 {
+		p, _ := zw.Create(fmt.Sprintf("%d.jpg", n+1))
+		p.Write([]byte("not a picture"))
+	}
 	if err := zw.Close(); err != nil {
 		t.Fatal(err)
 	}

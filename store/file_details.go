@@ -17,6 +17,7 @@ type FileDetails struct {
 	Number         string // as parse.TagNumber gives it, "" for a comic among a series' specials
 	VineIssue      int    // ComicVine's number of the issue, left by a tagging app, 0 for none
 	VineVolume     int    // and of its series
+	Arcs           []FileArc
 	Problem        string // why the comic can't be read: archive.Problem and the like, "" when it can
 
 	// What a series takes from its first comic.
@@ -100,7 +101,7 @@ type UnreadSeries struct {
 
 // unreadFile is whether an issue's file (issues as i, issue_file_dates as f, if
 // any) has to be read for details, or again.
-const unreadFile = `(f.issue_id IS NULL OR f.size < 0 OR f.problem IS NULL OR f.vine_issue IS NULL OR f.problem IN ('slow', 'no_access')
+const unreadFile = `(f.issue_id IS NULL OR f.size < 0 OR f.problem IS NULL OR f.vine_issue IS NULL OR f.arcs IS NULL OR f.problem IN ('slow', 'no_access')
 	OR (i.size > 0 AND f.size <> i.size) OR (i.mtime > 0 AND f.mtime <> i.mtime))`
 
 // VineTag is ComicVine's numbers in a comic's own details, 0 for none.
@@ -203,12 +204,12 @@ func (s *Store) SaveFileDetails(seriesID, first string, details map[string]FileD
 		} else if d.Writer != "" || d.Penciller != "" || d.Publisher != "" {
 			rest[id] = d
 		}
-		if _, err := tx.Exec(`INSERT INTO issue_file_dates (issue_id, title, summary, date, number, genre, vine_issue, vine_volume, problem, size, mtime)
-			SELECT id, ?, ?, ?, ?, ?, ?, ?, ?, size, mtime FROM issues WHERE id = ?
+		if _, err := tx.Exec(`INSERT INTO issue_file_dates (issue_id, title, summary, date, number, genre, vine_issue, vine_volume, arcs, problem, size, mtime)
+			SELECT id, ?, ?, ?, ?, ?, ?, ?, ?, ?, size, mtime FROM issues WHERE id = ?
 			ON CONFLICT(issue_id) DO UPDATE SET title = excluded.title, summary = excluded.summary, date = excluded.date,
 				number = excluded.number, genre = excluded.genre,
-				vine_issue = excluded.vine_issue, vine_volume = excluded.vine_volume, problem = excluded.problem, size = excluded.size, mtime = excluded.mtime`,
-			d.Title, d.Summary, d.Date, d.Number, genre, d.VineIssue, d.VineVolume, d.Problem, id); err != nil {
+				vine_issue = excluded.vine_issue, vine_volume = excluded.vine_volume, arcs = excluded.arcs, problem = excluded.problem, size = excluded.size, mtime = excluded.mtime`,
+			d.Title, d.Summary, d.Date, d.Number, genre, d.VineIssue, d.VineVolume, arcsJSON(d.Arcs), d.Problem, id); err != nil {
 			return err
 		}
 	}
