@@ -71,6 +71,11 @@ See [`config.example.yaml`](../config.example.yaml).
 An empty library scans on first start. `http://<host>:8081/` shows a status
 page with progress until the scan finishes.
 
+## CBR files
+
+LCS reads RAR 4 and RAR 5. A CBR that needs a password, is split over several
+files, or was packed with a dictionary over 256 MB is listed but can't be read.
+
 ## PDFs
 
 LCS draws each PDF page as a JPEG the first time it's asked for (2048 pixels

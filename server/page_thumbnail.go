@@ -10,6 +10,16 @@ import (
 	"strconv"
 )
 
+// pageThumbDir is where a comic's page thumbnails are kept.
+func (s *Server) pageThumbDir(id string) string {
+	root := s.CoverDir
+	if root == "" {
+		root = os.TempDir()
+	}
+	sum := sha256.Sum256([]byte(id))
+	return filepath.Join(root, "page_thumbs", hex.EncodeToString(sum[:]))
+}
+
 // HandlePageThumbnail serves a 300px-wide JPEG of one page, cached on disk
 // under CoverDir/page_thumbs/<hex(sha256(id))>/<num>.jpg. The id is hashed
 // because base64 ids can exceed the 255-byte filename limit.
@@ -21,12 +31,7 @@ func (s *Server) HandlePageThumbnail(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, "invalid page number")
 		return
 	}
-	root := s.CoverDir
-	if root == "" {
-		root = os.TempDir()
-	}
-	sum := sha256.Sum256([]byte(id))
-	dir := filepath.Join(root, "page_thumbs", hex.EncodeToString(sum[:]))
+	dir := s.pageThumbDir(id)
 	thumb := filepath.Join(dir, strconv.Itoa(num)+".jpg")
 
 	absPath, resolveErr := s.resolveComicPath(id)

@@ -160,3 +160,27 @@ func TestRemapPagesSkipsNewerRows(t *testing.T) {
 		}
 	}
 }
+
+func TestRemapProgressPagesGone(t *testing.T) {
+	first := []int{-1, -1, 0, 1} // two files that weren't pages, then two pages
+	last := []int{0, 1, -2, -2}
+	for _, c := range []struct {
+		m                []int
+		cur, total       int
+		wantCur, wantTot int
+	}{
+		{first, 2, 4, 0, 2},
+		{first, 0, 4, 0, 2},
+		{first, 3, 4, 1, 2}, // on the last page
+		{first, 4, 4, 2, 2}, // past it
+		{last, 0, 4, 0, 2},
+		{last, 1, 4, 1, 2}, // had read every real page
+		{last, 2, 4, 1, 2},
+		{last, 1, 2, 1, 2}, // the count came from the comic's details
+		{last, 2, 2, 2, 2},
+	} {
+		if cur, tot := remapProgress(c.m, c.cur, c.total); cur != c.wantCur || tot != c.wantTot {
+			t.Errorf("remapProgress(%v, %d, %d) = %d, %d, want %d, %d", c.m, c.cur, c.total, cur, tot, c.wantCur, c.wantTot)
+		}
+	}
+}

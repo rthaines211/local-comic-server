@@ -7,6 +7,7 @@ require (
 	github.com/klippa-app/go-pdfium v1.22.0
 	github.com/mattn/go-sqlite3 v1.14.42
 	github.com/modelcontextprotocol/go-sdk v1.8.0
+	github.com/nwaples/rardecode/v2 v2.4.7
 	github.com/tetratelabs/wazero v1.12.0
 	golang.org/x/image v0.39.0
 	golang.org/x/text v0.44.0

@@ -1,6 +1,8 @@
 package store
 
 import (
+	"database/sql"
+	"errors"
 	"time"
 )
 
@@ -38,32 +40,40 @@ func (s *Store) PageDataComicIDs() ([]string, error) {
 }
 
 // RemapPages moves a comic's stored page numbers to new positions, m[old] = new,
-// in one transaction. Values outside 0..len(m)-1 are left alone. Progress on
-// the last page or beyond stays put (finished stays finished), and progress
-// rows written at or after before (already in the new order) are skipped; remapped
-// progress gets a fresh updated_at so /sync sends it. doneKey is recorded in
-// migrations in the same transaction; a comic whose doneKey exists is skipped,
-// so a retried pass never remaps a comic twice.
-func (s *Store) RemapPages(comicID string, m []int, before time.Time, doneKey string) error {
+// in one transaction. A negative m[old] is a page that is gone; what was stored
+// for it goes to page -1-m[old], unless that page has its own. Values outside
+// 0..len(m)-1 are left alone. Finished stays finished, and rows written at or
+// after before (already in the new order) are skipped; remapped progress gets a
+// fresh updated_at so /sync sends it. doneKeys are recorded in migrations in the
+// same transaction; a comic with one of them already is skipped, so a retried
+// pass never remaps a comic twice.
+func (s *Store) RemapPages(comicID string, m []int, before time.Time, doneKeys ...string) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 
-	var done int
-	if err := tx.QueryRow(`SELECT COUNT(*) FROM migrations WHERE name=?`, doneKey).Scan(&done); err != nil || done > 0 {
-		return err
+	for _, key := range doneKeys {
+		var done int
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM migrations WHERE name=?`, key).Scan(&done); err != nil || done > 0 {
+			return err
+		}
 	}
 
 	beforeText := before.UTC().Format("2006-01-02 15:04:05")
-	var cur int
-	err = tx.QueryRow(`SELECT current_page FROM reading_progress WHERE comic_id=? AND updated_at < ?`,
-		comicID, beforeText).Scan(&cur)
-	if err == nil && cur >= 0 && cur < len(m)-1 {
-		if _, err := tx.Exec(`UPDATE reading_progress SET current_page=?, updated_at=CURRENT_TIMESTAMP WHERE comic_id=?`,
-			m[cur], comicID); err != nil {
-			return err
+	var cur, total int
+	err = tx.QueryRow(`SELECT current_page, total_pages FROM reading_progress WHERE comic_id=? AND updated_at < ?`,
+		comicID, beforeText).Scan(&cur, &total)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if err == nil {
+		if newCur, newTotal := remapProgress(m, cur, total); newCur != cur || newTotal != total {
+			if _, err := tx.Exec(`UPDATE reading_progress SET current_page=?, total_pages=?, updated_at=CURRENT_TIMESTAMP WHERE comic_id=?`,
+				newCur, newTotal, comicID); err != nil {
+				return err
+			}
 		}
 	}
 
@@ -78,34 +88,87 @@ func (s *Store) RemapPages(comicID string, m []int, before time.Time, doneKey st
 			return err
 		}
 		type row struct{ id, v int64 }
-		var rs []row
+		var moved, gone []row
 		for rows.Next() {
 			var r row
 			if err := rows.Scan(&r.id, &r.v); err != nil {
 				rows.Close()
 				return err
 			}
-			rs = append(rs, r)
+			switch {
+			case r.v < 0 || r.v >= int64(len(m)):
+			case m[r.v] < 0:
+				gone = append(gone, row{r.id, int64(m[r.v])})
+			default:
+				moved = append(moved, row{r.id, int64(-1 - m[r.v])})
+			}
 		}
 		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
 		// Two phases so a permutation never trips UNIQUE(comic_id, page):
 		// park each new value as -1-new, then flip all parked values back.
-		for _, r := range rs {
-			if r.v < 0 || r.v >= int64(len(m)) {
-				continue
-			}
-			if _, err := tx.Exec(`UPDATE `+t.table+` SET `+t.col+`=? WHERE rowid=?`, -1-m[r.v], r.id); err != nil {
+		// Pages that still exist go first, so they keep what is theirs; a row
+		// whose page is taken already is dropped.
+		for _, r := range append(moved, gone...) {
+			res, err := tx.Exec(`UPDATE OR IGNORE `+t.table+` SET `+t.col+`=? WHERE rowid=?`, r.v, r.id)
+			if err != nil {
 				return err
 			}
+			if n, err := res.RowsAffected(); err != nil {
+				return err
+			} else if n == 0 {
+				if _, err := tx.Exec(`DELETE FROM `+t.table+` WHERE rowid=?`, r.id); err != nil {
+					return err
+				}
+			}
 		}
-		if _, err := tx.Exec(`UPDATE `+t.table+` SET `+t.col+`=-1-`+t.col+` WHERE comic_id=? AND `+t.col+`<0`, comicID); err != nil {
+		if _, err := tx.Exec(`UPDATE OR IGNORE `+t.table+` SET `+t.col+`=-1-`+t.col+` WHERE comic_id=? AND `+t.col+`<0`, comicID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DELETE FROM `+t.table+` WHERE comic_id=? AND `+t.col+`<0`, comicID); err != nil {
 			return err
 		}
 	}
-	if _, err := tx.Exec(`INSERT INTO migrations (name, done_at) VALUES (?, ?)`, doneKey, time.Now().Unix()); err != nil {
-		return err
+	for _, key := range doneKeys {
+		if _, err := tx.Exec(`INSERT INTO migrations (name, done_at) VALUES (?, ?)`, key, time.Now().Unix()); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
+}
+
+// remapProgress is where progress goes under m (see RemapPages).
+func remapProgress(m []int, cur, total int) (int, int) {
+	pages := 0
+	for _, v := range m {
+		if v >= 0 {
+			pages++
+		}
+	}
+	if cur < 0 {
+		return cur, total
+	}
+	if pages == len(m) { // only the order changed
+		if cur < len(m)-1 {
+			cur = m[cur]
+		}
+		return cur, total
+	}
+	newTotal := total
+	if total == len(m) { // else the count came from the comic's own details
+		newTotal = pages
+	}
+	switch {
+	case total > 0 && cur >= total-1: // finished
+		return newTotal - 1 + min(cur-(total-1), 1), newTotal
+	case cur >= len(m):
+		return cur, newTotal
+	case m[cur] < 0:
+		return -1 - m[cur], newTotal
+	}
+	return m[cur], newTotal
 }
 
 // MigrationStart returns when the named migration first started, recording
