@@ -92,8 +92,8 @@ const enrichmentDue = `last_attempt_at + (60000 << (2 * attempts))`
 // NextQueuedEnrichment returns the oldest eligible queued row, honoring
 // exponential backoff (60s << 2*attempts) and a 5-attempt cap, or else a series
 // that is to be asked about again. With onlyRead it passes over series with
-// comics whose files are still to be read, or that a scan has yet to give its
-// comics: they may say what the series is.
+// comics whose files are still to be read, as they may say what the series is,
+// and ones without comics: a scan saves a series before its comics.
 // Returns nil, nil when nothing is eligible.
 func (s *Store) NextQueuedEnrichment(nowMs int64, onlyRead bool) (*EnrichmentState, error) {
 	var e EnrichmentState
@@ -102,7 +102,8 @@ func (s *Store) NextQueuedEnrichment(nowMs int64, onlyRead bool) (*EnrichmentSta
 		FROM enrichment_state
 		WHERE (status = 'queued' AND attempts < 5 AND `+enrichmentDue+` <= ?1
 		       OR status = 'unmatched' AND last_attempt_at > 0 AND `+againAt+` <= ?1)
-		  AND (NOT ?2 OR chosen_volume_id <> 0 OR EXISTS (SELECT 1 FROM issues i WHERE i.series_id = enrichment_state.series_id) AND NOT EXISTS (
+		  AND (NOT ?2 OR chosen_volume_id <> 0 OR EXISTS (
+		       SELECT 1 FROM issues WHERE series_id = enrichment_state.series_id) AND NOT EXISTS (
 		       SELECT 1 FROM issues i LEFT JOIN issue_file_dates f ON f.issue_id = i.id
 		       WHERE i.series_id = enrichment_state.series_id AND `+unreadFile+`))
 		ORDER BY status = 'unmatched', last_attempt_at ASC, series_id ASC

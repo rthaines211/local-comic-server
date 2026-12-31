@@ -14,6 +14,10 @@ func TestNormalizeName(t *testing.T) {
 		"Paper Girls v3":           "paper girls",
 		"Ms. Marvel: Beyond Limit": "ms marvel beyond limit",
 		"  Hellboy   ":             "hellboy",
+		"Łódź (2019)":              "lodz",
+		"Œdipus":                   "oedipus",
+		"Sandman, The (1989)":      "sandman",
+		"Schtroumpfs, Les":         "les schtroumpfs",
 	}
 	for in, want := range cases {
 		if got := NormalizeName(in); got != want {
@@ -24,7 +28,7 @@ func TestNormalizeName(t *testing.T) {
 
 func TestNormalizeIssueNumber(t *testing.T) {
 	cases := map[string]string{
-		"004": "4", "1": "1", "0": "0", "1.5": "1.5", "001.5": "1.5", "½": "½", " 12 ": "12",
+		"004": "4", "1": "1", "0": "0", "1.5": "1.5", "001.5": "1.5", "½": "0.5", " 12 ": "12",
 	}
 	for in, want := range cases {
 		if got := NormalizeIssueNumber(in); got != want {
@@ -143,8 +147,8 @@ func TestMatchNoYearSingleResultGoesToReview(t *testing.T) {
 
 func TestNormalizeIssueNumberAlphanumeric(t *testing.T) {
 	cases := map[string]string{
-		"0a":  "0a",
-		"00a": "00a",
+		"0a":  "0A",
+		"00a": "0A",
 	}
 	for in, want := range cases {
 		if got := NormalizeIssueNumber(in); got != want {

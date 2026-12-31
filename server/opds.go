@@ -32,6 +32,7 @@ import (
 
 	"github.com/rthaines211/gutter-server/archive"
 	"github.com/rthaines211/gutter-server/comicvine"
+	"github.com/rthaines211/gutter-server/match/parse"
 	"github.com/rthaines211/gutter-server/opds"
 	"github.com/rthaines211/gutter-server/store"
 )
@@ -211,15 +212,15 @@ func (s *Server) HandleOPDSSearch(w http.ResponseWriter, r *http.Request) {
 }
 
 // opdsFilterSeries returns series where every query word appears in the name,
-// writer or publisher (case-insensitive). An empty query matches nothing.
+// writer or publisher (ignoring capitals and accents). An empty query matches nothing.
 func opdsFilterSeries(all []store.Series, q string) []store.Series {
-	words := strings.Fields(strings.ToLower(q))
+	words := strings.Fields(parse.Fold(q))
 	if len(words) == 0 {
 		return nil
 	}
 	var out []store.Series
 	for _, sr := range all {
-		hay := strings.ToLower(sr.Name + " " + sr.Writer + " " + sr.Publisher)
+		hay := parse.Fold(sr.Name + " " + sr.Writer + " " + sr.Publisher)
 		ok := true
 		for _, w := range words {
 			if !strings.Contains(hay, w) {

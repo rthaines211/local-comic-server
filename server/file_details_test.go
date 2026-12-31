@@ -299,15 +299,15 @@ func TestATaggedComicInAnOddFolderIsMatched(t *testing.T) {
 	client.BaseURL = vine.URL
 	worker := enrichment.NewWorker(srv.Store, client)
 	details := StartDetailsReader(srv.Store, func() bool { return false }, worker.Kick)
-	var scanning atomic.Bool // as main.go has it
-	scanning.Store(true)
-	worker.Reading = func() bool { return scanning.Load() || details.Busy() }
+	var scanned atomic.Bool
+	scanned.Store(true)
+	worker.Reading = func() bool { return scanned.Load() || details.Busy() }
 	details.Wake()
 	worker.Start()
 	defer worker.Stop()
 	mustScan(t, srv, root)
 	details.Wake()
-	scanning.Store(false)
+	scanned.Store(false)
 	worker.Kick()
 
 	var got string

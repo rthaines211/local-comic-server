@@ -2,6 +2,7 @@ package archive
 
 import (
 	"archive/tar"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -232,10 +233,15 @@ func walkTar(path string, whole bool, visit func(name string, write func(io.Writ
 // A page over the limit counts as a damaged one. When nothing is named like a
 // picture, the pages are what is one by its contents.
 func walkPages(path string, save func(name string, info bool, write func(io.Writer) error) error) (pages int, damaged map[int]error, cut bool, err error) {
-	pages, damaged, cut, err = walkPagesIf(path, isImageName, save)
+	return walkPagesUntil(context.Background(), path, save)
+}
+
+// walkPagesUntil is walkPages that ends once ctx is done and save returns its error.
+func walkPagesUntil(ctx context.Context, path string, save func(name string, info bool, write func(io.Writer) error) error) (pages int, damaged map[int]error, cut bool, err error) {
+	pages, damaged, cut, err = walkPagesIf(ctx, path, isImageName, save)
 	if pages == 0 && (err == nil || errors.Is(err, errNoPageLeft)) {
 		if names, nerr := pagesByContent(path); nerr == nil && len(names) > 0 {
-			return walkPagesIf(path, func(name string) bool { return names[name] }, save)
+			return walkPagesIf(ctx, path, func(name string) bool { return names[name] }, save)
 		}
 	}
 	return pages, damaged, cut, err
@@ -243,7 +249,7 @@ func walkPages(path string, save func(name string, info bool, write func(io.Writ
 
 var errNoPageLeft = errors.New("cut off before its first page")
 
-func walkPagesIf(path string, isPage func(name string) bool, save func(name string, info bool, write func(io.Writer) error) error) (pages int, damaged map[int]error, cut bool, err error) {
+func walkPagesIf(ctx context.Context, path string, isPage func(name string) bool, save func(name string, info bool, write func(io.Writer) error) error) (pages int, damaged map[int]error, cut bool, err error) {
 	damaged = map[int]error{}
 	err = walkCBR(path, func(name string, write func(io.Writer) error) error {
 		info := isDetails(name)
@@ -282,7 +288,7 @@ func walkPagesIf(path string, isPage func(name string) bool, save func(name stri
 		return 0, nil, false, damaged[0]
 	case len(damaged) > 0 || cut:
 		// unarr can't tell a damaged file from a drive that went away.
-		if err := readThrough(path); err != nil {
+		if err := readThrough(ctx, path); err != nil {
 			return 0, nil, false, err
 		}
 	}
@@ -290,13 +296,13 @@ func walkPagesIf(path string, isPage func(name string) bool, save func(name stri
 }
 
 // readThrough returns the error the drive gives somewhere in a file, if any.
-func readThrough(path string) error {
+func readThrough(ctx context.Context, path string) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	_, err = io.Copy(io.Discard, f)
+	_, err = io.Copy(untilDone{ctx, io.Discard}, f)
 	return err
 }
 

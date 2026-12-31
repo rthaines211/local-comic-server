@@ -3,6 +3,7 @@ package archive
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -84,7 +85,7 @@ func problemOf(err error) string {
 	case is(ErrUnsupported, ErrEPUBText, zip.ErrAlgorithm, rardecode.ErrMultiVolume, rardecode.ErrUnsupportedDecoder,
 		rardecode.ErrUnknownDecoder, rardecode.ErrUnknownVersion, rardecode.ErrUnknownEncryptMethod):
 		return Unsupported
-	case is(errPDFEngine), errors.As(err, &errno):
+	case is(errPDFEngine, context.Canceled), errors.As(err, &errno):
 		return ""
 	}
 	return Damaged

@@ -25,6 +25,10 @@ const (
 	diskFull    = "disk_full"
 	damagedPage = "damaged_page"
 	largePage   = "too_large_page"
+
+	// Only in the list of comics, from reading every page (page_check.go).
+	damagedPages = "damaged_pages"
+	driveError   = "drive_error"
 )
 
 var problemTexts = map[string]string{
@@ -41,6 +45,8 @@ var problemTexts = map[string]string{
 	diskFull:            "The computer that sends this comic has no disk space left to open it.",
 	damagedPage:         "This page is damaged.",
 	largePage:           "This page is too large to show.",
+	damagedPages:        "Some pages are damaged. Replace this comic with a good copy.",
+	driveError:          "The drive couldn't read all of this comic's file. Replace the comic with a good copy, and check the drive if this happens with more of them.",
 }
 
 func problemText(code, path string) string {
@@ -180,7 +186,9 @@ func (s *Server) unreadableComics(lockedEPUBs []string) (list []admin.Unreadable
 	list = []admin.UnreadableComic{}
 	add := func(c admin.UnreadableComic) {
 		if count++; count <= admin.MaxUnreadable {
-			c.Text = problemText(c.Code, c.Path)
+			if c.Text == "" {
+				c.Text = problemText(c.Code, c.Path)
+			}
 			list = append(list, c)
 		}
 	}
@@ -189,9 +197,24 @@ func (s *Server) unreadableComics(lockedEPUBs []string) (list []admin.Unreadable
 		if err != nil {
 			log.Printf("listing unreadable comics: %v", err)
 		}
+		checked, err := s.Store.ListBadComics()
+		if err != nil {
+			log.Printf("listing comics with damaged pages: %v", err)
+		}
+		// One that is in both lists is told once, with its pages.
+		pages := map[string]store.CheckedComic{}
+		for _, c := range checked {
+			pages[c.ID] = c
+		}
 		for _, c := range comics {
 			if !store.FolderOffline(c.Path) {
-				add(admin.UnreadableComic{ID: c.ID, SeriesID: c.SeriesID, Path: c.Path, Code: c.Problem})
+				add(withPages(c, pages[c.ID]))
+			}
+			delete(pages, c.ID)
+		}
+		for _, c := range checked {
+			if _, left := pages[c.ID]; left && !store.FolderOffline(c.Path) {
+				add(withPages(c.UnreadableComic, c))
 			}
 		}
 	}

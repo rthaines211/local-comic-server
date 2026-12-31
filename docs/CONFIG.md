@@ -211,11 +211,11 @@ reading order, and SpinRack turns them right to left when the book says so.
 ## Metadata
 
 LCS reads ComicInfo.xml from your files, or MetronInfo.xml in a comic without
-one: writers, publisher and genre from the
-first comic of a series, and the title, summary and date of every comic. What a
-match says wins over the file, and what you typed wins over both. In a very
-large library, or on a slow share, the titles can keep coming in for a while
-after the scan. To look up what each series is, LCS needs one of these:
+one: writers, publisher and genre from the first comic of a series, and the
+title, summary and date of every comic. What a match says wins over the file,
+and what you typed wins over both. In a very large library, or on a slow share,
+the titles can keep coming in for a while after the scan. To look up what each
+series is, LCS needs one of these:
 
 - **A ComicVine API key** (free, from your ComicVine account). LCS looks each
   series up on ComicVine, matches the clear ones, and lists the ones it isn't
@@ -359,7 +359,27 @@ A cut off ePUB or CB7 doesn't open.
 `unreadable_comics` (`id`, `series_id`, `path`, `code`, `text`), 200 at most,
 and says how many there are in `unreadable_comic_count`. LCS looks at the start
 of each comic, once, and again when the file changes. It doesn't notice a page
-that is damaged further on.
+that is damaged further on: that takes a check of every page.
+
+### Checking every page
+
+`POST /library/check` reads every page of every comic, once. It changes nothing
+and needs no disk space, but reads your whole library, so it can take hours. It
+reads one comic at a time, and waits while a scan runs and until nobody has
+turned a page for 30 seconds. `DELETE /library/check` stops it, and answers when
+the drive isn't read any more. The next `POST` goes on from there, also after a
+restart. Once a check is done, a `POST` starts a new one.
+
+`GET /library/check` says how it goes: `state` (`never`, `running`, `waiting`,
+`stopped` or `done`), `waiting_for` (`scan` or `reading`), `checked`, `total`, and
+`skipped`: comics that couldn't be read now, because their drive isn't connected
+for example. After it is done, that also counts comics that are new or changed.
+
+What it finds is in `unreadable_comics`, until the file changes, with two more
+codes. `damaged_pages`: the comic opens, and the pages in `damaged_pages`, counted
+from 1, are damaged. `drive_error`: the drive is there and can't read the file.
+A comic is on the list only when it was wrong twice in a row. A picture that was
+already spoiled when the comic was made can pass, and so can a flaw in a PDF.
 
 A comic that is still being copied into the library is left for the next scan:
 one that was changed in the last two minutes, and that grows while the scan
