@@ -1,0 +1,367 @@
+package store
+
+import (
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"log"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+)
+
+// A series that leaves the library (its folder was taken out of the settings,
+// deleted, or moved where LCS doesn't look) takes its match, typed details and
+// annual choices with it. They are kept here for a while, and put back when the
+// same files are. What is kept by comic id with no foreign key (reading places,
+// bookmarks, lists) never goes away and isn't in here.
+const removedKeep = 30 * 24 * time.Hour
+
+const removedSchema = `
+	-- Series no longer in the library: every row they had, as JSON by table.
+	CREATE TABLE IF NOT EXISTS removed_series (
+		folder_path TEXT PRIMARY KEY,
+		series_id   TEXT NOT NULL,
+		removed_at  INTEGER NOT NULL,
+		data        TEXT NOT NULL
+	);
+	-- The user's annual choices that name a removed series, on either side.
+	CREATE TABLE IF NOT EXISTS removed_annuals (
+		annual_id  TEXT PRIMARY KEY,
+		parent_id  TEXT,
+		suggest_id TEXT NOT NULL DEFAULT '',
+		removed_at INTEGER NOT NULL
+	);
+	-- The inode each library folder had when a scan last trusted it: see
+	-- server/root_device.go.
+	CREATE TABLE IF NOT EXISTS library_folders (
+		path  TEXT PRIMARY KEY,
+		inode INTEGER NOT NULL
+	);`
+
+// removedTables are the tables whose rows go when their series does, parents
+// first. A new one with ON DELETE CASCADE belongs here (TestRemovedTables).
+var removedTables = []struct{ table, where string }{
+	{"series", "id = ?"},
+	{"issues", "series_id = ?"},
+	{"series_genres", "series_id = ?"},
+	{"series_enrichment", "series_id = ?"},
+	{"enrichment_state", "series_id = ?"},
+	{"series_match", "series_id = ?"},
+	{"issue_enrichment", "issue_id IN (SELECT id FROM issues WHERE series_id = ?)"},
+	{"issue_match", "issue_id IN (SELECT id FROM issues WHERE series_id = ?)"},
+	{"issue_file_dates", "issue_id IN (SELECT id FROM issues WHERE series_id = ?)"},
+}
+
+func tableColumns(tx *sql.Tx, table string) ([]string, error) {
+	rows, err := tx.Query(`SELECT name FROM pragma_table_info(?)`, table)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var cols []string
+	for rows.Next() {
+		var c string
+		if err := rows.Scan(&c); err != nil {
+			return nil, err
+		}
+		cols = append(cols, c)
+	}
+	return cols, rows.Err()
+}
+
+// RemoveSeries takes series out of the library, keeping their rows for
+// removedKeep. If those can't be kept, nothing is removed.
+func (s *Store) RemoveSeries(ids []string, now time.Time) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	reads := make([]string, len(removedTables))
+	for i, t := range removedTables {
+		cols, err := tableColumns(tx, t.table)
+		if err != nil {
+			return err
+		}
+		var parts []string
+		for _, c := range cols {
+			// JSON has no bytes; every column here is text or a number.
+			parts = append(parts, fmt.Sprintf(`'%s', CASE typeof(%s) WHEN 'blob' THEN CAST(%s AS TEXT) ELSE %s END`, c, c, c, c))
+		}
+		reads[i] = `SELECT json_group_array(json_object(` + strings.Join(parts, ", ") + `)) FROM ` + t.table + ` WHERE ` + t.where
+	}
+	for _, id := range ids { // before any goes: a choice can name two of them
+		if _, err := tx.Exec(`INSERT OR REPLACE INTO removed_annuals (annual_id, parent_id, suggest_id, removed_at)
+			SELECT annual_id, parent_id, suggest_id, ?1 FROM series_annuals WHERE set_by = 'user' AND (annual_id = ?2 OR parent_id = ?2)`,
+			now.Unix(), id); err != nil {
+			return err
+		}
+	}
+	for _, id := range ids {
+		data := map[string]json.RawMessage{}
+		for i, t := range removedTables {
+			var rows string
+			if err := tx.QueryRow(reads[i], id).Scan(&rows); err != nil {
+				return fmt.Errorf("keeping %s of %s: %w", t.table, id, err)
+			}
+			data[t.table] = json.RawMessage(rows)
+		}
+		b, err := json.Marshal(data)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`INSERT OR REPLACE INTO removed_series (folder_path, series_id, removed_at, data)
+			SELECT folder_path, id, ?, ? FROM series WHERE id = ?`, now.Unix(), string(b), id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DELETE FROM series WHERE id = ?`, id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// ForgetRemoved drops what has been kept for removedKeep.
+func (s *Store) ForgetRemoved(now time.Time) error {
+	for _, table := range []string{"removed_series", "removed_annuals"} {
+		if _, err := s.db.Exec(`DELETE FROM `+table+` WHERE removed_at < ?`, now.Add(-removedKeep).Unix()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// RemovedSeries is a series that left the library and can still come back.
+type RemovedSeries struct {
+	ID, Folder string
+	Issues     []IssueFile
+}
+
+// ListRemoved lists the series that are kept, the latest removed first.
+func (s *Store) ListRemoved() ([]RemovedSeries, error) {
+	rows, err := s.db.Query(`SELECT r.series_id, r.folder_path, COALESCE(json_extract(i.value, '$.id'), ''),
+			COALESCE(json_extract(i.value, '$.filename'), ''), COALESCE(json_extract(i.value, '$.size'), 0)
+		FROM removed_series r LEFT JOIN json_each(r.data, '$.issues') i
+		ORDER BY r.removed_at DESC, r.folder_path`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []RemovedSeries
+	for rows.Next() {
+		var id, folder string
+		var f IssueFile
+		if err := rows.Scan(&id, &folder, &f.ID, &f.Filename, &f.Size); err != nil {
+			return nil, err
+		}
+		if len(out) == 0 || out[len(out)-1].Folder != folder {
+			out = append(out, RemovedSeries{ID: id, Folder: folder})
+		}
+		if f.ID != "" {
+			out[len(out)-1].Issues = append(out[len(out)-1].Issues, f)
+		}
+	}
+	return out, rows.Err()
+}
+
+// RestoreReturned puts back the removed series whose folder is in the library
+// again. exists says whether a comic is on disk; it is only asked about folders
+// that aren't offline. The rows come back as they were, so a scan must follow.
+// It returns the folders put back.
+func (s *Store) RestoreReturned(exists func(path string) bool) ([]string, error) {
+	removed, err := s.ListRemoved()
+	if err != nil {
+		return nil, err
+	}
+	var back []string
+	for _, r := range removed {
+		root, ok := RootOf(r.Folder)
+		if !ok || RootOffline(root) {
+			continue
+		}
+		var issues []Issue
+		for _, f := range r.Issues {
+			issues = append(issues, Issue{ID: f.ID, Filename: f.Filename})
+		}
+		from, ok := rootOfIDs(r.Folder, issues)
+		if !slices.ContainsFunc(issues, func(i Issue) bool {
+			if rel, isPath := issuePath(i); ok && isPath {
+				return exists(filepath.Join(from, rel))
+			}
+			return exists(filepath.Join(DiskFolder(r.Folder), i.Filename))
+		}) {
+			continue
+		}
+		done, err := s.RestoreRemoved(r.Folder)
+		if err != nil {
+			// The rest can still come back. This one is kept, and tried again.
+			log.Printf("store: putting back what was kept of %s: %v", r.Folder, err)
+			continue
+		}
+		if done {
+			back = append(back, r.Folder)
+		}
+	}
+	return back, s.restoreAnnualChoices()
+}
+
+// RestoreRemoved puts back the series removed from folder. done is false when
+// another series has its id or folder now.
+func (s *Store) RestoreRemoved(folder string) (done bool, err error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	var id, data string
+	var taken bool
+	if err := tx.QueryRow(`SELECT series_id, data, EXISTS (SELECT 1 FROM series s WHERE s.id = r.series_id OR s.folder_path = r.folder_path)
+		FROM removed_series r WHERE folder_path = ?`, folder).Scan(&id, &data, &taken); err != nil {
+		return false, err
+	}
+	if taken {
+		return false, nil
+	}
+	for _, t := range removedTables {
+		now, err := tableColumns(tx, t.table)
+		if err != nil {
+			return false, err
+		}
+		// Only columns both have: an update may have come in between.
+		rows, err := tx.Query(`SELECT DISTINCT k.key FROM json_each(?1, '$.' || ?2) r, json_each(r.value) k`, data, t.table)
+		if err != nil {
+			return false, err
+		}
+		var cols, values []string
+		for rows.Next() {
+			var c string
+			if err := rows.Scan(&c); err != nil {
+				rows.Close()
+				return false, err
+			}
+			if slices.Contains(now, c) {
+				cols = append(cols, c)
+				values = append(values, `json_extract(value, '$.`+c+`')`)
+			}
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return false, err
+		}
+		if len(cols) == 0 {
+			continue
+		}
+		// OR IGNORE: a comic at the same path in another library folder has
+		// the id already, and the scan decides who lists it.
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO `+t.table+` (`+strings.Join(cols, ", ")+`)
+			SELECT `+strings.Join(values, ", ")+` FROM json_each(?1, '$.' || ?2)`, data, t.table); err != nil {
+			return false, fmt.Errorf("%s: %w", t.table, err)
+		}
+	}
+	if err := touchTx(tx, id); err != nil { // devices dropped it
+		return false, err
+	}
+	if _, err := tx.Exec(`DELETE FROM removed_series WHERE folder_path = ?`, folder); err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
+}
+
+// restoreAnnualChoices puts back the user's annual choices whose series are
+// both here again. One made since then wins.
+func (s *Store) restoreAnnualChoices() error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	const ready = `FROM removed_annuals r WHERE EXISTS (SELECT 1 FROM series WHERE id = r.annual_id)
+		AND (r.parent_id IS NULL OR EXISTS (SELECT 1 FROM series WHERE id = r.parent_id))`
+	// One level only, as in SetAnnualParent.
+	if _, err := tx.Exec(`INSERT INTO series_annuals (annual_id, parent_id, suggest_id, set_by)
+		SELECT r.annual_id, r.parent_id, r.suggest_id, 'user' ` + ready + `
+			AND NOT EXISTS (SELECT 1 FROM series_annuals u WHERE u.set_by = 'user' AND r.parent_id IS NOT NULL
+				AND (u.parent_id = r.annual_id OR (u.annual_id = r.parent_id AND u.parent_id IS NOT NULL)))
+		ON CONFLICT(annual_id) DO UPDATE SET parent_id = excluded.parent_id, suggest_id = excluded.suggest_id, set_by = 'user'
+			WHERE series_annuals.set_by <> 'user'`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE series SET updated_at = CURRENT_TIMESTAMP WHERE id IN (SELECT r.annual_id ` + ready +
+		`) OR id IN (SELECT r.parent_id ` + ready + `)`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM removed_annuals WHERE annual_id IN (SELECT r.annual_id ` + ready + `)`); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// IssueFile is an issue and the file it was last seen as. Size is 0 when no
+// scan has noted it yet.
+type IssueFile struct {
+	ID, Filename string
+	Size         int64
+}
+
+// ListIssueFiles lists every issue in the library by series.
+func (s *Store) ListIssueFiles() (map[string][]IssueFile, error) {
+	rows, err := s.db.Query(`SELECT series_id, id, filename, size FROM issues ORDER BY series_id, position`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string][]IssueFile{}
+	for rows.Next() {
+		var series string
+		var f IssueFile
+		if err := rows.Scan(&series, &f.ID, &f.Filename, &f.Size); err != nil {
+			return nil, err
+		}
+		out[series] = append(out[series], f)
+	}
+	return out, rows.Err()
+}
+
+// SetIssueSizes notes the file size of each issue, by id. Nothing a device
+// syncs changes.
+func (s *Store) SetIssueSizes(sizes map[string]int64) error {
+	if len(sizes) == 0 {
+		return nil
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	stmt, err := tx.Prepare(`UPDATE issues SET size = ? WHERE id = ?`)
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+	for id, size := range sizes {
+		if _, err := stmt.Exec(size, id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// FolderInode returns the inode a library folder had when it was last trusted.
+func (s *Store) FolderInode(path string) (inode uint64, ok bool) {
+	var n int64
+	err := s.db.QueryRow(`SELECT inode FROM library_folders WHERE path = ?`, path).Scan(&n)
+	return uint64(n), err == nil
+}
+
+// SetFolderInode notes the inode of a library folder.
+func (s *Store) SetFolderInode(path string, inode uint64) error {
+	_, err := s.db.Exec(`INSERT INTO library_folders (path, inode) VALUES (?1, ?2)
+		ON CONFLICT(path) DO UPDATE SET inode = ?2 WHERE inode <> ?2`, path, int64(inode))
+	return err
+}

@@ -226,6 +226,13 @@ func (w *Worker) process(comicID string) (string, error) {
 		return comicID, err
 	}
 
+	// The scan knows a comic in a renamed folder by its size.
+	if fi, err := os.Stat(path); err == nil {
+		if err := w.st.SetIssueSizes(map[string]int64{comicID: fi.Size()}); err != nil {
+			log.Printf("writeback %s: noting the file size: %v", comicID, err)
+		}
+	}
+
 	// Invalidate cached page-derived thumbnail so the next request re-generates it.
 	w.invalidateThumbnail(comicID)
 	return comicID, nil

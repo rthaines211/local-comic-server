@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Issue and series ids hold a path relative to a library folder, so they
@@ -249,6 +250,5 @@ func (s *Store) clearRemoved(id string) error {
 	if _, listed := RootOf(other.FolderPath); listed || slices.ContainsFunc(LibraryRoots(), RootOffline) {
 		return fmt.Errorf("%s has the same id %q", other.FolderPath, id)
 	}
-	_, err = s.db.Exec(`DELETE FROM series WHERE id = ?`, id)
-	return err
+	return s.RemoveSeries([]string{id}, time.Now())
 }

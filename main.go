@@ -101,7 +101,6 @@ func main() {
 	if err := cfg.Validate(); err != nil {
 		log.Fatal(err)
 	}
-	go server.RecordRootDevices(cfg.ComicDirs) // a stat on a slow NAS must not hold the start
 	if cfg.AuthOff {
 		log.Printf("WARNING: auth is OFF (GUTTER_AUTH=off) — anyone who can reach this port can read and change your library")
 	}
@@ -114,6 +113,8 @@ func main() {
 		log.Fatalf("failed to open database: %v", err)
 	}
 	defer db.Close()
+	go db.KeepNightlyCopies(cfg.DBPath)
+	go server.RecordRootDevices(db, cfg.ComicDirs) // a stat on a slow NAS must not hold the start
 	if err := db.UseLibraryRoots(cfg.ComicDirs); err != nil {
 		log.Fatalf("failed to read the library: %v", err)
 	}

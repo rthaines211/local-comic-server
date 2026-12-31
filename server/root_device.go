@@ -2,6 +2,7 @@ package server
 
 import (
 	"errors"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,7 +17,7 @@ import (
 // folder, which looks like a library somebody emptied. What gives it away is
 // the device: the leftover folder is on the startup disk.
 
-var errRootMoved = errors.New("folder is on another device than before, its drive looks disconnected")
+var errRootMoved = errors.New("folder doesn't hold the library it did, its drive looks disconnected")
 
 // deviceOf returns the device id of the volume path is on; a var so a test
 // can move a folder to another device.
@@ -37,17 +38,46 @@ var (
 	rootDevices   = map[string]uint64{} // library root -> device it was last seen on
 )
 
+// inodeOf returns the inode of a folder; a var so a test can swap the folder.
+var inodeOf = func(path string) (uint64, bool) {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return 0, false
+	}
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	if !ok {
+		return 0, false
+	}
+	return uint64(st.Ino), true
+}
+
 // RecordRootDevices remembers which device each library root is on, at start.
 // Folders declared offline are not touched.
-func RecordRootDevices(roots []string) {
+//
+// The share may have gone away before the start, so what's there now isn't
+// simply taken for the library. A device id can't tell, because it changes with
+// every mount. The folder's inode can: the leftover folder is another folder
+// than the one the last scan read. A root that is another folder, or has
+// nothing in it, is not recorded, and the first scan asks checkRootDevice.
+func RecordRootDevices(st *store.Store, roots []string) {
 	for _, root := range roots {
 		if store.RootOffline(root) {
+			continue
+		}
+		ino, ok := inodeOf(root)
+		if was, known := st.FolderInode(filepath.Clean(root)); !ok || !known || was != ino || emptyRoot(root) {
 			continue
 		}
 		if dev, ok := deviceOf(root); ok {
 			setRootDevice(root, dev)
 		}
 	}
+}
+
+// emptyRoot reports whether a library root holds nothing but hidden files.
+func emptyRoot(root string) bool {
+	entries, err := os.ReadDir(root)
+	return err != nil || !slices.ContainsFunc(entries, func(e os.DirEntry) bool { return !strings.HasPrefix(e.Name(), ".") })
 }
 
 func setRootDevice(root string, dev uint64) {
@@ -72,6 +102,11 @@ func checkRootDevice(st *store.Store, root string) (uint64, bool) {
 		return dev, false
 	}
 	setRootDevice(root, dev)
+	if ino, ok := inodeOf(root); ok {
+		if err := st.SetFolderInode(filepath.Clean(root), ino); err != nil {
+			log.Printf("scanner: noting library folder %s: %v", root, err)
+		}
+	}
 	return dev, true
 }
 

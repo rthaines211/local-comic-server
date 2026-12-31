@@ -1343,8 +1343,10 @@ func TestScanSymlinkedRootFindsSeries(t *testing.T) {
 func scanAgain(t *testing.T, srv *Server, roots ...string) []string {
 	t.Helper()
 	ss := admin.NewScanState()
-	coverDir := filepath.Join(t.TempDir(), "covers")
-	os.MkdirAll(coverDir, 0755)
+	coverDir := srv.CoverDir
+	if coverDir == "" {
+		coverDir = t.TempDir()
+	}
 	if err := ScanLibrary(roots, srv.Store, coverDir, ss); err != nil {
 		t.Fatalf("rescan: %v", err)
 	}

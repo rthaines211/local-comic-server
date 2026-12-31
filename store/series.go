@@ -270,22 +270,24 @@ func (s *Store) UpdateSeriesCoverPath(seriesID, path string) error {
 	return err
 }
 
+// DeleteSeriesNotIn removes every other series from the library. What they had
+// is kept for a while: see RemoveSeries.
 func (s *Store) DeleteSeriesNotIn(ids []string) error {
-	if len(ids) == 0 {
-		_, err := s.db.Exec("DELETE FROM series")
+	all, err := s.ListSeriesIDs()
+	if err != nil {
 		return err
 	}
-	args := make([]interface{}, len(ids))
-	placeholders := make([]byte, 0, len(ids)*2)
-	for i, id := range ids {
-		if i > 0 {
-			placeholders = append(placeholders, ',')
-		}
-		placeholders = append(placeholders, '?')
-		args[i] = id
+	keep := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		keep[id] = true
 	}
-	_, err := s.db.Exec("DELETE FROM series WHERE id NOT IN ("+string(placeholders)+")", args...)
-	return err
+	var gone []string
+	for _, id := range all {
+		if !keep[id] {
+			gone = append(gone, id)
+		}
+	}
+	return s.RemoveSeries(gone, time.Now())
 }
 
 // ReplaceSeriesGenres replaces all genres for a series within a transaction.

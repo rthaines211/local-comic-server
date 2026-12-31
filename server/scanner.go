@@ -174,6 +174,9 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 	// A folder inside another is walked as part of it.
 	err := st.UseLibraryRoots(comicDirs)
 	if err == nil {
+		err = restoreReturned(st, ss)
+	}
+	if err == nil {
 		err = st.RebaseSeries()
 	}
 	if err != nil {
@@ -218,6 +221,7 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		}
 	}
 
+	seen := fileSizes{}
 	isRoot := map[string]bool{}
 	for _, r := range comicDirs {
 		isRoot[filepath.Clean(r)] = true
@@ -268,6 +272,7 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 					skip(root, err)
 					return fs.SkipDir
 				}
+				seen.add(root, comics)
 				entries = append(entries, looseEntries(st, root, comics)...)
 				return nil
 			}
@@ -286,6 +291,7 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 			if len(comics) == 0 {
 				return nil
 			}
+			seen.add(dir, comics)
 			sort.Slice(comics, func(i, j int) bool { return naturalLess(comics[i], comics[j]) })
 			entries = append(entries, seriesEntry{
 				name:   d.Name(),
@@ -392,6 +398,10 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		note(msg)
 	}
 	entries = deduped
+	if err := followMoves(st, ids, seen, entries, coverDir, protected, note); err != nil {
+		// Going on would drop the matches of whatever moved.
+		return abort("aborting: cannot follow moved folders", fmt.Errorf("scanner: moved folders: %w", err))
+	}
 	// Folders that shared a series come apart here. Its row goes first and lets
 	// go of the others' comics, so they start without the matches and edits they
 	// had as part of the wrong series.
@@ -604,6 +614,10 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		return abort("aborting: drive appears unavailable (repeated read failures)", rootErr)
 	}
 
+	if err := noteSizes(st, seen, entries); err != nil {
+		log.Printf("scanner: noting file sizes: %v", err)
+	}
+
 	// Prune what's gone, but keep series under a folder we couldn't read:
 	// their files may still be there. An unreadable folder with no series in
 	// it (lost+found) doesn't stop pruning.
@@ -634,6 +648,15 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		}
 	}
 
+	if listErr == nil { // else we can't tell what's protected: prune nothing
+		if err := st.DeleteSeriesNotIn(keepIDs); err != nil {
+			return abort("aborting: cannot remove what's gone", err)
+		}
+		if err := st.ForgetRemoved(time.Now()); err != nil {
+			log.Printf("scanner: forgetting old series: %v", err)
+		}
+	}
+
 	if ss != nil {
 		ss.FinishScan(admin.ScanResult{
 			SeriesCount:  len(allIDs),
@@ -643,17 +666,27 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		})
 		ss.AddLog("DONE", fmt.Sprintf("scan complete · %d series · %d new · %d removed", len(allIDs), newCount, removedCount))
 	}
-
-	if listErr == nil { // else we can't tell what's protected: prune nothing
-		if err := st.DeleteSeriesNotIn(keepIDs); err != nil {
-			return err
-		}
-	}
 	if err := LinkAnnuals(st); err != nil {
 		// Only where annuals are shown; the scan itself is done.
 		log.Printf("scanner: putting annuals in their series: %v", err)
 	}
 	return nil
+}
+
+// restoreReturned puts back what was kept of series whose folder is back.
+func restoreReturned(st *store.Store, ss *admin.ScanState) error {
+	back, err := st.RestoreReturned(func(path string) bool {
+		_, err := os.Stat(path)
+		return err == nil
+	})
+	if len(back) > 0 {
+		msg := fmt.Sprintf("%d series are back, with the matches and details they had", len(back))
+		log.Printf("scanner: %s", msg)
+		if ss != nil {
+			ss.AddLog("INFO", msg)
+		}
+	}
+	return err
 }
 
 // naturalLess is the shared natural, case-insensitive order (issues and pages).
