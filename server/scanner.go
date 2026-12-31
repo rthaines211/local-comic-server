@@ -256,6 +256,11 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		isRoot[filepath.Clean(r)] = true
 	}
 
+	news, err := newArrivals(st)
+	if err != nil {
+		return abort("aborting: cannot read the database", err)
+	}
+
 	pick, err := newComicPicker(st, ss)
 	if err != nil {
 		return abort("aborting: cannot read the database", fmt.Errorf("scanner: files looked into: %w", err))
@@ -420,7 +425,7 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 	if err := followKinds(st, seen, entries, coverDir, protected, note); err != nil {
 		return abort("aborting: cannot follow comics of another kind", fmt.Errorf("scanner: comics of another kind: %w", err))
 	}
-	entries, split, err := splitMixed(st, ids, entries, isRoot, coverDir, protected, note)
+	entries, split, err := splitMixed(st, ids, entries, isRoot, coverDir, news, protected, note)
 	if err != nil {
 		return abort("aborting: cannot take a mixed folder apart", fmt.Errorf("scanner: mixed folders: %w", err))
 	}
@@ -771,7 +776,7 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 			Penciller:  m.Penciller,
 			Publisher:  m.Publisher,
 			Year:       cmp.Or(m.Year, folderYear(e)),
-			CreatedAt:  oldestMtime(e), // ignored on re-scan (INSERT-only)
+			CreatedAt:  news.series(e), // ignored on re-scan (INSERT-only)
 		}
 
 		if err := st.UpsertSeries(series); err != nil {
@@ -796,7 +801,7 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		title := seriesTitle(e, files)
 		var dbIssues []store.Issue
 		for i, f := range files {
-			iss := store.Issue{ID: f.id(), SeriesID: seriesID, Filename: f.name, Position: i, Root: e.otherRoot(f)}
+			iss := store.Issue{ID: f.id(), SeriesID: seriesID, Filename: f.name, Position: i, Root: e.otherRoot(f), AddedAt: news.at}
 			if !numbered[iss.ID] {
 				iss.Number = issueNumber(f, title, func(path string) string {
 					if path == firstPath {
@@ -914,6 +919,10 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		} else if n > 0 {
 			log.Printf("scanner: removed %d pictures of comics that left", n)
 		}
+	}
+
+	if err := st.StartTracking(); err != nil {
+		log.Printf("scanner: noting the first scan: %v", err)
 	}
 
 	enough := time.Now().Add(scanDetailsTime)
@@ -1042,10 +1051,7 @@ func folderYear(e seriesEntry) int {
 }
 
 // oldestMtime returns the earliest file-modification time among a series'
-// comic files — the best on-disk proxy for "when was this added". Returns the
-// zero Time when nothing is stat-able (caller falls back to now). Note: a bulk
-// copy/convert rewrites mtimes, so this only reflects true add-date for files
-// left untouched since import.
+// comic files, or the zero Time when nothing is stat-able.
 func oldestMtime(e seriesEntry) time.Time {
 	var oldest time.Time
 	for _, name := range e.comics {

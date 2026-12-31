@@ -4,6 +4,15 @@
 
 ### New
 
+- **New means new to your library.** Series and issues now carry the day LCS
+  first saw them, not the age of the file, so an old comic you add today counts
+  as added today in "Recently added" and in smart lists. `/sync` and
+  `/library/{id}` give it for each issue as `added_at`. A first scan and the
+  library you already have stay in the order of their files, so nothing floods
+  in after the update. Renamed, moved and returning comics keep their day.
+- **Smart lists read what the Library shows.** After a match, a rule about a
+  writer or artist goes by the match, as the Library's own filters do, and no
+  longer also by the older details in the files.
 - **Comics that were cut off open.** A CBZ, CBR or CBT whose download stopped
   halfway shows the pages that arrived in full, and is listed as incomplete
   instead of damaged. Put the complete file in its place and your reading place,
