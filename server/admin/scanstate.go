@@ -18,6 +18,40 @@ type ScanResult struct {
 	NewCount     int
 	RemovedCount int
 	WarningCount int
+	// Comics, in series old and new. One that only got another name or place
+	// isn't new.
+	NewIssueCount     int
+	RemovedIssueCount int
+	Failed            bool // it stopped, so the counts say nothing
+}
+
+// ScanFound is what the last scan changed in the library.
+type ScanFound struct {
+	NewSeries     int `json:"new_series"`
+	NewIssues     int `json:"new_issues"`
+	RemovedSeries int `json:"removed_series"`
+	RemovedIssues int `json:"removed_issues"`
+}
+
+// SkippedFolder is a folder that a scan couldn't read, with why and what to do.
+type SkippedFolder struct {
+	Path string `json:"path"`
+	Code string `json:"code"`
+	Text string `json:"text"`
+}
+
+// SeriesScan is how the last scan of one series went.
+type SeriesScan struct {
+	SeriesID string `json:"series_id"`
+	Running  bool   `json:"running"`
+	Failed   bool   `json:"failed"`
+	// WholeLibrary: something was gone, moved or new enough that one series
+	// wasn't enough to go by, so all of it was scanned.
+	WholeLibrary  bool `json:"whole_library"`
+	Gone          bool `json:"gone"` // the series isn't in the library any more
+	NewIssues     int  `json:"new_issues"`
+	RemovedIssues int  `json:"removed_issues"`
+	StillCopying  int  `json:"still_copying"`
 }
 
 type ScanSnapshot struct {
@@ -43,7 +77,13 @@ type ScanSnapshot struct {
 	UnreadableComics     []UnreadableComic `json:"unreadable_comics"`
 	UnreadableComicCount int               `json:"unreadable_comic_count"`
 	// Folders the last scan couldn't read. Their series are kept as they were.
-	UnreadableFolders []string `json:"unreadable_folders"`
+	UnreadableFolders []string        `json:"unreadable_folders"`
+	SkippedFolders    []SkippedFolder `json:"skipped_folders"`
+	// What the last scan found, null when none went well since the start.
+	Found *ScanFound `json:"found"`
+	// The last scan of one series since the start, else null. It says nothing of
+	// the whole library, and what is above is still of the last scan of that.
+	SeriesScan *SeriesScan `json:"series_scan"`
 	// Comics the last scan left because they were still being copied. There is
 	// another scan soon.
 	StillCopying int `json:"still_copying"`
@@ -75,7 +115,9 @@ type ScanState struct {
 	removedCount     int
 	warningCount     int
 	logEntries       []ScanLogEntry
-	unreadable       []string
+	skipped          []SkippedFolder
+	found            *ScanFound
+	seriesScan       *SeriesScan
 	copying          int
 
 	// organizeRunning mirrors Admin.organizeRunning so the scanner (which has
@@ -150,8 +192,30 @@ func NewScanState() *ScanState {
 	return &ScanState{}
 }
 
+// SetSeriesScan notes how a scan of one series goes.
+func (ss *ScanState) SetSeriesScan(s SeriesScan) {
+	ss.mu.Lock()
+	ss.seriesScan = &s
+	ss.mu.Unlock()
+}
+
 // StartScan begins a scan, once a rename that is going on is done.
-func (ss *ScanState) StartScan() {
+func (ss *ScanState) StartScan() { ss.start(true) }
+
+// StartSeriesScan begins a scan of one series. What the last whole scan found
+// and skipped stays known.
+func (ss *ScanState) StartSeriesScan() { ss.start(false) }
+
+// EndSeriesScan ends it.
+func (ss *ScanState) EndSeriesScan() {
+	ss.mu.Lock()
+	ss.isScanning = false
+	dur := time.Since(ss.scanStartedAt)
+	ss.mu.Unlock()
+	ss.Events.Publish("scan.finished", map[string]int64{"new": 0, "removed": 0, "warnings": 0, "duration_ms": dur.Milliseconds()})
+}
+
+func (ss *ScanState) start(whole bool) {
 	ss.mu.Lock()
 	for ss.renaming {
 		ss.mu.Unlock()
@@ -163,7 +227,9 @@ func (ss *ScanState) StartScan() {
 	ss.scanned = 0
 	ss.total = 0
 	ss.logEntries = nil
-	ss.unreadable = nil
+	if whole {
+		ss.skipped = nil
+	}
 	ss.copying = 0
 	ss.lastProgress = time.Time{}
 	ss.mu.Unlock()
@@ -216,12 +282,12 @@ func (ss *ScanState) Copying() int {
 	return ss.copying
 }
 
-// AddUnreadable names a folder this scan couldn't read.
-func (ss *ScanState) AddUnreadable(dir string) {
+// AddSkipped names a folder this scan couldn't read.
+func (ss *ScanState) AddSkipped(f SkippedFolder) {
 	ss.mu.Lock()
 	defer ss.mu.Unlock()
-	if !slices.Contains(ss.unreadable, dir) {
-		ss.unreadable = append(ss.unreadable, dir)
+	if !slices.ContainsFunc(ss.skipped, func(o SkippedFolder) bool { return o.Path == f.Path }) {
+		ss.skipped = append(ss.skipped, f)
 	}
 }
 
@@ -249,6 +315,10 @@ func (ss *ScanState) FinishScan(result ScanResult) {
 	ss.newCount = result.NewCount
 	ss.removedCount = result.RemovedCount
 	ss.warningCount = result.WarningCount
+	ss.found = nil
+	if !result.Failed {
+		ss.found = &ScanFound{result.NewCount, result.NewIssueCount, result.RemovedCount, result.RemovedIssueCount}
+	}
 	dur := ss.lastScanDuration
 	ss.mu.Unlock()
 	ss.Events.Publish("scan.finished", map[string]int64{
@@ -262,6 +332,10 @@ func (ss *ScanState) Snapshot() ScanSnapshot {
 	defer ss.mu.RUnlock()
 	entries := make([]ScanLogEntry, len(ss.logEntries))
 	copy(entries, ss.logEntries)
+	folders := []string{}
+	for _, f := range ss.skipped {
+		folders = append(folders, f.Path)
+	}
 	return ScanSnapshot{
 		IsScanning:      ss.isScanning,
 		PipelineRunning: ss.pipelineRunning.Load(),
@@ -275,7 +349,10 @@ func (ss *ScanState) Snapshot() ScanSnapshot {
 		WarningCount:    ss.warningCount,
 		LogEntries:      entries,
 
-		UnreadableFolders: append([]string{}, ss.unreadable...),
+		UnreadableFolders: folders,
+		SkippedFolders:    append([]SkippedFolder{}, ss.skipped...),
+		Found:             ss.found,
+		SeriesScan:        ss.seriesScan,
 		StillCopying:      ss.copying,
 	}
 }
