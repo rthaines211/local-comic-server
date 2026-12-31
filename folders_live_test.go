@@ -26,7 +26,7 @@ import (
 type liveServer struct {
 	t         *testing.T
 	base, dir string
-	out       *strings.Builder
+	out       *lockedBuffer
 	pid       int
 }
 
@@ -43,7 +43,7 @@ func startLiveIn(t *testing.T, dir, key string, env []string, folders ...string)
 	}
 	port := l.Addr().(*net.TCPAddr).Port
 	l.Close()
-	s := &liveServer{t: t, base: fmt.Sprintf("http://127.0.0.1:%d", port), dir: dir, out: &strings.Builder{}}
+	s := &liveServer{t: t, base: fmt.Sprintf("http://127.0.0.1:%d", port), dir: dir, out: &lockedBuffer{}}
 	cfg := filepath.Join(dir, "config.yaml")
 	os.WriteFile(cfg, []byte(fmt.Sprintf("port: %d\ndb_path: %s\ncover_dir: %s\nwriteback_disabled: true\n",
 		port, filepath.Join(dir, "gutter.db"), filepath.Join(dir, "covers"))), 0o600)
