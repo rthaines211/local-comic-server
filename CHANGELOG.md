@@ -4,6 +4,9 @@
 
 ### New
 
+- **How far ComicVine lookups have come.** `/enrichment/status` also gives
+  `total` and `waiting` series, `problem` ("key" when ComicVine refuses the API
+  key, "limit" or "down") and `continues_at` while the lookups are paused.
 - **Why a comic isn't in the library.** Ask with a file's path and LCS says why
   it isn't listed, and what to do: wrong kind of file, in a hidden folder, the
   same issue as another file, and so on. It works for a whole folder too. See
