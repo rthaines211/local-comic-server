@@ -242,7 +242,9 @@ func (s *Server) HandleComicPage(w http.ResponseWriter, r *http.Request) {
 		is = append(is, strconv.Itoa(width))
 	}
 	// Only a PDF's pages can be had sharper: they are drawn, not kept as pictures.
-	pdf, _ := cached.reader.(*archive.PDFReader) // never replaced, so no lock
+	cached.mu.RLock()
+	pdf, _ := cached.reader.(*archive.PDFReader)
+	cached.mu.RUnlock()
 	sharp := pdf != nil && r.URL.Query().Get("zoom") == strconv.Itoa(archive.PDFZoom)
 	if sharp {
 		is = append(is, "sharp")
