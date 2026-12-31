@@ -62,7 +62,7 @@ func (w Wanted) onlyForeign(first, v Facts) bool {
 }
 
 func samePublisher(a, b string) bool {
-	return strings.EqualFold(metadata.CanonicalPublisher(a), metadata.CanonicalPublisher(b))
+	return strings.EqualFold(metadata.OnePublisher(a), metadata.OnePublisher(b))
 }
 
 // Facts are what a volume is weighed by.

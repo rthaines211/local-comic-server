@@ -248,11 +248,11 @@ func matchString(actual, op, expected string) bool {
 }
 
 func matchPublisher(actual, op, value string) bool {
-	canon := metadata.CanonicalPublisher(value)
+	one, canon := metadata.OnePublisher(actual), metadata.OnePublisher(value)
 	if op == "neq" {
-		return matchString(actual, op, canon)
+		return matchString(one, op, canon)
 	}
-	return matchString(actual, op, value) || matchString(actual, op, canon)
+	return matchString(actual, op, value) || matchString(one, op, value) || matchString(one, op, canon)
 }
 
 func matchInt(actual int, op, valueStr string) bool {

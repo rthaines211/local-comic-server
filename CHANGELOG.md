@@ -316,8 +316,9 @@
   "Œdipus" is "Oedipus" now, and "Sandman, The" is "The Sandman".
 - **One spelling for a publisher.** Viz Media and VIZ Media are "Viz", Titan is
   "Titan Comics", Oni is "Oni Press", and so on for some thirty publishers, so
-  that each has one section and one filter. A smart list saved with another
-  spelling keeps working.
+  that each has one section and one filter in LCS and in SpinRack 1.3. An older
+  SpinRack is sent the name it had before, because it locks series by that. A
+  smart list saved with another spelling keeps working.
 - **Who is reading what.** `GET /now` tells LCS's menu bar which comic and page
   each device is on, how many series each folder has, the newest ones, and the
   pages read on each of the last seven days. It goes by the pages a device

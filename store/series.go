@@ -472,3 +472,23 @@ func (s *Store) ListSeriesGenres(seriesID string) ([]string, error) {
 	}
 	return genres, rows.Err()
 }
+
+// ShownPublishers are the publishers that series are shown with.
+func (s *Store) ShownPublishers() ([]string, error) {
+	rows, err := s.db.Query(`SELECT DISTINCT ` + shownPublisher + ` AS p
+		FROM series s LEFT JOIN series_enrichment se ON se.series_id = s.id
+		WHERE COALESCE(p, '') <> ''`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
