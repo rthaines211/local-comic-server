@@ -20,7 +20,9 @@ type FileDetails struct {
 	VineVolume     int    // and of its series
 	Pages          int    // how many it has, 0 when that isn't known
 	Arcs           []FileArc
-	Problem        string // why the comic can't be read: archive.Problem and the like, "" when it can
+	// Who is in it.
+	Characters, Teams []string
+	Problem           string // why the comic can't be read: archive.Problem and the like, "" when it can
 
 	// What a series takes from its first comic.
 	Writer, Penciller, Publisher string
@@ -34,6 +36,9 @@ type FileDetails struct {
 const issueTitle = `CASE WHEN COALESCE(e.manual_fields, '') LIKE '%"title"%' THEN e.title
 	ELSE COALESCE(NULLIF(e.title, ''), f.title, '') END`
 
+const issueDate = `CASE WHEN COALESCE(e.manual_fields, '') LIKE '%"cover_date"%' THEN e.cover_date
+	ELSE COALESCE(NULLIF(e.cover_date, ''), f.date, '') END`
+
 const issueSummary = `CASE WHEN COALESCE(e.manual_fields, '') LIKE '%"summary"%' THEN e.summary
 	ELSE COALESCE(NULLIF(e.summary, ''), f.summary, '') END`
 
@@ -43,8 +48,9 @@ const issueSummary = `CASE WHEN COALESCE(e.manual_fields, '') LIKE '%"summary"%'
 func (s *Store) ListIssueDetails(seriesID string) (map[string]IssueEnrichment, error) {
 	rows, err := s.db.Query(`
 		SELECT i.id, COALESCE(e.comicvine_issue_id, 0), `+issueTitle+`, `+issueSummary+`,
-		       COALESCE(NULLIF(e.cover_date, ''), f.date, ''),
-		       COALESCE(e.page_count, 0), COALESCE(e.characters, '[]'), COALESCE(e.creators, ''), COALESCE(e.enriched_at, 0), COALESCE(f.pages, 0)
+		       `+issueDate+`,
+		       COALESCE(e.page_count, 0), COALESCE(e.characters, '[]'), COALESCE(e.creators, ''), COALESCE(e.enriched_at, 0), COALESCE(f.pages, 0),
+		       COALESCE(f.characters, ''), COALESCE(f.teams, '')
 		FROM issues i
 		LEFT JOIN issue_enrichment e ON e.issue_id = i.id
 		LEFT JOIN issue_file_dates f ON f.issue_id = i.id
@@ -56,9 +62,12 @@ func (s *Store) ListIssueDetails(seriesID string) (map[string]IssueEnrichment, e
 	m := map[string]IssueEnrichment{}
 	for rows.Next() {
 		var e IssueEnrichment
-		if err := rows.Scan(&e.IssueID, &e.VineID, &e.Title, &e.Summary, &e.CoverDate, &e.PageCount, &e.Characters, &e.Creators, &e.EnrichedAt, &e.FilePages); err != nil {
+		var characters, teams string
+		if err := rows.Scan(&e.IssueID, &e.VineID, &e.Title, &e.Summary, &e.CoverDate, &e.PageCount, &e.Characters, &e.Creators, &e.EnrichedAt, &e.FilePages,
+			&characters, &teams); err != nil {
 			return nil, err
 		}
+		e.FileCharacters, e.FileTeams = namesFrom(characters), namesFrom(teams)
 		m[e.IssueID] = e
 	}
 	return m, rows.Err()
@@ -103,7 +112,7 @@ type UnreadSeries struct {
 
 // unreadFile is whether an issue's file (issues as i, issue_file_dates as f, if
 // any) has to be read for details, or again.
-const unreadFile = `(f.issue_id IS NULL OR f.size < 0 OR f.problem IS NULL OR f.vine_issue IS NULL OR f.arcs IS NULL OR f.pages IS NULL OR f.problem IN ('slow', 'no_access')
+const unreadFile = `(f.issue_id IS NULL OR f.size < 0 OR f.problem IS NULL OR f.vine_issue IS NULL OR f.arcs IS NULL OR f.characters IS NULL OR f.pages IS NULL OR f.problem IN ('slow', 'no_access')
 	OR (i.size > 0 AND f.size <> i.size) OR (i.mtime > 0 AND f.mtime <> i.mtime))`
 
 // FilePages is how many pages a comic had when its details were read, or 0: not
@@ -195,19 +204,22 @@ func (s *Store) SaveFileDetails(seriesID, first string, details map[string]FileD
 	for id, d := range details {
 		genre := strings.Join(d.Genres, ", ")
 		var was FileDetails
-		var wasGenre string
+		var wasGenre, wasCharacters, wasTeams string
+		characters, teams := namesJSON(d.Characters), namesJSON(d.Teams)
 		err := tx.QueryRow(`SELECT COALESCE(f.title, ''),
 				COALESCE(f.summary, ''), COALESCE(f.date, ''), COALESCE(f.number, ''), COALESCE(f.genre, ''),
-				COALESCE(f.vine_issue, 0), COALESCE(f.vine_volume, 0), COALESCE(f.pages, 0), COALESCE(f.series, '')
+				COALESCE(f.vine_issue, 0), COALESCE(f.vine_volume, 0), COALESCE(f.pages, 0), COALESCE(f.series, ''),
+				COALESCE(f.characters, ''), COALESCE(f.teams, '')
 			FROM issues i LEFT JOIN issue_file_dates f ON f.issue_id = i.id WHERE i.id = ?`, id).
-			Scan(&was.Title, &was.Summary, &was.Date, &was.Number, &wasGenre, &was.VineIssue, &was.VineVolume, &was.Pages, &was.Series)
+			Scan(&was.Title, &was.Summary, &was.Date, &was.Number, &wasGenre, &was.VineIssue, &was.VineVolume, &was.Pages, &was.Series, &wasCharacters, &wasTeams)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
 		if err != nil {
 			return err
 		}
-		changed = changed || was.Title != d.Title || was.Summary != d.Summary || was.Date != d.Date || was.Pages != d.Pages
+		changed = changed || was.Title != d.Title || was.Summary != d.Summary || was.Date != d.Date || was.Pages != d.Pages ||
+			characters != wasCharacters && (characters != "[]" || wasCharacters != "") || teams != wasTeams && (teams != "[]" || wasTeams != "")
 		tagged = tagged || d.VineIssue > 0 && d.VineIssue != was.VineIssue || d.VineVolume > 0 && d.VineVolume != was.VineVolume || vague && d.Series != was.Series
 		wasNumber[id] = was.Number
 		if id == first {
@@ -219,12 +231,12 @@ func (s *Store) SaveFileDetails(seriesID, first string, details map[string]FileD
 		} else if d.Writer != "" || d.Penciller != "" || d.Publisher != "" {
 			rest[id] = d
 		}
-		if _, err := tx.Exec(`INSERT INTO issue_file_dates (issue_id, series, title, summary, date, number, genre, vine_issue, vine_volume, arcs, pages, problem, size, mtime)
-			SELECT id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, size, mtime FROM issues WHERE id = ?
+		if _, err := tx.Exec(`INSERT INTO issue_file_dates (issue_id, series, title, summary, date, number, genre, vine_issue, vine_volume, arcs, pages, problem, characters, teams, size, mtime)
+			SELECT id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, size, mtime FROM issues WHERE id = ?
 			ON CONFLICT(issue_id) DO UPDATE SET series = excluded.series, title = excluded.title, summary = excluded.summary, date = excluded.date,
 				number = excluded.number, genre = excluded.genre,
-				vine_issue = excluded.vine_issue, vine_volume = excluded.vine_volume, arcs = excluded.arcs, pages = excluded.pages, problem = excluded.problem, size = excluded.size, mtime = excluded.mtime`,
-			d.Series, d.Title, d.Summary, d.Date, d.Number, genre, d.VineIssue, d.VineVolume, arcsJSON(d.Arcs), d.Pages, d.Problem, id); err != nil {
+				vine_issue = excluded.vine_issue, vine_volume = excluded.vine_volume, arcs = excluded.arcs, pages = excluded.pages, problem = excluded.problem, characters = excluded.characters, teams = excluded.teams, size = excluded.size, mtime = excluded.mtime`,
+			d.Series, d.Title, d.Summary, d.Date, d.Number, genre, d.VineIssue, d.VineVolume, arcsJSON(d.Arcs), d.Pages, d.Problem, characters, teams, id); err != nil {
 			return err
 		}
 	}

@@ -69,6 +69,8 @@ type Admin struct {
 	again    map[string]bool
 	keepKick func()
 
+	matching atomic.Pointer[matchingNow]
+
 	numbersMu sync.Mutex
 	numbers   map[int]numbersOf // savedNumbers
 

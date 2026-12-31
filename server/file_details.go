@@ -284,6 +284,7 @@ func fileDetails(info *metadata.ComicInfo) store.FileDetails {
 		Title: strings.TrimSpace(info.Title), Summary: strings.TrimSpace(info.Summary), Number: parse.TagNumber(info.Number),
 		Writer: info.Writer, Penciller: info.Penciller, Publisher: metadata.CanonicalPublisher(info.Publisher),
 		Genres: collectGenres([]string{info.Genre}), Year: info.Year,
+		Characters: store.Names(info.Characters), Teams: store.Names(info.Teams),
 	}
 	for _, a := range info.Arcs {
 		d.Arcs = append(d.Arcs, store.FileArc{Name: a.Name, Number: a.Number})
