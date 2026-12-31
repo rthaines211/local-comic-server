@@ -79,6 +79,32 @@ func TestRequestsArePaced(t *testing.T) {
 	}
 }
 
+// Task 351: twenty lookups for the library take twenty paces, and a person who
+// searches meanwhile waits for one or two, not for all of them.
+func TestAPersonDoesNotWaitForTheLibrary(t *testing.T) {
+	c, _ := site(t, nothing)
+	c.limits.pace = 50 * time.Millisecond
+	done := make(chan time.Duration)
+	start := time.Now()
+	go func() {
+		for i := range 20 {
+			c.RefreshVolumeIssues(i)
+		}
+		done <- time.Since(start)
+	}()
+	time.Sleep(3 * c.limits.pace)
+	asked := time.Now()
+	if _, err := c.SearchVolumes("Saga"); err != nil {
+		t.Fatal(err)
+	}
+	if waited := time.Since(asked); waited > 8*c.limits.pace {
+		t.Errorf("a person waited %v", waited)
+	}
+	if took := <-done; took < 20*c.limits.pace {
+		t.Errorf("twenty lookups and a search in %v", took)
+	}
+}
+
 func TestASearchIsAskedAgainAfterAWeek(t *testing.T) {
 	c, asked := site(t, nothing)
 	for i, step := range []struct{ days, want int }{{0, 1}, {6, 1}, {8, 2}} {
@@ -162,16 +188,25 @@ func TestAnAnswerCutShortOnDiskIsAskedForAgain(t *testing.T) {
 	if _, err := c.SearchVolumes("Saga"); err != nil {
 		t.Fatal(err)
 	}
-	files, _ := filepath.Glob(filepath.Join(c.cacheDir, "*.json"))
-	for _, f := range files {
-		if !strings.HasSuffix(f, "requests.json") {
-			if err := os.WriteFile(f, []byte(`{"status_co`), 0o644); err != nil {
-				t.Fatal(err)
+	want := 1
+	for _, bad := range []string{`{"status_co`, "", "null", `{"status_code":1}`} {
+		files, _ := filepath.Glob(filepath.Join(c.cacheDir, "*"))
+		if len(files) != 2 {
+			t.Fatalf("left on disk: %v", files)
+		}
+		for _, f := range files {
+			if !strings.HasSuffix(f, "requests.json") {
+				if err := os.WriteFile(f, []byte(bad), 0o644); err != nil {
+					t.Fatal(err)
+				}
 			}
 		}
-	}
-	if _, err := c.SearchVolumes("Saga"); err != nil || asked["/search/"] != 2 {
-		t.Errorf("%v, asked %d", err, asked["/search/"])
+		want++
+		for range 2 { // the new answer is kept
+			if _, err := c.SearchVolumes("Saga"); err != nil || asked["/search/"] != want {
+				t.Errorf("%q: %v, asked %d, want %d", bad, err, asked["/search/"], want)
+			}
+		}
 	}
 }
 

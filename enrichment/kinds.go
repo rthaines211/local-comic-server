@@ -28,23 +28,7 @@ var (
 	specialRe = regexp.MustCompile(`(?i)\bspecials?\b|` + parse.Giant.String())
 	oneShotRe = regexp.MustCompile(`(?i)\bone[- ]?shot\b`)
 	volumeRe  = regexp.MustCompile(`(?i)\b(?:v|vol\.?|volume)\s*(\d+)\b`)
-
-	// Signs of an edition in another language, in the brackets of a name or as
-	// the French number their books: "Saga T01".
-	bracketRe  = regexp.MustCompile(`\(([^)]*)\)|\[([^\]]*)\]`)
-	languageRe = regexp.MustCompile(`(?i)^(?:fr|fra|vf|ger|deu|de|ita?|esp?|spa|por|pt|pt-br|nl|pol)$|` +
-		`\b(?:french|fran[cç]aise?|german|deutsch|italiano?|spanish|espa[nñ]ol|castellano|portugu[eê]se?|dutch|polish)(?:\P{L}|$)`)
-	tomeRe = regexp.MustCompile(`(?i)(?:^|\s)(?:T\d\d|tome\s*\d+)(?:\s|$)`)
 )
-
-func foreignName(name string) bool {
-	for _, m := range bracketRe.FindAllStringSubmatch(name, -1) {
-		if in := strings.TrimSpace(m[1] + m[2]); languageRe.MatchString(in) || metadata.ReprintPublisher(in) {
-			return true
-		}
-	}
-	return tomeRe.MatchString(strings.TrimSuffix(name, filepath.Ext(name)))
-}
 
 // kinds is what each comic of a series is.
 type kinds struct {
@@ -125,7 +109,7 @@ func lookThrough(s *store.Series, issues []store.Issue) contents {
 	foreign := 0
 	have := map[string][]copyOf{}
 	for _, i := range issues {
-		if foreignName(i.Filename) {
+		if metadata.ForeignName(i.Filename) {
 			foreign++
 		}
 		if !k.own(i.ID) {
@@ -150,7 +134,7 @@ func lookThrough(s *store.Series, issues []store.Issue) contents {
 			have[number] = append(have[number], this)
 		}
 	}
-	c.foreign = foreignName(filepath.Base(s.FolderPath)) || len(issues) > 0 && foreign*2 >= len(issues)
+	c.foreign = metadata.ForeignName(filepath.Base(s.FolderPath)) || len(issues) > 0 && foreign*2 >= len(issues)
 	return c
 }
 

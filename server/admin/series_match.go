@@ -310,6 +310,9 @@ func (a *Admin) vineReviewList(w http.ResponseWriter) {
 			continue // deleted since
 		}
 		it := ReviewItem{SeriesID: s.ID, Name: s.Name, State: store.MatchStateNoMatch, LocalCoverURL: "/library/" + s.ID + "/cover"}
+		if st.Failure != "" {
+			it.Reason = "LCS tried five times to look this series up and got an error each time (" + st.Failure + ")."
+		}
 		if st.Status == "pending_review" {
 			it.Candidates, it.Likely = a.vineChoices(st, s)
 		}
