@@ -4,6 +4,9 @@
 
 ### New
 
+- **Comics you own twice.** The browser page lists comics that are there more than
+  once in your folders, with their sizes, so you can clear space yourself. LCS
+  deletes nothing.
 - **A better copy shows at once.** Swap a comic for another file of the same name
   and its new pages, previews, cover, page count and title show the next time
   you open it, without a scan and also when the new file has an older date. A

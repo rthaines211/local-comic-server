@@ -405,6 +405,28 @@ looks at it for three seconds or isn't a whole comic yet. It isn't listed, or
 stays listed as it was. `still_copying` says how many there were, and LCS scans
 again a minute later, then less and less often until none is left.
 
+### Comics you own twice
+
+`POST /library/duplicates` looks for comics that are there more than once, in all
+your comics folders, and for files beside a listed comic that LCS leaves out.
+The browser page shows them under **Owned twice**. LCS only lists them: it never
+deletes a comic.
+
+`GET /library/duplicates` answers `state` (`never`, `running`, `stopped` or
+`done`), `compared` and `total`, `extra` (the bytes that all but the largest file of
+each comic take) and `groups`. The `kind` of a group says how sure it is:
+
+- `exact`: the files are the same to the byte;
+- `same_pages`: two CBZs with the same pages and other details in them, which are
+  found when their names are alike too;
+- `same_issue`: matched to the same issue on ComicVine, or the same name beside
+  each other in another kind of file. These can be different scans, so look before
+  you delete one.
+
+`DELETE` stops it. It waits while a scan runs or someone reads. The report is
+forgotten at a restart. Two names for one file (a link) count once. A copy made in
+the Finder on the same Mac disk may take no extra space, which LCS can't see.
+
 ## A drive inside a comics folder
 
 A drive or share can be mounted on a folder inside a comics folder. When it goes
