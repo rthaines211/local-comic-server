@@ -132,7 +132,7 @@ func lookThrough(s *store.Series, issues []store.Issue) contents {
 			c.extra++
 			continue
 		}
-		number := NormalizeIssueNumber(i.Number)
+		number := parse.WithoutVariant(NormalizeIssueNumber(i.Number))
 		if number == "" {
 			continue
 		}

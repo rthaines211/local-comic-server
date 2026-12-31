@@ -25,7 +25,7 @@ var (
 	// "001.2012" is a number and a year, not a fraction.
 	dotYearRe = regexp.MustCompile(`(\d)\.` + yearPart + `\b`)
 	// "025 2017", "v02 2013": a year right after the number.
-	numYearRe = regexp.MustCompile(`(?i)(?:^|[\s#])(?:(\d{1,4}(?:\.\d+)?)|(?:v|vol\.?|volume)\s*\d{1,3})\s+(?:[-–]\s+)?` + yearPart + `(?:\s|$)`)
+	numYearRe = regexp.MustCompile(`(?i)(?:^|[\s#])(?:(-?\d{1,4}(?:\.\d+)?½?(?:\.?[a-z]{1,6})?|½)|(?:v|vol\.?|volume)\s*\d{1,3})\s+(?:[-–]\s+)?` + yearPart + `(?:\s|$)`)
 	// What a download adds after the year, when it's in no brackets.
 	downloadRe = regexp.MustCompile(`(?i)^\s*(?:digital|webrip|web-?dl|c2c|scan|retail|hybrid)\b.*$`)
 	joinedRe   = regexp.MustCompile(`(?i)\b(v\d{1,3})(c\d)`)
@@ -51,7 +51,7 @@ func Reworded(filename string) bool {
 // plain is Plain for a comic of a series, whose title is left alone. year is one
 // that the name has outside of "(2012)".
 func plain(name, series string) (s string, year int) {
-	name = strings.ReplaceAll(name, "_", " ")
+	name = numerals(strings.ReplaceAll(name, "_", " "))
 	for _, tag := range tagRe.FindAllString(name, -1) {
 		if _, y := blankDates(tag); y != 0 && year == 0 {
 			year = y
@@ -125,7 +125,7 @@ func blankDates(s string) (rest string, year int) {
 }
 
 // spaceDots makes spaces of the dots between words, but not of those in "12.5"
-// and "S.H.I.E.L.D".
+// "18.HU" and "S.H.I.E.L.D".
 func spaceDots(s string) string {
 	parts := strings.Split(s, ".")
 	var b strings.Builder
@@ -137,6 +137,7 @@ func spaceDots(s string) string {
 		next := parts[i+1]
 		letters := utf8.RuneCountInString(p) == 1 && utf8.RuneCountInString(next) == 1 && !digits(p) && !digits(next)
 		fraction := digits(p) && digits(next) && len(next) < 3 && !isFourDigitYear(p) && !(i+2 < len(parts) && digits(parts[i+2]) && !isFourDigitYear(parts[i+2]))
+		letters = letters || digits(p) && tieIn(next)
 		if letters || fraction && (i == 0 || !digits(parts[i-1])) {
 			b.WriteByte('.')
 		} else {

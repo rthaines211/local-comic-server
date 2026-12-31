@@ -152,7 +152,7 @@ func parseFile(name, series string, middle bool) File {
 	}
 
 	// The number ends the name, as it mostly does.
-	last := numRe.FindStringSubmatchIndex(stem)
+	last := lastNumber(stem)
 	if last != nil {
 		if raw := stem[last[2]:last[3]]; f.IsCollection && isFourDigitYear(raw) {
 			// "Devil's Reign TPB 2022" — an unparenthesised trailing year on a
@@ -243,20 +243,6 @@ func CanonicalKey(s string) string {
 		}
 	}
 	return nonKeyRe.ReplaceAllString(s, "")
-}
-
-// NormalizeNumber strips leading zeros so "001" and "1" compare equal.
-// Zero-padding is inconsistent within single folders in this library.
-func NormalizeNumber(s string) string {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return ""
-	}
-	trimmed := strings.TrimLeft(s, "0")
-	if trimmed == "" || strings.HasPrefix(trimmed, ".") {
-		return "0" + trimmed
-	}
-	return trimmed
 }
 
 // NormalizeGCDNumber maps the Grand Comics Database's issue-number shapes to

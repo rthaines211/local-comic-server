@@ -568,6 +568,9 @@ func migrate(db *sql.DB) error {
 	if err := once(db, "reread_numbers", rereadNumbers); err != nil {
 		return err
 	}
+	if err := once(db, "unusual_numbers", rereadUnusualNumbers); err != nil {
+		return err
+	}
 
 	// Seed default rename templates (idempotent).
 	_, _ = db.Exec(`INSERT OR IGNORE INTO rename_templates(format, template) VALUES

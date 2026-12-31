@@ -638,7 +638,7 @@ func askIssueNumber(comicPath string) (number string, ok bool) {
 		if err != nil {
 			info = &metadata.ComicInfo{}
 		}
-		ch <- result{info.Number, true}
+		ch <- result{parse.TagNumber(info.Number), true}
 	}()
 	select {
 	case r := <-ch:

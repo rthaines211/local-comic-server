@@ -50,7 +50,7 @@ func Verify(folder parse.Folder, file parse.File, iss *localcv.Issue) Verdict {
 	// number is always "1" and says nothing, so it is not compared.
 	oneShot := file.IsCollection && iss.VolumeIssueCount > 0 && iss.VolumeIssueCount <= 1
 	if !oneShot && file.Number != "" && iss.IssueNumber != "" {
-		if parse.NormalizeNumber(file.Number) != parse.NormalizeNumber(iss.IssueNumber) {
+		if n, up := parse.NormalizeNumber(file.Number), parse.NormalizeNumber(iss.IssueNumber); n != up && parse.WithoutVariant(n) != up {
 			pen["number"] = fmt.Sprintf("local #%s vs ComicVine #%s", file.Number, iss.IssueNumber)
 		}
 	}

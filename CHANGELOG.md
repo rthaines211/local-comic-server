@@ -236,6 +236,15 @@
 - **More volume folders join their series.** Band 2, Tomo 1, Libro 2, T01,
   Book 3 and Chapter 5 do what Volume 1 did. One you matched to another book, or
   named yourself, stays apart.
+- **Unusual issue numbers.** -1, ½ and 1,000,000 are kept and sorted right, and
+  so are the letters of 1A, 4AU and 18.HU. Variants without an issue of their own
+  on ComicVine take the details of the plain number.
+- **Japanese, Chinese and Korean volumes.** `第01巻`, `第12卷` and `5권` are volumes 1,
+  12 and 5, and `第003話` is chapter 3.
+- **The number in a comic's details goes first.** When ComicInfo.xml says 5 and
+  the file is called 001, the comic is number 5. A number you typed still wins,
+  and details that were copied from one comic to the next don't count. After
+  this update LCS reads the details of every comic once more, in the background.
 
 ### Fixed
 

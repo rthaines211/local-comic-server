@@ -62,32 +62,9 @@ func spelled(s string) string {
 	return spaceRe.ReplaceAllString(strings.TrimSpace(s), " ")
 }
 
-// NormalizeIssueNumber strips whitespace and leading zeros so "004"
-// matches ComicVine's "4". Decimal and unicode numbers pass through.
-// If stripping leading zeros leaves a remainder that starts with neither
-// a digit nor a dot (e.g. "0a" → "a"), the input is alphanumeric in an
-// unexpected way; return the original whitespace-trimmed string unchanged.
-func NormalizeIssueNumber(s string) string {
-	s = strings.TrimSpace(s)
-	trimmed := strings.TrimLeft(s, "0")
-	if trimmed == "" {
-		if s == "" {
-			return ""
-		}
-		return "0"
-	}
-	if strings.HasPrefix(trimmed, ".") {
-		return "0" + trimmed
-	}
-	// Guard: if the first rune after zero-stripping is not a digit or dot,
-	// the value is an alphanumeric label (e.g. "0a"). Return the trimmed
-	// original so "0a" stays "0a" rather than becoming "a".
-	r := []rune(trimmed)[0]
-	if (r < '0' || r > '9') && r != '.' {
-		return s
-	}
-	return trimmed
-}
+// NormalizeIssueNumber gives a comic's number and ComicVine's one form: "004" is
+// "4", and "½" is "0.5".
+func NormalizeIssueNumber(s string) string { return parse.NormalizeNumber(s) }
 
 type MatchDecision struct {
 	Auto       bool

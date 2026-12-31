@@ -5,6 +5,8 @@ import (
 	"errors"
 	"path/filepath"
 	"strings"
+
+	"github.com/rthaines211/gutter-server/match/parse"
 )
 
 // FileDetails is what a comic's own file (its ComicInfo.xml) says about the
@@ -12,7 +14,7 @@ import (
 type FileDetails struct {
 	Title, Summary string
 	Date           string // YYYY-MM-DD, YYYY-MM or YYYY
-	Number         string // only when the file's name has none
+	Number         string // as parse.TagNumber gives it, "" for a comic among a series' specials
 	VineIssue      int    // ComicVine's number of the issue, left by a tagging app, 0 for none
 	VineVolume     int    // and of its series
 	Problem        string // why the comic can't be read: archive.Problem and the like, "" when it can
@@ -161,19 +163,18 @@ func (s *Store) SaveFileDetails(seriesID, first string, details map[string]FileD
 		return err
 	}
 	defer tx.Rollback()
-	changed, renumbered, tagged := false, false, false
+	changed, tagged := false, false
+	wasNumber := map[string]string{} // what the files said before
 	rest := map[string]FileDetails{} // of the comics after the first
 	for id, d := range details {
 		genre := strings.Join(d.Genres, ", ")
 		var was FileDetails
-		var number, wasGenre string
-		var typed bool
-		err := tx.QueryRow(`SELECT i.number, COALESCE(e.manual_fields, '') LIKE '%"number"%', COALESCE(f.title, ''),
+		var wasGenre string
+		err := tx.QueryRow(`SELECT COALESCE(f.title, ''),
 				COALESCE(f.summary, ''), COALESCE(f.date, ''), COALESCE(f.number, ''), COALESCE(f.genre, ''),
 				COALESCE(f.vine_issue, 0), COALESCE(f.vine_volume, 0)
-			FROM issues i LEFT JOIN issue_file_dates f ON f.issue_id = i.id
-			LEFT JOIN issue_enrichment e ON e.issue_id = i.id WHERE i.id = ?`, id).
-			Scan(&number, &typed, &was.Title, &was.Summary, &was.Date, &was.Number, &wasGenre, &was.VineIssue, &was.VineVolume)
+			FROM issues i LEFT JOIN issue_file_dates f ON f.issue_id = i.id WHERE i.id = ?`, id).
+			Scan(&was.Title, &was.Summary, &was.Date, &was.Number, &wasGenre, &was.VineIssue, &was.VineVolume)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
@@ -182,13 +183,7 @@ func (s *Store) SaveFileDetails(seriesID, first string, details map[string]FileD
 		}
 		changed = changed || was.Title != d.Title || was.Summary != d.Summary || was.Date != d.Date
 		tagged = tagged || d.VineIssue > 0 && d.VineIssue != was.VineIssue || d.VineVolume > 0 && d.VineVolume != was.VineVolume
-		// One that isn't the file's old number was typed before that was noted.
-		if d.Number != "" && d.Number != number && !typed && (number == "" || number == was.Number) {
-			if _, err := tx.Exec(`UPDATE issues SET number = ? WHERE id = ?`, d.Number, id); err != nil {
-				return err
-			}
-			changed, renumbered = true, true
-		}
+		wasNumber[id] = was.Number
 		if id == first {
 			fresh, err := takeFileDetailsTx(tx, seriesID, d, wasGenre)
 			if err != nil {
@@ -215,11 +210,15 @@ func (s *Store) SaveFileDetails(seriesID, first string, details map[string]FileD
 			return err
 		}
 	}
+	renumbered, err := takeNumbersTx(tx, seriesID, wasNumber)
+	if err != nil {
+		return err
+	}
 	filled, err := fillFromNextTx(tx, seriesID, rest)
 	if err != nil {
 		return err
 	}
-	if changed || filled {
+	if changed || renumbered || filled {
 		if err := touchTx(tx, seriesID); err != nil {
 			return err
 		}
@@ -230,6 +229,82 @@ func (s *Store) SaveFileDetails(seriesID, first string, details map[string]FileD
 		}
 	}
 	return tx.Commit()
+}
+
+// takeNumbersTx gives a series' comics the numbers their own details say, where
+// that isn't what the file name says (parse.NameOrTag). What someone typed stays.
+// was is what the details of comics that were read again said before.
+func takeNumbersTx(tx *sql.Tx, seriesID string, was map[string]string) (changed bool, err error) {
+	var folder string
+	if err := tx.QueryRow(`SELECT folder_path FROM series WHERE id = ?`, seriesID).Scan(&folder); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			err = nil
+		}
+		return false, err
+	}
+	type comic struct {
+		id, filename, number, tag string
+		typed                     bool
+		name                      parse.Number
+	}
+	rows, err := tx.Query(`SELECT i.id, i.filename, i.number, COALESCE(f.number, ''), COALESCE(e.manual_fields, '') LIKE '%"number"%'
+		FROM issues i LEFT JOIN issue_file_dates f ON f.issue_id = i.id LEFT JOIN issue_enrichment e ON e.issue_id = i.id
+		WHERE i.series_id = ?`, seriesID)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	var comics []comic
+	var names []string
+	for rows.Next() {
+		var c comic
+		if err := rows.Scan(&c.id, &c.filename, &c.number, &c.tag, &c.typed); err != nil {
+			return false, err
+		}
+		comics = append(comics, c)
+		names = append(names, c.filename)
+	}
+	if err := rows.Err(); err != nil {
+		return false, err
+	}
+	rows.Close()
+	title := parse.SeriesTitle(FolderTitle(folder), names)
+	// Details that were copied from one comic to the next say nothing: one
+	// number for files whose names have several. Nor does one count that makes a
+	// second issue 1 of a comic beside the one that is listed as that.
+	said := map[string]string{} // tag -> the number in the name that has it
+	copied := map[string]bool{}
+	for i := range comics {
+		c := &comics[i]
+		c.name = parse.ReadNumber(c.filename, title)
+		tag, name := parse.NormalizeNumber(c.tag), parse.NormalizeNumber(c.name.Value)
+		if tag == "" {
+			tag, name = parse.NormalizeNumber(c.number), "listed"
+		}
+		if other, ok := said[tag]; ok && other != name {
+			copied[tag] = true
+		}
+		said[tag] = name
+	}
+	for _, c := range comics {
+		if c.tag == "" || c.typed {
+			continue
+		}
+		number := parse.NameOrTag(c.name, c.tag)
+		if copied[parse.NormalizeNumber(c.tag)] && c.name.Value != "" {
+			number = c.name.Value
+		}
+		// One that neither says was typed before that was noted.
+		if number == "" || parse.NormalizeNumber(number) == parse.NormalizeNumber(c.number) ||
+			c.number != "" && c.number != c.name.Value && c.number != c.tag && c.number != was[c.id] {
+			continue
+		}
+		if _, err := tx.Exec(`UPDATE issues SET number = ? WHERE id = ?`, number, c.id); err != nil {
+			return false, err
+		}
+		changed = true
+	}
+	return changed, nil
 }
 
 // fillFromNextTx gives a series the writer, artist and publisher that its first
