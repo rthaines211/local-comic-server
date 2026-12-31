@@ -216,9 +216,10 @@ func (s *Server) HandleListLibrary(w http.ResponseWriter, r *http.Request) {
 			Year:       series.Year,
 			UpdatedAt:  series.UpdatedAt.Format("2006-01-02T15:04:05Z"),
 			lastReadAt: lastRead,
+
+			Description: comicvine.StripHTML(series.Description),
 		}
 		if seriesExtra.Status != "" {
-			entry.Description = comicvine.StripHTML(seriesExtra.Description)
 			entry.StartYear = seriesExtra.StartYear
 			entry.Creators = seriesExtra.Creators
 			entry.EnrichmentStatus = seriesExtra.Status
@@ -317,6 +318,8 @@ func (s *Server) HandleGetSeries(w http.ResponseWriter, r *http.Request) {
 		Genres:     genres,
 		Year:       series.Year,
 		Issues:     issues,
+
+		Description: comicvine.StripHTML(series.Description),
 	}
 	if links, err := s.Store.ListAnnualLinks(); err == nil {
 		detail.annualFields = s.annualFieldsFor(series, links)
@@ -328,7 +331,6 @@ func (s *Server) HandleGetSeries(w http.ResponseWriter, r *http.Request) {
 		if err2 := json.Unmarshal([]byte(enrichment.Creators), &creators); err2 != nil {
 			creators = nil
 		}
-		detail.Description = comicvine.StripHTML(enrichment.Description)
 		detail.StartYear = enrichment.StartYear
 		detail.Creators = creators
 		detail.EnrichmentStatus = enrichment.Status
@@ -400,7 +402,7 @@ func (s *Server) HandleSeriesCover(w http.ResponseWriter, r *http.Request) {
 		}
 		paths = append(paths, comicPaths(series, files)...)
 	}
-	s.serveNewCover(w, r, "series_"+id, absPath, func() (coverPicture, error) { return seriesCover(paths) })
+	s.serveNewCover(w, r, "series_"+id, absPath, func() (coverPicture, error) { return coverOf(series, paths) })
 }
 
 func (s *Server) HandleRefreshLibrary(w http.ResponseWriter, r *http.Request) {

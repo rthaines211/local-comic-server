@@ -1,6 +1,8 @@
 package server
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -233,6 +235,28 @@ func TestJoinedIssueFoldersStayTheirSeries(t *testing.T) {
 		wantRows(t, st, "one--one-chapter", 3)
 		if s, err := st.GetSeries("one--one-chapter"); err != nil || s.Name != "My One" {
 			t.Errorf("series %+v, %v", s, err)
+		}
+	}
+}
+
+// A series.json names the series, whatever its folder is called.
+func TestPlainFolderWithSeriesJSON(t *testing.T) {
+	root := t.TempDir()
+	addComics(t, root, "Batman/TPB/Batman 01.cbz", "Batman/2016/Batman 001.cbz")
+	if err := os.WriteFile(filepath.Join(root, "Batman/TPB/series.json"), []byte(`{"metadata": {"type": "comicSeries", "name": "Batman: Year One", "year": 1987}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	srv := newTestServer(t)
+	typed := "2016"
+	for i := range 3 {
+		mustScan(t, srv, root)
+		for id, want := range map[string]string{"batman--tpb": "Batman: Year One (1987)", "batman--2016": []string{"Batman (2016)", typed, typed}[i]} {
+			if s, err := srv.Store.GetSeries(id); err != nil || s.Name != want {
+				t.Errorf("scan %d: %s is %+v, want %q (%v)", i, id, s, want, err)
+			}
+		}
+		if err := srv.Store.UpdateSeriesMetadata("batman--2016", store.SeriesMetadataPatch{Name: &typed}); err != nil {
+			t.Fatal(err)
 		}
 	}
 }

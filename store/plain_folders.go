@@ -87,9 +87,13 @@ func (s *Store) NamePlainFolder(sr *Series, title string, year int) (changed boo
 	if title == base || name == sr.Name || sr.Name != base && sr.Name != SeriesName(base) {
 		return false, nil
 	}
-	_, err = s.db.Exec(`UPDATE series SET name = ?1, year = CASE WHEN COALESCE(year, 0) = 0 THEN ?2 ELSE year END,
-		updated_at = CURRENT_TIMESTAMP WHERE id = ?3`, name, year, sr.ID)
-	return err == nil, err
+	res, err := s.db.Exec(`UPDATE series SET name = ?1, year = CASE WHEN COALESCE(year, 0) = 0 THEN ?2 ELSE year END,
+		updated_at = CURRENT_TIMESTAMP WHERE id = ?3 AND name_typed = 0`, name, year, sr.ID)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
 }
 
 // SetBookFormat marks a series' comics as collected editions, where nothing

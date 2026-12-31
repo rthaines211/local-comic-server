@@ -1,6 +1,10 @@
 package metadata
 
-import "strings"
+import (
+	"strings"
+
+	"golang.org/x/text/unicode/norm"
+)
 
 // publisherAliases maps a lowercased, trimmed publisher string to its
 // canonical display name. ComicInfo.xml publisher tags are free text, so the
@@ -45,4 +49,46 @@ func CanonicalPublisher(raw string) string {
 		return canon
 	}
 	return trimmed
+}
+
+// folderPublishers are more names of publishers that a folder of series can
+// have, for PublisherFolder. The publisher is spelled as ComicVine does, which
+// is what most tagged comics have.
+var folderPublishers = map[string]string{
+	"2000 ad": "Rebellion", "rebellion": "Rebellion",
+	"ablaze": "Ablaze", "ablaze publishing": "Ablaze",
+	"aftershock": "AfterShock Comics", "aftershock comics": "AfterShock Comics",
+	"ahoy comics": "Ahoy Comics", "antarctic press": "Antarctic Press",
+	"archie": "Archie Comics", "archie comics": "Archie Comics",
+	"avatar press": "Avatar Press", "awa studios": "AWA Studios",
+	"black mask studios": "Black Mask Studios", "boom": "BOOM! Studios", "boom!": "BOOM! Studios",
+	"casterman": "Casterman", "charlton": "Charlton", "charlton comics": "Charlton",
+	"dargaud": "Dargaud", "delcourt": "Delcourt", "dell comics": "Dell",
+	"drawn & quarterly": "Drawn & Quarterly", "drawn and quarterly": "Drawn & Quarterly",
+	"dstlry": "DSTLRY", "dupuis": "Dupuis", "dynamite comics": "Dynamite Entertainment",
+	"ec comics": "EC", "eclipse comics": "Eclipse Comics", "fantagraphics": "Fantagraphics",
+	"fantagraphics books": "Fantagraphics", "first comics": "First Comics",
+	"glenat": "Glénat", "glénat": "Glénat", "gold key": "Gold Key", "gold key comics": "Gold Key",
+	"harvey comics": "Harvey", "humanoids": "Humanoids", "idw comics": "IDW Publishing",
+	"kodansha": "Kodansha", "kodansha comics": "Kodansha Comics USA",
+	"mad cave": "Mad Cave Studios", "mad cave studios": "Mad Cave Studios",
+	"oni press": "Oni Press", "scout comics": "Scout Comics",
+	"seven seas": "Seven Seas Entertainment", "seven seas entertainment": "Seven Seas Entertainment",
+	"shueisha": "Shueisha", "titan comics": "Titan Comics", "tokyopop": "Tokyopop",
+	"top cow": "Top Cow", "valiant": "Valiant", "valiant comics": "Valiant", "vertigo": "Vertigo",
+	"viz": "Viz", "viz media": "Viz", "wildstorm": "WildStorm", "yen press": "Yen Press",
+	"zenescope": "Zenescope", "zenescope entertainment": "Zenescope",
+}
+
+// PublisherFolder is the publisher that a folder is named after, "" when it is
+// no publisher this knows: "Marvel" is one, "Batman" isn't.
+func PublisherFolder(name string) string {
+	key := strings.ToLower(strings.Join(strings.Fields(strings.ReplaceAll(norm.NFC.String(name), "_", " ")), " "))
+	if key == "vault" { // more likely where someone keeps things
+		return ""
+	}
+	if p, ok := publisherAliases[key]; ok {
+		return p
+	}
+	return folderPublishers[key]
 }

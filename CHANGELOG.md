@@ -16,6 +16,16 @@
 - **More volume folders join their series.** Band 2, Tomo 1, Libro 2, T01,
   Book 3 and Chapter 5 do what Volume 1 did. One you matched to another book, or
   named yourself, stays apart.
+- **Details from Mylar's series.json.** A folder with one shows its name, year,
+  publisher and description without a ComicVine key. What you typed and what a
+  match says still come first, and so does the publisher in the comics' own
+  tags. The name gets the year behind it, as in "Saga (2012)".
+- **Your own cover for a series.** Put a picture called cover, folder or poster
+  (.jpg, .jpeg, .png or .webp) in the series' folder and the next scan makes it
+  the series' cover. Take it out and the first comic's cover is back.
+- **The publisher from the folder above.** Untagged series in a folder called
+  Marvel, DC Comics or another publisher LCS knows show that publisher. This is
+  only shown, never written into the comics.
 - **Folders inside a comic are its chapters.** A volume with its pages in folders
   such as `Chapter 1` and `Chapter 2` lists them by name in SpinRack's Chapters.
   Bookmarks in the comic's own details go first when it has some.
