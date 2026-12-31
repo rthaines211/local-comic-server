@@ -420,6 +420,12 @@
 
 ### Fixed
 
+- **A match run without a matching data file is refused.** `POST /admin/match/run`
+  with only a ComicVine key ended the whole server. LCS and SpinRack never ask for
+  it; a script could.
+- **A match isn't confirmed while the matching data file can't be read**, such as
+  when its drive is away. The series was marked as matched with no title, date or
+  writer. Now LCS says so and nothing changes.
 - **A folder added on the browser page works at once.** Its comics were listed, but
   no page opened until a restart.
 - **A scan's log keeps its newest lines.** With more than 100 series, the last line
