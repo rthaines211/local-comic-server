@@ -511,7 +511,7 @@ func (w *Worker) apply(series *store.Series, volumeID int, status string) error 
 	if !w.stillQueued(series.ID) {
 		return nil
 	}
-	return w.save(series.ID, vd, vines, status)
+	return w.Store.NoteMatch(series.ID, false, status == "auto", func() error { return w.save(series.ID, vd, vines, status) })
 }
 
 func (w *Worker) fetch(volumeID int) (*comicvine.VolumeDetail, []comicvine.Issue, error) {

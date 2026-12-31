@@ -555,3 +555,27 @@ func (s *Store) ListMatchedByItself(data bool) ([]MatchedSeries, error) {
 	}
 	return out, rows.Err()
 }
+
+// ListSetAside returns the series that a person said have no match, by name. data
+// is whether a matching data file decides.
+func (s *Store) ListSetAside(data bool) ([]MatchedSeries, error) {
+	where := `s.id IN (SELECT series_id FROM enrichment_state WHERE status IN ('skipped', 'skipped_manual'))`
+	if data {
+		where = `s.id IN (SELECT series_id FROM series_match WHERE dont_match = 1)`
+	}
+	rows, err := s.db.Query(`SELECT s.id, s.name, COALESCE(s.year, 0), (SELECT COUNT(*) FROM issues i WHERE i.series_id = s.id)
+		FROM series s WHERE ` + where + ` AND s.id NOT IN ` + hiddenSeries + ` ORDER BY s.name COLLATE NOCASE`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []MatchedSeries
+	for rows.Next() {
+		var m MatchedSeries
+		if err := rows.Scan(&m.SeriesID, &m.Name, &m.Year, &m.Issues); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}

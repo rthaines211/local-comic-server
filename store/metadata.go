@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -17,6 +18,8 @@ type SeriesMetadataPatch struct {
 // IssueMetadataPatch holds optional edits to an issue. Nil fields are not updated.
 type IssueMetadataPatch struct {
 	Title, Summary, Number, Format, Writer, Penciller *string
+	CoverDate                                         *string           // YYYY, YYYY-MM or YYYY-MM-DD, "" for none
+	People                                            map[string]string // by PeopleFields
 }
 
 // UpdateSeriesMetadata applies a partial patch to a series row and keeps the
@@ -27,7 +30,13 @@ func (s *Store) UpdateSeriesMetadata(seriesID string, p SeriesMetadataPatch) err
 		return err
 	}
 	defer tx.Rollback()
+	if err := updateSeriesTx(tx, seriesID, p); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
 
+func updateSeriesTx(tx *sql.Tx, seriesID string, p SeriesMetadataPatch) error {
 	// Build dynamic UPDATE for the series row.
 	set := []string{"updated_at = ?"}
 	args := []any{time.Now().UnixMilli()}
@@ -138,12 +147,9 @@ func (s *Store) UpdateSeriesMetadata(seriesID string, p SeriesMetadataPatch) err
 		if p.Genres != nil {
 			manual = append(manual, "genres")
 		}
-		if err := markManual(tx, "series_enrichment", "series_id", seriesID, manual...); err != nil {
-			return err
-		}
+		return markManual(tx, "series_enrichment", "series_id", seriesID, manual...)
 	}
-
-	return tx.Commit()
+	return nil
 }
 
 // typedGenres is a typed list with each genre once, however it's capitalized.
@@ -231,7 +237,7 @@ func (s *Store) UpdateIssueMetadata(comicID string, p IssueMetadataPatch) error 
 	// Keep issue_enrichment overlay in sync for title/summary, and note there
 	// that the number or format was typed.
 	// If no enrichment row exists, create a minimal one with required NOT NULL columns.
-	if p.Title != nil || p.Summary != nil || p.Number != nil || p.Format != nil {
+	if p.Title != nil || p.Summary != nil || p.Number != nil || p.Format != nil || p.CoverDate != nil || len(p.People) > 0 {
 		now := time.Now().UnixMilli()
 		if _, err := tx.Exec(`
 			INSERT INTO issue_enrichment(issue_id, comicvine_issue_id, enriched_at)
@@ -249,6 +255,18 @@ func (s *Store) UpdateIssueMetadata(comicID string, p IssueMetadataPatch) error 
 		if p.Summary != nil {
 			eset = append(eset, "summary = ?")
 			eargs = append(eargs, *p.Summary)
+		}
+		if p.CoverDate != nil {
+			eset = append(eset, "cover_date = ?")
+			eargs = append(eargs, *p.CoverDate)
+		}
+		if len(p.People) > 0 {
+			people, err := typePeopleTx(tx, comicID, p.People)
+			if err != nil {
+				return err
+			}
+			eset = append(eset, "people = ?")
+			eargs = append(eargs, people)
 		}
 		if len(eset) > 0 {
 			eargs = append(eargs, comicID)
@@ -268,6 +286,14 @@ func (s *Store) UpdateIssueMetadata(comicID string, p IssueMetadataPatch) error 
 		}
 		if p.Format != nil {
 			manual = append(manual, "format")
+		}
+		if p.CoverDate != nil {
+			manual = append(manual, "cover_date")
+		}
+		for _, f := range PeopleFields {
+			if _, ok := p.People[f]; ok {
+				manual = append(manual, f)
+			}
 		}
 		if err := markManual(tx, "issue_enrichment", "issue_id", comicID, manual...); err != nil {
 			return err

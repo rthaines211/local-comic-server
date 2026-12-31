@@ -35,6 +35,8 @@ type metronInfo struct {
 	PageCount       string
 	Notes           string
 	Genres          []string `xml:"Genres>Genre"`
+	Characters      []string `xml:"Characters>Character"`
+	Teams           []string `xml:"Teams>Team"`
 	Arcs            []struct {
 		Name   string
 		Number string
@@ -115,6 +117,7 @@ func parseMetronInfo(text []byte) (*ComicInfo, error) {
 		Number: strings.TrimSpace(doc.Number), Format: format,
 		Volume:  strings.TrimSpace(doc.Series.Volume),
 		Summary: strings.TrimSpace(doc.Summary), Publisher: strings.TrimSpace(doc.Publisher),
+		Characters: strings.Join(clean(doc.Characters), ", "), Teams: strings.Join(clean(doc.Teams), ", "),
 		Genre: strings.Join(clean(doc.Genres), ", "), PageCount: number(doc.PageCount),
 	}
 	if info.Volume == "" {

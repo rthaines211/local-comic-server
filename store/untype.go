@@ -17,7 +17,7 @@ import (
 // app calls them.
 var (
 	SeriesFields = []string{"description", "publisher", "year", "writer", "penciller", "genres"}
-	IssueFields  = []string{"title", "summary", "number", "format"}
+	IssueFields  = append([]string{"title", "summary", "number", "format", "cover_date"}, PeopleFields...)
 )
 
 func column(field string) string {
@@ -175,7 +175,7 @@ func (s *Store) UntypeIssue(issueID string, fields []string) error {
 		return err
 	}
 	blank := []string{"manual_fields = ?"}
-	for _, f := range []string{"title", "summary"} {
+	for _, f := range []string{"title", "summary", "cover_date"} {
 		if back[f] {
 			blank = append(blank, f+" = ''")
 		}
@@ -183,7 +183,10 @@ func (s *Store) UntypeIssue(issueID string, fields []string) error {
 	if _, err := tx.Exec(`UPDATE issue_enrichment SET `+strings.Join(blank, ", ")+` WHERE issue_id = ?`, string(noted), issueID); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`DELETE FROM issue_enrichment WHERE issue_id = ? AND comicvine_issue_id = 0 AND manual_fields = '[]' AND title = '' AND summary = ''`, issueID); err != nil {
+	if err := untypePeopleTx(tx, issueID, back); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM issue_enrichment WHERE issue_id = ? AND comicvine_issue_id = 0 AND manual_fields = '[]' AND title = '' AND summary = '' AND cover_date = ''`, issueID); err != nil {
 		return err
 	}
 	if back["format"] {
