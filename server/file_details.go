@@ -202,13 +202,12 @@ func (r *DetailsReader) Busy() bool {
 }
 
 // readIssueDetails is readFileDetails for a comic of the series in folder. As in
-// the scan, its number counts only when the name has none that's sure.
+// the scan, the number of a comic among a series' specials doesn't count.
 func readIssueDetails(folder, id, path string) (store.FileDetails, bool) {
 	d, ok := readFileDetails(path)
 	name := filepath.Base(path)
-	_, sure := parse.IssueNumber(name, store.FolderTitle(folder))
 	// "" for the root: where it would be if it weren't in another library folder.
-	if sure || inSpecials(folder, store.IssueDir(folder, id, name, "")) {
+	if inSpecials(folder, store.IssueDir(folder, id, name, "")) {
 		d.Number = ""
 	}
 	return d, ok
@@ -259,7 +258,7 @@ func readFileDetails(path string) (d store.FileDetails, ok bool) {
 func fileDetails(info *metadata.ComicInfo) store.FileDetails {
 	d := store.FileDetails{
 		VineIssue: info.VineIssue, VineVolume: info.VineVolume,
-		Title: strings.TrimSpace(info.Title), Summary: strings.TrimSpace(info.Summary), Number: strings.TrimSpace(info.Number),
+		Title: strings.TrimSpace(info.Title), Summary: strings.TrimSpace(info.Summary), Number: parse.TagNumber(info.Number),
 		Writer: info.Writer, Penciller: info.Penciller, Publisher: metadata.CanonicalPublisher(info.Publisher),
 		Genres: collectGenres([]string{info.Genre}), Year: info.Year,
 	}

@@ -110,7 +110,8 @@ func TestScanLeavesOutEPUBsThatAreNoComics(t *testing.T) {
 		addEPUB(t, filepath.Join(dir, "Novels", "Night.epub"), "novel.epub")
 	})
 	srv.Admin = &admin.Admin{ScanState: admin.NewScanState()}
-	if got := issueNames(t, srv, "mixed"); !slices.Equal(got, []string{"Mixed 001.epub#1"}) {
+	// It says it's book 2, which goes before its name.
+	if got := issueNames(t, srv, "mixed"); !slices.Equal(got, []string{"Mixed 001.epub#2"}) {
 		t.Errorf("issues %q", got)
 	}
 	if s, _ := srv.Store.GetSeries("novels"); s != nil {
@@ -131,7 +132,8 @@ func TestScanLeavesOutEPUBsThatAreNoComics(t *testing.T) {
 		t.Errorf("unreadable %+v", s.UnreadableComics)
 	}
 
-	// Replaced with one that opens: the next scan lists it.
+	// Replaced with one that opens: the next scan lists it, as the number 2 that
+	// the other then can't be.
 	addEPUB(t, filepath.Join(dir, "Mixed", "Mixed 002.epub"), "kcc.epub")
 	if err := ScanLibrary(srv.ComicDirs, srv.Store, srv.CoverDir, nil); err != nil {
 		t.Fatal(err)

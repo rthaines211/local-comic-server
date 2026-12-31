@@ -7,6 +7,9 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/rthaines211/gutter-server/match/parse"
+	"github.com/rthaines211/gutter-server/metadata"
 )
 
 type FacetItem struct {
@@ -35,9 +38,9 @@ func (s *Server) HandleListFacets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	q := strings.ToLower(r.URL.Query().Get("q"))
+	q := parse.Fold(r.URL.Query().Get("q"))
 	statusFilter := r.URL.Query().Get("status")
-	publisherFilter := r.URL.Query().Get("publisher")
+	publisherFilter := metadata.CanonicalPublisher(r.URL.Query().Get("publisher"))
 	genreFilter := r.URL.Query().Get("genre")
 	writerFilter := r.URL.Query().Get("writer")
 	pencillerFilter := r.URL.Query().Get("penciller")
@@ -57,7 +60,7 @@ func (s *Server) HandleListFacets(w http.ResponseWriter, r *http.Request) {
 			series = mergeSeries(series, e)
 		}
 
-		if q != "" && !strings.Contains(strings.ToLower(series.Name), q) {
+		if q != "" && !strings.Contains(parse.Fold(series.Name), q) {
 			continue
 		}
 

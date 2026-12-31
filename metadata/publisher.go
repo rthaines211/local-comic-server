@@ -1,6 +1,7 @@
 package metadata
 
 import (
+	"regexp"
 	"strings"
 
 	"golang.org/x/text/unicode/norm"
@@ -36,16 +37,76 @@ var publisherAliases = map[string]string{
 	"dynamite entertainment":     "Dynamite Entertainment",
 }
 
+// publisherSpellings are more publishers with the other ways their names are
+// written. Each is spelled as ComicVine does, which is what most tagged comics
+// have. A house of another country with a name like it ("Kodansha" and "Kodansha
+// Comics USA") and an imprint ("Vertigo") aren't the same publisher.
+var publisherSpellings = map[string][]string{
+	"Ablaze":                   {"Ablaze Publishing", "Ablaze Media"},
+	"AfterShock Comics":        {"Aftershock"},
+	"Ahoy Comics":              {"Ahoy"},
+	"Antarctic Press":          {"Antarctic"},
+	"Archie Comics":            {"Archie", "Archie Comic Publications", "Archie Publications"},
+	"Avatar Press":             {"Avatar"},
+	"AWA Studios":              {"AWA", "AWA Upshot", "Artists, Writers & Artisans", "Artists Writers & Artisans"},
+	"Black Mask Studios":       {"Black Mask", "Black Mask Comics"},
+	"BOOM! Studios":            {"Boom", "Boom!", "Boom! Comics"},
+	"Charlton":                 {"Charlton Comics"},
+	"Dark Horse Comics":        {"DarkHorse"},
+	"Drawn & Quarterly":        {"Drawn and Quarterly"},
+	"DSTLRY":                   {"DSTLRY Media"},
+	"Dynamite Entertainment":   {"Dynamite Comics"},
+	"Eclipse Comics":           {"Eclipse"},
+	"Fantagraphics":            {"Fantagraphics Books"},
+	"First Second Books":       {"First Second"},
+	"Gold Key":                 {"Gold Key Comics"},
+	"Harvey":                   {"Harvey Comics"},
+	"Humanoids":                {"Humanoids Publishing", "Humanoids Inc"},
+	"IDW Publishing":           {"IDW Comics", "Idea & Design Works"},
+	"Kodansha Comics USA":      {"Kodansha Comics", "Kodansha USA", "Kodansha America"},
+	"Mad Cave Studios":         {"Mad Cave", "Mad Cave Comics"},
+	"Marvel":                   {"Marvel Worldwide", "Marvel Comics Group"},
+	"Oni Press":                {"Oni"},
+	"Scout Comics":             {"Scout", "Scout Comics & Entertainment"},
+	"Seven Seas Entertainment": {"Seven Seas"},
+	"Titan Comics":             {"Titan"},
+	"Tokyopop":                 {"Tokyo Pop"},
+	"Top Cow":                  {"Top Cow Productions", "Top Cow Comics"},
+	"Top Shelf Productions":    {"Top Shelf", "Top Shelf Comix"},
+	"Valiant":                  {"Valiant Comics", "Valiant Entertainment"},
+	"Viz":                      {"Viz Media", "Viz Comics", "Viz Communications", "Viz LLC"},
+	"Yen Press":                {"Yen"},
+	"Zenescope":                {"Zenescope Entertainment"},
+}
+
+var publisherBySpelling = func() map[string]string {
+	out := map[string]string{}
+	for canon, others := range publisherSpellings {
+		for _, name := range append(others, canon) {
+			out[publisherKey(name)] = canon
+		}
+	}
+	for name, canon := range publisherAliases {
+		out[publisherKey(name)] = canon
+	}
+	return out
+}()
+
+// "Oni Press, Inc.", "VIZ Media LLC".
+var companyRe = regexp.MustCompile(`[,\s]+(?:inc|llc|ltd|l\.l\.c)\.?$`)
+
+func publisherKey(name string) string {
+	key := strings.ToLower(strings.Join(strings.Fields(norm.NFC.String(name)), " "))
+	return companyRe.ReplaceAllString(key, "")
+}
+
 // CanonicalPublisher normalizes a raw publisher string to a single canonical
 // spelling. Unknown publishers are returned trimmed, preserving their original
 // casing — this collapses known variants without mangling imprints we have no
 // opinion about.
 func CanonicalPublisher(raw string) string {
 	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		return ""
-	}
-	if canon, ok := publisherAliases[strings.ToLower(trimmed)]; ok {
+	if canon, ok := publisherBySpelling[publisherKey(trimmed)]; ok {
 		return canon
 	}
 	return trimmed

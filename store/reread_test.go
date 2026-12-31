@@ -38,3 +38,51 @@ func TestRereadNumbers(t *testing.T) {
 		}
 	}
 }
+
+func TestRereadUnusualNumbers(t *testing.T) {
+	st := newTestStore(t)
+	if err := st.UpsertSeries(Series{ID: "saga", Name: "Saga", FolderPath: "/c/Saga"}); err != nil {
+		t.Fatal(err)
+	}
+	rows := []struct{ file, was, want string }{
+		{"Saga 001A.cbz", "1", "1A"},
+		{"Saga 018.HU.cbz", "18", "18.HU"},
+		{"Saga -1.cbz", "1", "-1"},
+		{"Saga ½.cbz", "", "½"},
+		{"Saga 1000000.cbz", "0", "1000000"},
+		{"Saga #1,000.cbz", "1", "1000"},
+		{"Saga 第03巻.cbz", "", "3"},
+		{"Saga 002A.cbz", "7", "7"},   // from its details, or typed before that was noted
+		{"Saga 003A.cbz", "3", "3"},   // typed
+		{"Saga 004.cbz", "4", "4"},    // nothing to read
+		{"Saga 005.cbz", "", ""},      // taken out by hand
+		{"Saga 1000.cbz", "10", "10"}, // not what was read
+	}
+	var issues []Issue
+	for i, r := range rows {
+		issues = append(issues, Issue{ID: r.file, Filename: r.file, Number: r.was, Position: i})
+	}
+	if err := st.ReplaceIssues("saga", issues); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.db.Exec(`INSERT INTO issue_enrichment (issue_id, comicvine_issue_id, enriched_at, manual_fields) VALUES ('Saga 003A.cbz', 3, 1, '["number"]')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := rereadUnusualNumbers(st.db); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.ListIssues("saga")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range rows {
+		for _, i := range got {
+			if i.Filename == r.file && i.Number != r.want {
+				t.Errorf("%s: %q, want %q", r.file, i.Number, r.want)
+			}
+		}
+	}
+	if got[0].Number != "-1" || got[1].Number != "½" || got[8].Number != "1000" {
+		t.Errorf("order: %+v", got)
+	}
+}
