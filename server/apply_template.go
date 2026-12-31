@@ -27,12 +27,11 @@ func (s *Server) HandleApplyTemplate(w http.ResponseWriter, r *http.Request) {
 	seriesID := r.PathValue("id")
 	dryRun := r.URL.Query().Get("dry_run") == "1"
 
-	if series, err := s.Store.GetSeries(seriesID); err == nil && store.NestedSeries(series.FolderPath) {
+	series, seriesErr := s.Store.GetSeries(seriesID)
+	if err := seriesErr; err == nil && store.NestedSeries(series.FolderPath) {
 		writeJSONError(w, http.StatusConflict, store.NestedRefusal)
 		return
 	} else if err == nil && store.FolderOffline(series.FolderPath) {
-		// The folder is looked up by name in every root: another root's
-		// folder of that name would be renamed in its place.
 		writeJSONError(w, http.StatusConflict, store.OfflineRefusal)
 		return
 	} else if joined, jerr := s.Store.JoinedSeries(seriesID); err == nil && jerr == nil && joined {
@@ -53,23 +52,14 @@ func (s *Server) HandleApplyTemplate(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusInternalServerError, "store error")
 		return
 	}
-	if len(issues) == 0 {
+	if seriesErr != nil || len(issues) == 0 {
 		writeJSONError(w, http.StatusNotFound, "series not found")
 		return
 	}
 
-	// Resolve the series folder (absolute path from the first issue).
-	// FolderName stored in TemplateRenameIssue is the basename; we need the full abs path.
-	// We derive it from ComicDirs + FolderName of the first issue.
-	seriesFolder := ""
+	// The folder the library lists, not another of its name.
 	firstIssue := issues[0]
-	for _, root := range s.ComicDirs {
-		candidate := filepath.Join(root, firstIssue.FolderName)
-		if _, err := os.Stat(candidate); err == nil {
-			seriesFolder = candidate
-			break
-		}
-	}
+	seriesFolder := s.seriesFolder(series)
 	if seriesFolder == "" {
 		writeJSONError(w, http.StatusNotFound, "series folder not found under any configured library root")
 		return
