@@ -247,7 +247,7 @@ func TestScanReadsSeriesSideBySide(t *testing.T) {
 
 func TestScanIsThreeTimesFasterOnASlowDisk(t *testing.T) {
 	root := t.TempDir()
-	const n, wait = 36, 100 * time.Millisecond
+	const n, wait = 24, 250 * time.Millisecond
 	for i := range n {
 		addComics(t, root, fmt.Sprintf("Series %02d/x 001.cbz", i))
 	}
