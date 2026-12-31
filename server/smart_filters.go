@@ -106,13 +106,53 @@ func (s *Server) HandleDeleteSmartFilter(w http.ResponseWriter, r *http.Request)
 		writeJSONError(w, http.StatusBadRequest, "invalid id")
 		return
 	}
+	// The answer holds what is gone, for Undo.
+	answer := map[string]any{"status": "ok"}
+	if f, err := s.Store.GetSmartFilter(id); err == nil {
+		answer["deleted"] = f
+	}
 	if err := s.Store.DeleteSmartFilter(id); err != nil {
 		writeInternalError(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
+	json.NewEncoder(w).Encode(answer)
+}
+
+// HandleRestoreSmartFilter takes back a delete: the body is what it answered.
+func (s *Server) HandleRestoreSmartFilter(w http.ResponseWriter, r *http.Request) {
+	var f store.SmartFilter
+	if err := json.NewDecoder(r.Body).Decode(&f); err != nil || f.ID <= 0 || f.Name == "" {
+		writeJSONError(w, http.StatusBadRequest, "invalid list")
+		return
+	}
+	if _, err := conditionsOf(f); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid conditions")
+		return
+	}
+	writeRestored(w, s.Store.RestoreSmartFilter(f))
+}
+
+// HandlePreviewSmartFilter counts the series that a list with these rules would
+// have, without saving one.
+func (s *Server) HandlePreviewSmartFilter(w http.ResponseWriter, r *http.Request) {
+	var req createSmartFilterRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+	rules, err := json.Marshal(req.Conditions)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid conditions")
+		return
+	}
+	found, err := s.smartListSeries([]store.SmartFilter{{Conditions: string(rules)}})
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]int{"count": len(found[0])})
 }
 
 func (s *Server) HandleSmartFilterSeries(w http.ResponseWriter, r *http.Request) {
@@ -236,9 +276,22 @@ func matchesConditions(series store.Series, status string, genres []string, cond
 	return true
 }
 
+// anyOfSeparator stands between the names of an "any_of" rule: a publisher can
+// have a comma in its name.
+const anyOfSeparator = "|"
+
 // matchCondition tests one rule. series is as the Library shows it
 // (mergeSeries), status its computeStatus.
 func matchCondition(series store.Series, status string, genres []string, c smartFilterCondition) bool {
+	if c.Op == "any_of" {
+		for _, v := range strings.Split(c.Value, anyOfSeparator) {
+			if v = strings.TrimSpace(v); v != "" &&
+				matchCondition(series, status, genres, smartFilterCondition{c.Field, "eq", v}) {
+				return true
+			}
+		}
+		return false
+	}
 	switch c.Field {
 	case "status":
 		return matchString(status, c.Op, statusValue(c.Value))
