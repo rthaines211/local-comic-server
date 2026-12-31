@@ -6,9 +6,11 @@ import (
 	"database/sql"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/rthaines211/gutter-server/archive"
 	"github.com/rthaines211/gutter-server/metadata"
 	"github.com/rthaines211/gutter-server/store"
 )
@@ -342,6 +344,56 @@ func TestProcessOneConvertsCbr(t *testing.T) {
 	st.DB().QueryRow(`SELECT COUNT(*) FROM metadata_writeback WHERE comic_id=?`, oldComicID).Scan(&oldWBCount)
 	if oldWBCount != 0 {
 		t.Errorf("stale metadata_writeback row for old ID %q: want 0, got %d", oldComicID, oldWBCount)
+	}
+}
+
+// The details LCS writes have the real page count, whatever was there.
+func TestProcessWritesTheRealPageCount(t *testing.T) {
+	st, libRoot := setupTestStore(t)
+	dir := filepath.Join(libRoot, "Test Series")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "issue.cbz")
+	writeTestCbz(t, path)
+	if err := archive.RewriteComicInfoXML(path, []byte("<ComicInfo><PageCount>40</PageCount></ComicInfo>")); err != nil {
+		t.Fatal(err)
+	}
+	seedIssue(t, st, libRoot, "Test Series", "issue.cbz", store.IssueMetadataPatch{Number: sp("1")})
+	if !New(st, []string{libRoot}, "", time.Millisecond, nil).ProcessOne() {
+		t.Fatal("expected a job to be processed")
+	}
+	if ci := readComicInfoFromCbz(t, path); ci.PageCount != 2 {
+		t.Errorf("page count %d, want 2", ci.PageCount)
+	}
+}
+
+// A CBR that can't be converted whole stays, and so do its rows.
+func TestProcessKeepsACbrItCantConvert(t *testing.T) {
+	st, libRoot := setupTestStore(t)
+	dir := filepath.Join(libRoot, "Test Series")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile("../archive/testdata/rar5-copies.cbr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "issue.cbr")
+	if err := os.WriteFile(path, b, 0644); err != nil {
+		t.Fatal(err)
+	}
+	id := seedIssue(t, st, libRoot, "Test Series", "issue.cbr", store.IssueMetadataPatch{Number: sp("1")})
+	w := New(st, []string{libRoot}, "", time.Millisecond, nil)
+	for w.ProcessOne() {
+	}
+	if got, _ := os.ReadFile(path); string(got) != string(b) {
+		t.Error("the CBR changed")
+	}
+	var status, msg string
+	st.DB().QueryRow(`SELECT status, error FROM metadata_writeback WHERE comic_id=?`, id).Scan(&status, &msg)
+	if status != "error" || !strings.Contains(msg, "link") || !st.ComicExists(id) {
+		t.Errorf("status %q, %q", status, msg)
 	}
 }
 

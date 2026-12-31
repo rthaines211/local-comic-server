@@ -141,8 +141,10 @@ enrichment, which need your `localcv` dump) and edits made in the app's
 metadata editor (no dump needed). Edits made while writeback is off are queued
 and written once it is on.
 
-CBR files are converted to CBZ when written: the new `.cbz` is checked page by
-page, then the original `.cbr` is deleted. Back up your library first.
+CBR files are converted to CBZ when written: everything in the `.cbr` goes into
+the new `.cbz`, that is read back and checked, then the original is deleted. A
+`.cbr` that is damaged or can't be read in full stays, and its details are kept
+in LCS only. Back up your library first.
 
 ## Upgrading
 

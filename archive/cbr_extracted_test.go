@@ -21,7 +21,7 @@ func TestExtractCBRToDisk_MatchesInMemoryReader(t *testing.T) {
 	}
 
 	dir := filepath.Join(t.TempDir(), "x")
-	if err := extractCBRToDisk(cbr, dir); err != nil {
+	if err := extractCBRToDisk(cbr, dir, extractMarkerVersion); err != nil {
 		t.Fatal(err)
 	}
 	got, err := loadExtractedCBR(dir)

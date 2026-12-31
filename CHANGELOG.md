@@ -65,6 +65,25 @@
 
 ### Fixed
 
+- **Turning a CBR into a CBZ never costs you a page.** With writing to files on,
+  LCS makes a CBZ of a CBR and deletes the CBR. It could write pages it had
+  unpacked from an earlier file of that name, and it left out pictures it
+  doesn't show, such as AVIF. It now reads the file itself and brings
+  everything in it along. A CBR that is damaged, or that it can't read in full,
+  stays as it is, and the match page says why.
+- **Every page shows, whatever a comic's details say.** A `ComicInfo.xml` with
+  too low a page count hid the last pages, and one with too high a count added
+  empty ones. LCS counts the pictures now, and writes that number when it
+  writes details.
+- **Renaming a comic's file keeps everything.** Its match, typed details,
+  reading progress and bookmarks were lost when you renamed it in Finder. The
+  next scan now knows it by its size, also when you moved it to another series,
+  renamed all of a folder's files or gave one the name another had. LCS notes
+  the sizes on its first scan after this update, so a comic renamed before that
+  scan isn't recognized yet.
+- **A CBR replaced by a better scan shows the new pages.** The old ones stayed
+  as long as they were unpacked. Clearing old unpacked pages no longer gets in
+  the way of a comic that is being opened, either.
 - **A comic recovers after a page fails to load.** When a drive or share
   dropped for a moment, an open comic's pages kept failing until LCS was
   restarted. Now LCS opens the comic again for the next page.
@@ -97,8 +116,7 @@
   [Going back to an older version](docs/CONFIG.md#going-back-to-an-older-version).
 - **Renaming or moving a series folder keeps everything.** Its match, typed
   details, reading progress and lists were lost, because LCS took it for a new
-  series. The next scan now knows it by its comics: the same file names and
-  sizes. LCS notes the sizes on its first scan after this update, so a folder
+  series. The next scan now knows it by its comics: files of the same sizes. LCS notes the sizes on its first scan after this update, so a folder
   renamed before that scan isn't recognized yet.
 - **Taking a comics folder out and putting it back keeps everything.** What a
   series had is kept for 30 days after it leaves the library: matches, typed

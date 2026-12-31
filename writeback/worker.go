@@ -179,6 +179,7 @@ func (w *Worker) process(comicID string) (string, error) {
 			ci = parsed
 		}
 	}
+	ci.PageCount = r.PageCount()
 	r.Close()
 
 	// Overlay DB values onto the ComicInfo struct. An empty DB value means

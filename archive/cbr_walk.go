@@ -19,21 +19,43 @@ const maxRARDictionary = 256 << 20
 //
 // unarr reads everything a .cbr turns out to be (RAR up to 4, zip, 7z) except
 // RAR 5, which is what WinRAR makes now.
+//
+// A reader makes do with what it can get of a damaged archive: an end that
+// can't be read is taken for the end, and a last page with a wrong checksum is
+// shown. walkWholeCBR doesn't.
 func walkCBR(path string, visit func(name string, write func(io.Writer) error) error) error {
+	return walkArchive(path, false, visit)
+}
+
+// walkWholeCBR is walkCBR for when the archive is going to be deleted: it fails
+// unless every file in it was handed over, and handed over right.
+func walkWholeCBR(path string, visit func(name string, write func(io.Writer) error) error) error {
+	return walkArchive(path, true, visit)
+}
+
+func walkArchive(path string, whole bool, visit func(name string, write func(io.Writer) error) error) error {
 	rar5, err := isRAR5(path)
 	if err != nil {
 		return fmt.Errorf("opening cbr: %w", err)
 	}
 	if rar5 {
-		return walkRAR5(path, visit)
+		return walkRAR5(path, whole, visit)
 	}
 	a, err := unarr.NewArchive(path)
 	if err != nil {
 		return fmt.Errorf("opening cbr: %w", err)
 	}
 	defer a.Close()
-	for a.Entry() == nil {
+	for {
+		if err := a.Entry(); err == io.EOF || err != nil && !whole {
+			return nil
+		} else if err != nil {
+			return fmt.Errorf("reading cbr: %w", err)
+		}
 		err := visit(a.Name(), func(w io.Writer) error {
+			if whole {
+				return copyWhole(w, a)
+			}
 			// go-unarr's Read always reports len(b) bytes and only signals EOF on a
 			// decoder failure, so an unbounded io.Copy over-reads past the entry.
 			// Copy exactly the declared size, like unarr's own ReadAll does.
@@ -43,6 +65,23 @@ func walkCBR(path string, visit func(name string, write func(io.Writer) error) e
 		if err != nil {
 			return err
 		}
+	}
+}
+
+// copyWhole copies the current entry of a and fails if any of it is wrong.
+// io.CopyN can't: a.Read says the buffer is full whatever happened, and an error
+// in the last piece, where unarr finds the wrong checksum, is dropped.
+func copyWhole(w io.Writer, a *unarr.Archive) error {
+	buf := make([]byte, 64<<10)
+	for left := a.Size(); left > 0; {
+		b := buf[:min(left, len(buf))]
+		if _, err := a.Read(b); err != nil {
+			return errors.New("damaged")
+		}
+		if _, err := w.Write(b); err != nil {
+			return err
+		}
+		left -= len(b)
 	}
 	return nil
 }
@@ -63,7 +102,7 @@ func isRAR5(path string) (bool, error) {
 	return string(sig[:]) == "Rar!\x1a\x07\x01\x00", nil
 }
 
-func walkRAR5(path string, visit func(name string, write func(io.Writer) error) error) (err error) {
+func walkRAR5(path string, whole bool, visit func(name string, write func(io.Writer) error) error) (err error) {
 	// A damaged file must not take the whole server down with it.
 	defer func() {
 		if p := recover(); p != nil {
@@ -89,8 +128,14 @@ func walkRAR5(path string, visit func(name string, write func(io.Writer) error) 
 		if err != nil {
 			return fmt.Errorf("reading cbr: %w", err)
 		}
-		if h.IsDir || h.LinkType != rardecode.LinkTypeNone {
-			continue // a link has no contents of its own
+		if h.IsDir {
+			continue
+		}
+		if h.LinkType != rardecode.LinkTypeNone { // it has no contents of its own
+			if whole {
+				return fmt.Errorf("reading cbr: %s is only a link to another file", h.Name)
+			}
+			continue
 		}
 		if err := visit(h.Name, func(w io.Writer) error {
 			_, err := io.Copy(w, r)

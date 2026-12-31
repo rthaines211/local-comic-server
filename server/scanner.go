@@ -402,6 +402,10 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		// Going on would drop the matches of whatever moved.
 		return abort("aborting: cannot follow moved folders", fmt.Errorf("scanner: moved folders: %w", err))
 	}
+	renamed, made, err := followRenames(st, ids, seen, entries, coverDir, protected, note)
+	if err != nil {
+		return abort("aborting: cannot follow renamed comics", fmt.Errorf("scanner: renamed comics: %w", err))
+	}
 	// Folders that shared a series come apart here. Its row goes first and lets
 	// go of the others' comics, so they start without the matches and edits they
 	// had as part of the wrong series.
@@ -443,7 +447,7 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		// timeout, unavailable drive, older scanner), so without it such a row is
 		// skipped forever and never retried — its files never change again.
 		existing, err := st.GetSeries(seriesID)
-		isNew := err != nil // store.ErrNotFound means new series
+		isNew := err != nil || made[seriesID] // store.ErrNotFound means new series
 		if !isNew && protected(existing) {
 			// Part of this series couldn't be read: re-pointing it at the
 			// readable twin or replacing its issues would CASCADE away the
@@ -482,7 +486,7 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 				continue
 			}
 		}
-		changed := isNew || existing.IssueCount != len(files) || existing.FolderPath != e.dir || !sameIssueIDs(st, seriesID, files)
+		changed := isNew || renamed[seriesID] || existing.IssueCount != len(files) || existing.FolderPath != e.dir || !sameIssueIDs(st, seriesID, files)
 		if !changed && hasMetadata(existing) {
 			if ss != nil {
 				ss.IncrScanned()
