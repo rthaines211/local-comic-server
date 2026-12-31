@@ -3,13 +3,12 @@ package admin
 import (
 	"log"
 	"net/http"
-	"os"
 	"sync"
 	"time"
 )
 
 // reqLogger writes to stderr only so request lines stay out of the server log ring.
-var reqLogger = log.New(os.Stderr, "", log.LstdFlags)
+var reqLogger = log.New(Stderr, "", log.LstdFlags)
 
 type LogEntry struct {
 	Timestamp  time.Time

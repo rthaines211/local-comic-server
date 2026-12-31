@@ -300,7 +300,7 @@ func matchPublisher(actual, op, value string) bool {
 }
 
 func matchInt(actual int, op, valueStr string) bool {
-	expected, err := strconv.Atoi(valueStr)
+	expected, err := strconv.Atoi(strings.TrimSpace(valueStr))
 	if err != nil {
 		return false
 	}
@@ -367,12 +367,13 @@ func matchGenre(genres []string, op, value string) bool {
 func matchDateAdded(series store.Series, op, valueStr string) bool {
 	switch op {
 	case "within_days":
-		days, err := strconv.Atoi(valueStr)
-		if err != nil {
+		days, err := strconv.Atoi(strings.TrimSpace(valueStr))
+		if err != nil || series.CreatedAt.Unix() <= 0 { // nobody knows when it came
 			return false
 		}
-		// Not UpdatedAt: a scan or a new cover changes that.
-		return time.Since(series.CreatedAt) <= time.Duration(days)*24*time.Hour
+		// Not UpdatedAt: a scan or a new cover changes that. In days and not as a
+		// Duration, which has no room for 300 years of them.
+		return time.Since(series.CreatedAt).Hours()/24 <= float64(days)
 	default:
 		return false
 	}

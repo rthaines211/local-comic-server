@@ -10,6 +10,8 @@ import (
 	"syscall"
 
 	"github.com/mattn/go-sqlite3"
+
+	"github.com/rthaines211/gutter-server/store"
 )
 
 // stopPrefix starts the last line of a server that can't go on. The Mac app
@@ -33,6 +35,11 @@ func stop(plain, what string, err error) {
 func knownReason(err error) string {
 	var lite sqlite3.Error
 	isLite := errors.As(err, &lite)
+	var newer store.NewerLibrary
+	if errors.As(err, &newer) {
+		return "A newer LCS" + newerVersion(newer) + " used this library last. This older one changed nothing. " +
+			"Install the newer LCS again, or restore the copy from before the update: gutter-before-update in the folder db-backups."
+	}
 	switch {
 	case errors.Is(err, syscall.ENOSPC), errors.Is(err, syscall.EDQUOT), isLite && lite.Code == sqlite3.ErrFull,
 		// Some callers pass only the words on.
@@ -48,6 +55,14 @@ func knownReason(err error) string {
 	return ""
 }
 
+// newerVersion names it, when it said.
+func newerVersion(n store.NewerLibrary) string {
+	if n.Version == "" || n.Version == "dev" {
+		return ""
+	}
+	return " (" + n.Version + ")"
+}
+
 // inFolder names where, when the error knows.
 func inFolder(err error) string {
 	var p *fs.PathError
@@ -55,6 +70,14 @@ func inFolder(err error) string {
 		return " (" + p.Path + ")"
 	}
 	return ""
+}
+
+// stopPort is stop for a port that can't be used: "not allowed" is about the
+// port then, not a file.
+func stopPort(port int, err error) {
+	log.Printf("server failed: %v", err)
+	log.Print(stopPrefix + portReason(port, err))
+	os.Exit(1)
 }
 
 // portReason is why the server can't listen on port.

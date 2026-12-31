@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -44,7 +45,7 @@ func main() {
 	// Tee the logger into a ring the admin API serves; before config.Load so
 	// startup lines are captured.
 	serverLog := admin.NewLineRing(1000)
-	log.SetOutput(io.MultiWriter(os.Stderr, serverLog))
+	log.SetOutput(io.MultiWriter(admin.Stderr, serverLog))
 
 	configPath := flag.String("config", "config.yaml", "path to config file")
 	var bookmarks stringList
@@ -55,7 +56,12 @@ func main() {
 	backup := flag.String("backup", "", "write a copy of the library to this `file` and stop; the server may be running")
 	restore := flag.String("restore", "", "put this `file`, made with -backup, in the place of the library and stop; the server may not be running. The library it replaces is kept")
 	backupPlaces := flag.Bool("backup-places", false, "with -restore: go back to the backup's reading places too, also where newer ones are known")
+	version := flag.Bool("version", false, "say which version this is and stop")
 	flag.Parse()
+	if *version {
+		fmt.Println(admin.Version)
+		return
+	}
 
 	if *mcpMode {
 		// Before anything loads a config, opens a database or listens:
@@ -75,12 +81,17 @@ func main() {
 		return
 	}
 
+	store.ProgramVersion = admin.Version
 	limitMemory()
 	go giveMemoryBack()
 
 	cfg, err := config.Load(*configPath)
 	if err != nil {
 		stop(reasonSettings, "failed to load config", err)
+	}
+	inApp := os.Getenv("LCS_APP") == "1"
+	if inApp {
+		admin.Stderr.KeepSmall(filepath.Join(cfg.Dir(), "helper.log")) // where the app puts what this says
 	}
 	if *backup != "" || *restore != "" {
 		said, err := runBackup(cfg, *backup, *restore, *backupPlaces, time.Now())
@@ -125,6 +136,14 @@ func main() {
 	if cfg.GuestPassword != "" && cfg.GuestPassword == cfg.Password {
 		log.Printf("WARNING: the guest password is the same as the full one, so guests can change the library: use another")
 	}
+
+	// Before anything of the library is read: a second LCS on the same one must
+	// leave before it touches the data of the first.
+	listener, err := net.Listen("tcp", fmt.Sprintf(":%d", cfg.Port))
+	if err != nil {
+		stopPort(cfg.Port, err)
+	}
+	ready := answerStarting(listener)
 
 	// Skip directory validation — NAS may be slow/offline.
 	// The scanner will handle missing dirs gracefully.
@@ -303,7 +322,7 @@ func main() {
 	}
 	scanState.Events = adm.Events
 	adm.Config = cfg
-	adm.InApp = os.Getenv("LCS_APP") == "1"
+	adm.InApp = inApp
 	adm.ServerLog = serverLog
 	adm.Match = matchRunner
 	adm.DataFile = dataFile
@@ -470,22 +489,18 @@ func main() {
 		}
 	}
 
-	addr := fmt.Sprintf(":%d", cfg.Port)
-	log.Printf("LCS (gutter) starting on %s", addr)
+	log.Printf("LCS %s starting on :%d", admin.Version, cfg.Port)
 	log.Printf("serving comics from: %v", cfg.ComicDirs)
 
 	httpServer := &http.Server{
-		Addr:         addr,
 		Handler:      srv.NewRouter(),
 		ReadTimeout:  15 * time.Second,
 		WriteTimeout: 5 * time.Minute, // large comic pages/downloads
 		IdleTimeout:  120 * time.Second,
 	}
-	if err := httpServer.ListenAndServe(); err != nil {
-		// Not stop: "not allowed" is about the port here, not a file.
-		log.Printf("server failed: %v", err)
-		log.Print(stopPrefix + portReason(cfg.Port, err))
-		os.Exit(1)
+	ready()
+	if err := httpServer.Serve(listener); err != nil {
+		stopPort(cfg.Port, err)
 	}
 }
 

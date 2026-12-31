@@ -51,17 +51,18 @@ func TestStopReasonIsTheLastLine(t *testing.T) {
 
 	for name, c := range map[string]struct {
 		db, password string
+		port         int
 		want         string
 	}{
-		"port":     {"gutter.db", "pw", fmt.Sprintf("Another app uses port %d.", taken)},
-		"library":  {"dir.db", "pw", "library file"},
-		"password": {"gutter.db", "", "no password"},
+		"port":     {"gutter.db", "pw", taken, fmt.Sprintf("Another app uses port %d.", taken)},
+		"library":  {"dir.db", "pw", 0, "library file"},
+		"password": {"gutter.db", "", taken, "no password"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
 			os.Mkdir(filepath.Join(dir, "comics"), 0o755)
 			os.MkdirAll(filepath.Join(dir, "dir.db"), 0o755)
-			cfg := fmt.Sprintf("port: %d\ndb_path: %q\ncomic_dirs: [%q]\n", taken, filepath.Join(dir, c.db), filepath.Join(dir, "comics"))
+			cfg := fmt.Sprintf("port: %d\ndb_path: %q\ncomic_dirs: [%q]\n", c.port, filepath.Join(dir, c.db), filepath.Join(dir, "comics"))
 			os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(cfg), 0o600)
 			cmd := exec.Command(bin, "-config", filepath.Join(dir, "config.yaml"))
 			cmd.Env = append(os.Environ(), "GUTTER_PASSWORD="+c.password)
