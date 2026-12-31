@@ -23,6 +23,7 @@ const (
 	TooLarge    = "too_large"
 	Unsupported = "unsupported" // packed in a way nothing here reads
 	Slow        = "slow"        // gave up on it; it may work another time
+	Incomplete  = "incomplete"  // cut off: some pages are missing, the others open
 )
 
 var (
@@ -31,6 +32,9 @@ var (
 	ErrTooLarge    = errors.New("too large")
 	ErrUnsupported = errors.New("packed in a way that can't be read")
 	ErrSlow        = errors.New("took too long")
+	ErrIncomplete  = errors.New("cut off, so pages are missing")
+
+	errDamagedPage = errors.New("damaged page")
 
 	errPDFEngine = errors.New("starting pdfium") // not the file's fault
 )
@@ -46,7 +50,7 @@ func Problem(path string, err error) string {
 	if fi, serr := os.Stat(path); serr == nil && fi.Size() == 0 {
 		return Empty
 	}
-	if p := problemOf(err); p != Damaged {
+	if p := problemOf(err); p != Damaged || errors.Is(err, errDamagedPage) {
 		return p
 	}
 	if deeper := lookDeeper(path); deeper != nil {
@@ -74,6 +78,8 @@ func problemOf(err error) string {
 		return TooLarge
 	case is(ErrSlow):
 		return Slow
+	case is(ErrIncomplete):
+		return Incomplete
 	case is(ErrUnsupported, ErrEPUBText, zip.ErrAlgorithm, rardecode.ErrMultiVolume, rardecode.ErrUnsupportedDecoder,
 		rardecode.ErrUnknownDecoder, rardecode.ErrUnknownVersion, rardecode.ErrUnknownEncryptMethod):
 		return Unsupported
@@ -92,12 +98,12 @@ func lookDeeper(path string) error {
 	case is7z:
 		return check7zHeader(path)
 	case isZip:
-		zr, err := zip.OpenReader(path)
+		zr, err := openZip(path)
 		if err != nil {
 			return err
 		}
 		defer zr.Close()
-		if f := firstZipPage(&zr.Reader); f != nil {
+		if f := firstZipPage(zr.Reader); f != nil {
 			return zipPageProblem(f)
 		}
 	}
@@ -121,8 +127,8 @@ func findLock(path string) error {
 	case isRAR4:
 		err = listRAR(path, func(h *rardecode.FileHeader) bool { return isImageName(h.Name) && !isMacJunk(h.Name) })
 	case isZip:
-		if zr, zerr := zip.OpenReader(path); zerr == nil {
-			if f := firstZipPage(&zr.Reader); f != nil && f.Flags&1 != 0 {
+		if zr, zerr := openZip(path); zerr == nil {
+			if f := firstZipPage(zr.Reader); f != nil && f.Flags&1 != 0 {
 				err = ErrLocked
 			}
 			zr.Close()
@@ -146,6 +152,10 @@ func listRAR(path string, enough func(*rardecode.FileHeader) bool) (err error) {
 		return err
 	}
 	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return err
+	}
 	r, err := rardecode.NewReader(f, rardecode.MaxDictionarySize(maxRARDictionary))
 	if err != nil {
 		return err
@@ -153,6 +163,10 @@ func listRAR(path string, enough func(*rardecode.FileHeader) bool) (err error) {
 	for {
 		h, err := r.Next()
 		if err == io.EOF {
+			// Skipping the last file goes past the end when it is cut off.
+			if at, err := f.Seek(0, io.SeekCurrent); err == nil && at > fi.Size() {
+				return io.ErrUnexpectedEOF
+			}
 			return nil
 		}
 		if err != nil {
@@ -245,16 +259,20 @@ func inspectZip(path string) ([]byte, error) {
 	if len(r.pages) == 0 {
 		return r.comicXML, ErrEmpty
 	}
-	return r.comicXML, zipPageProblem(r.pages[0])
+	if err := zipPageProblem(r.pages[0]); err != nil {
+		return r.comicXML, err
+	}
+	if r.Incomplete() {
+		return r.comicXML, ErrIncomplete
+	}
+	return r.comicXML, nil
 }
 
 func inspectUnpacked(path string) ([]byte, error) {
 	var info []byte
 	hasInfo, pages := false, 0
-	// An end that is missing keeps a RAR 5 or a CBT from opening, so those are
-	// gone through; unarr takes what it gets.
-	f := formatOf(path)
-	toTheEnd := f == isRAR5 || f == isTar
+	// To the end, to see whether it is there. A 7z doesn't open without it.
+	toTheEnd := formatOf(path) != is7z
 	err := walkCBR(path, func(name string, write func(io.Writer) error) error {
 		switch {
 		case isComicInfo(name) && !hasInfo:
@@ -275,6 +293,16 @@ func inspectUnpacked(path string) ([]byte, error) {
 		}
 		return nil
 	})
+	if errors.Is(err, ErrIncomplete) {
+		if pages > 1 {
+			return info, err
+		}
+		// The one page there can be cut off itself.
+		if _, _, _, err := walkPages(path, func(_ string, _ bool, write func(io.Writer) error) error { return write(io.Discard) }); err != nil {
+			return info, err
+		}
+		return info, err
+	}
 	if err != nil && !errors.Is(err, errFound) {
 		return info, err
 	}

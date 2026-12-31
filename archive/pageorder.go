@@ -1,7 +1,7 @@
 package archive
 
 import (
-	"archive/zip"
+	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -20,7 +20,7 @@ func ImageEntryNames(path string) ([]string, error) {
 		if !IsCBZ(path) {
 			return nil, nil // didn't open when pages were numbered another way
 		}
-		zr, err := zip.OpenReader(path)
+		zr, err := openZip(path)
 		if err != nil {
 			return nil, err
 		}
@@ -29,10 +29,10 @@ func ImageEntryNames(path string) ([]string, error) {
 			all = append(all, f.Name)
 		}
 	case ".cbr":
-		if err := walkCBR(path, func(name string, _ func(io.Writer) error) error {
+		if err := orIncomplete(walkCBR(path, func(name string, _ func(io.Writer) error) error {
 			all = append(all, name)
 			return nil
-		}); err != nil {
+		})); err != nil {
 			return nil, err
 		}
 	case ".pdf", ".epub", ".cb7", ".cbt":
@@ -47,6 +47,44 @@ func ImageEntryNames(path string) ([]string, error) {
 		}
 	}
 	return names, nil
+}
+
+// PageNames lists the names a comic's pages have in its file, in the order they
+// are shown. nil for a PDF or an ePUB, where the order isn't theirs.
+func PageNames(path string) ([]string, error) {
+	f := formatOf(path)
+	switch {
+	case f.unpacks(path):
+		var names []string
+		err := walkCBR(path, func(name string, _ func(io.Writer) error) error {
+			if isImageName(name) && !isMacJunk(name) {
+				names = append(names, name)
+			}
+			return nil
+		})
+		if errors.Is(err, ErrIncomplete) { // the last page may be cut off, and isn't shown then
+			names = nil
+			var n int
+			if n, _, _, err = walkPages(path, func(name string, info bool, write func(io.Writer) error) error {
+				if !info {
+					names = append(names, name)
+				}
+				return write(io.Discard)
+			}); err == nil {
+				names = names[:n]
+			}
+		}
+		sort.SliceStable(names, func(i, j int) bool { return PageLess(names[i], names[j]) })
+		return names, err
+	case f == isZip:
+		r, err := OpenCBZ(path)
+		if err != nil {
+			return nil, err
+		}
+		defer r.Close()
+		return r.PageNames(), nil
+	}
+	return nil, nil
 }
 
 // PageOrderMap returns m with m[old] = new: old is a page's index in the
@@ -82,7 +120,7 @@ func OldPageMap(path string) ([]int, error) {
 	case isPDF, isEPUB, unknown:
 		return nil, nil
 	case isZip:
-		zr, err := zip.OpenReader(path)
+		zr, err := openZip(path)
 		if err != nil {
 			return nil, err
 		}
@@ -91,10 +129,10 @@ func OldPageMap(path string) ([]int, error) {
 			add(f.Name)
 		}
 	default:
-		if err := walkCBR(path, func(name string, _ func(io.Writer) error) error {
+		if err := orIncomplete(walkCBR(path, func(name string, _ func(io.Writer) error) error {
 			add(name)
 			return nil
-		}); err != nil {
+		})); err != nil {
 			return nil, err
 		}
 	}

@@ -3,6 +3,7 @@ package server
 import (
 	"fmt"
 	"log"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -67,6 +68,7 @@ func readDetails(st *store.Store, atOnce int, stop func() bool) error {
 	begin := 0
 	for _, sr := range unread {
 		details := map[string]store.FileDetails{}
+		var pages []func()
 		for i, iss := range sr.Issues {
 			turn := begin + i
 			root, path := comics[turn].root, comics[turn].path
@@ -86,6 +88,11 @@ func readDetails(st *store.Store, atOnce int, stop func() bool) error {
 				continue // asked again after the next scan
 			}
 			failures[root] = 0
+			if d.Problem == "" || d.Problem == archive.Incomplete {
+				pages = append(pages, func() {
+					notePages(st, iss.ID, path, statStamp(path), d.Problem == archive.Incomplete)
+				})
+			}
 			details[iss.ID] = d // only its Problem, for a damaged comic, until it changes
 			if d.Problem != "" {
 				log.Printf("details: %s: %s", path, problemText(d.Problem, path))
@@ -100,11 +107,43 @@ func readDetails(st *store.Store, atOnce int, stop func() bool) error {
 				return err
 			}
 		}
+		for _, note := range pages { // now that each comic has a row
+			note()
+		}
 		if stop() {
 			return nil
 		}
 	}
 	return nil
+}
+
+// notePages is told about each comic whose file was opened: stamp is the file,
+// and incomplete whether it was cut off. When it was at an earlier look, the
+// reading place, bookmarks and chapters move to where the same pages are now.
+func notePages(st *store.Store, id, path string, stamp store.FileStamp, incomplete bool) {
+	was, err := st.PartialPages(id)
+	if err == nil && (len(was.Names) == 0 && !incomplete || was.FileStamp == stamp) {
+		return
+	}
+	now := store.PartialPages{FileStamp: stamp}
+	if err == nil {
+		now.Names, err = archive.PageNames(path)
+	}
+	// Fewer pages than before is a new copy that is still coming in.
+	if err == nil && len(now.Names) > 0 && (!incomplete || len(now.Names) >= len(was.Names)) {
+		err = st.SetPartialPages(id, was, now, incomplete)
+	}
+	if err != nil {
+		log.Printf("pages of %s: %v", path, err)
+	}
+}
+
+// statStamp is the state of a comic's file, as a scan notes it.
+func statStamp(path string) (f store.FileStamp) {
+	if fi, err := os.Stat(path); err == nil {
+		f.Size, f.MTime = fi.Size(), fi.ModTime().UnixMilli()
+	}
+	return f
 }
 
 // DetailsReader reads in the background what scans leave, and at the start what
