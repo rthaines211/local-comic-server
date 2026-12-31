@@ -14,6 +14,13 @@
   name, file names from your pattern, and organizing, like any other. The series
   in folders inside it keep everything too. A folder you added to LCS yourself, or
   that has one inside it, is never renamed.
+- **Why a comic isn't in the library.** Ask with a file's path and LCS says why
+  it isn't listed, and what to do: wrong kind of file, in a hidden folder, the
+  same issue as another file, and so on. It works for a whole folder too. See
+  [Why a comic isn't in the library](docs/CONFIG.md#why-a-comic-isnt-in-the-library).
+- **What a scan found.** `/library/refresh/status` counts the series and comics
+  that came and left in the last scan, and gives a reason for each folder that
+  had to be skipped.
 - **Comics that were cut off open.** A CBZ, CBR or CBT whose download stopped
   halfway shows the pages that arrived in full, and is listed as incomplete
   instead of damaged. Put the complete file in its place and your reading place,
