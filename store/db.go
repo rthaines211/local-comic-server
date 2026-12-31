@@ -12,6 +12,7 @@ import (
 )
 
 type Store struct {
+	path    string // of the library file
 	db      *sql.DB
 	aliases atomic.Pointer[map[string]string] // as read by Aliases
 	damage  atomic.Pointer[Notice]            // found by checkLibrary
@@ -64,7 +65,7 @@ func openStore(dbPath string, copyOnUpdate bool) (*Store, error) {
 		return nil, openProblem(dbPath, "running migrations", err)
 	}
 
-	return &Store{db: db}, nil
+	return &Store{db: db, path: dbPath}, nil
 }
 
 // keepCopyOnUpdate runs backupBeforeUpdate for this build and logs what it did.

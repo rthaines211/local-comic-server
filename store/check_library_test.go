@@ -135,3 +135,27 @@ func TestFinishLeavesOneFile(t *testing.T) {
 		t.Errorf("%q %v", note, err)
 	}
 }
+
+// Whoever closes last may leave the -wal file as it is, because another was
+// closing too. The library is one file all the same.
+func TestFinishTidiesAfterAnotherConnection(t *testing.T) {
+	path := t.TempDir() + "/gutter.db"
+	s, err := NewStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := NewStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	if err := s.AddPipelinePending("a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Finish(5 * time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Stat(path + "-wal"); err == nil && fi.Size() > 0 {
+		t.Errorf("%d bytes are in the -wal file", fi.Size())
+	}
+}

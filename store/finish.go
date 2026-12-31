@@ -1,7 +1,9 @@
 package store
 
 import (
+	"database/sql"
 	"errors"
+	"os"
 	"time"
 )
 
@@ -19,6 +21,9 @@ func (s *Store) Finish(within time.Duration) error {
 		for s.db.Stats().OpenConnections > 0 { // each is closed when its work is done
 			time.Sleep(2 * time.Millisecond)
 		}
+		if err == nil {
+			err = intoOneFile(s.path)
+		}
 		done <- err
 	}()
 	select {
@@ -27,4 +32,26 @@ func (s *Store) Finish(within time.Duration) error {
 	case <-time.After(within):
 		return ErrStillInUse
 	}
+}
+
+// intoOneFile moves what is left in the -wal file into the library. Closing does
+// that by itself, except when two connections close at the same moment: then each
+// leaves it to the other.
+func intoOneFile(path string) error {
+	if fi, err := os.Stat(path + "-wal"); err != nil || fi.Size() == 0 {
+		return nil
+	}
+	db, err := sql.Open(libraryDriver, fileURI(path)+"?mode=rw&_busy_timeout=1000")
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	var busy, pages, moved int
+	if err := db.QueryRow(`PRAGMA wal_checkpoint(TRUNCATE)`).Scan(&busy, &pages, &moved); err != nil {
+		return err
+	}
+	if busy != 0 {
+		return ErrStillInUse
+	}
+	return nil
 }
