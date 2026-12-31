@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/rthaines211/gutter-server/archive"
+	"github.com/rthaines211/gutter-server/incloud"
 	"github.com/rthaines211/gutter-server/store"
 )
 
@@ -114,6 +115,9 @@ func (s *Server) serveNewCover(w http.ResponseWriter, r *http.Request, name, pat
 // comicCover makes a comic's cover and leaves the comic closed, unless someone
 // is reading it.
 func comicCover(path string) (coverPicture, error) {
+	if incloud.Only(path) {
+		return coverPicture{}, incloud.Err // a shelf of covers would download them all
+	}
 	stamp := comicStamp(path) // before it is read
 	var src coverSource
 	file := fileStamp(path)
@@ -158,6 +162,9 @@ func seriesCover(paths []string) (coverPicture, error) {
 		cover, err := comicCover(path)
 		if cover.made {
 			if i > 0 {
+				if errors.Is(firstErr, incloud.Err) {
+					stamp += forNow
+				}
 				_, picture := splitNote(cover.data)
 				cover.data = withNote(picture, coverNote(stamp))
 				log.Printf("cover of %s: from %s, because the first comic gives none: %v", filepath.Base(filepath.Dir(path)), filepath.Base(path), firstErr)
@@ -173,6 +180,10 @@ func seriesCover(paths []string) (coverPicture, error) {
 	}
 	return first, firstErr
 }
+
+// forNow ends the stamp of a cover from another comic than the first, because that
+// one is only in a cloud.
+const forNow = " for now"
 
 // fileIsBad reports whether a comic gave err because of its own file.
 func fileIsBad(path string, err error) bool {
@@ -326,7 +337,7 @@ func (k *CoverKeeper) makeSeries() {
 		}
 		name := store.CoverFile("series", sr.ID)
 		note, had := noteOf(k.file(name))
-		if len(files) == 0 || upToDate(note, stamp) || stamp != "" && k.gaveUp[sr.ID] == stamp {
+		if len(files) == 0 || upToDate(note, stamp) || stamp != "" && note == coverNote(stamp+forNow) && incloud.Only(comicPaths(sr, files)[0]) || stamp != "" && k.gaveUp[sr.ID] == stamp {
 			continue
 		}
 		if !k.free() {
@@ -338,7 +349,7 @@ func (k *CoverKeeper) makeSeries() {
 		}
 		delete(k.gaveUp, sr.ID)
 		changed, err := k.make(name, func() (coverPicture, error) { return coverOf(sr, paths) })
-		if err != nil && stamp != "" && fileIsBad(paths[0], err) {
+		if err != nil && stamp != "" && fileIsBad(paths[0], err) && !errors.Is(err, incloud.Err) {
 			k.gaveUp[sr.ID] = stamp
 		}
 		if changed {

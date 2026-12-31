@@ -4,6 +4,16 @@
 
 ### New
 
+- **Comics that iCloud keeps off your Mac are named, and never downloaded by a
+  scan.** LCS lists them, says which folder they are in and what to do in Finder, and
+  downloads one when someone opens it. Before, one scan could fetch a whole library.
+  Dropbox, OneDrive and Google Drive on a Mac work the same.
+- **LCS for Mac comes back by itself after a crash.** Quitting it still quits it.
+- **Easier on a Mac's battery and drives.** The scan by the clock waits until the Mac
+  is plugged in. While macOS says that nothing changed on its own disks, one scan a day
+  is enough, so an external drive nobody reads from can sleep.
+- **Time Machine skips covers and unpacked pages,** which LCS makes again by itself.
+  The library and its settings are still backed up.
 - **The Docker server runs as you, if you say who that is.** Set `PUID` and `PGID` and
   LCS gives up its full rights at the start; its files are yours, and your comics keep
   their owner. A setup from before goes on as it was until you set them

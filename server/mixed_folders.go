@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/rthaines211/gutter-server/archive"
+	"github.com/rthaines211/gutter-server/incloud"
 	"github.com/rthaines211/gutter-server/match/parse"
 	"github.com/rthaines211/gutter-server/metadata"
 	"github.com/rthaines211/gutter-server/store"
@@ -113,6 +114,9 @@ func seriesTag(path string) (series string, read bool) {
 	stamp := fmt.Sprintf("%d|%d", fi.Size(), fi.ModTime().UnixNano())
 	if v, ok := seriesTags.Load(path); ok && v.(tagRead).stamp == stamp {
 		return v.(tagRead).series, true
+	}
+	if incloud.OnlyThere(path, fi) {
+		return "", false
 	}
 	type result struct {
 		series string

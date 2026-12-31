@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/rthaines211/gutter-server/config"
@@ -172,4 +173,54 @@ func TestSchedulerQuietHours(t *testing.T) {
 			t.Errorf("%s: due in %v", c.what, got)
 		}
 	}
+}
+
+func TestSchedulerHoldsOff(t *testing.T) {
+	now := time.Now()
+	last := now.Add(-time.Hour)
+	battery, unchanged := false, false
+	s := NewScheduler(nil)
+	s.LastScan = func() time.Time { return last }
+	s.OnBattery = func() bool { return battery }
+	s.Unchanged = func() bool { return unchanged }
+	check := func(what string, scans bool) {
+		t.Helper()
+		if got := s.holdOff(now) == 0; got != scans {
+			t.Errorf("%s: scans %v", what, got)
+		}
+	}
+	check("plugged in", true)
+	battery = true
+	check("on battery", false)
+	battery = false
+	check("plugged in again", true)
+	unchanged = true
+	check("nothing changed", false)
+	last = now.Add(-25 * time.Hour)
+	check("nothing changed for a day", true)
+	battery = true
+	check("a day later, on battery", false)
+}
+
+// A scan that came due on battery starts once there is power.
+func TestSchedulerCatchesUp(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var battery atomic.Bool
+		battery.Store(true)
+		scans := atomic.Int32{}
+		s := NewScheduler(func() { scans.Add(1) })
+		s.OnBattery = battery.Load
+		s.Start("30m")
+		time.Sleep(5 * time.Hour)
+		if scans.Load() != 0 {
+			t.Errorf("%d scans on battery", scans.Load())
+		}
+		battery.Store(false)
+		time.Sleep(lookEvery + time.Second)
+		if scans.Load() != 1 {
+			t.Errorf("%d scans after plugging in", scans.Load())
+		}
+		s.Stop()
+		time.Sleep(time.Minute)
+	})
 }

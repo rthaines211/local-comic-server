@@ -11,6 +11,7 @@ import (
 
 	"github.com/rthaines211/gutter-server/archive"
 	"github.com/rthaines211/gutter-server/comicvine"
+	"github.com/rthaines211/gutter-server/incloud"
 	"github.com/rthaines211/gutter-server/match/parse"
 	"github.com/rthaines211/gutter-server/metadata"
 	"github.com/rthaines211/gutter-server/store"
@@ -53,6 +54,9 @@ func PlanFor(st *store.Store, comicID string) (*Plan, error) {
 
 	// PDFs and ePUBs have no ComicInfo.xml — DB-only metadata is the whole story
 	// for them. An ePUB must not fall through: converting it deletes the book.
+	if incloud.Only(p.path) {
+		return nil, fmt.Errorf("this comic is only in %s. Download it in Finder first", incloud.Name(p.path))
+	}
 	if !archive.CanHoldDetails(p.path) {
 		p.Kept = "A PDF or ePUB has no place for these details."
 		return p, nil

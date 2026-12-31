@@ -338,6 +338,10 @@ func (s *Server) HandleDownloadComic(w http.ResponseWriter, r *http.Request) {
 		contentType = "application/epub+zip"
 	}
 
+	if err := bringHere(absPath); err != nil {
+		s.writeNotOpened(w, absPath, err)
+		return
+	}
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Content-Length", fmt.Sprintf("%d", info.Size()))
 	w.Header().Set("Content-Disposition", saveAs(filepath.Base(absPath)))

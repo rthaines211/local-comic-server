@@ -3,6 +3,7 @@ package server
 import (
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -22,6 +23,8 @@ type ChangeWatch struct {
 	longest time.Duration // from the first change
 	retry   time.Duration // after a scan that couldn't start
 
+	unseen atomic.Bool // see Unseen
+
 	mu      sync.Mutex
 	first   time.Time // the first change no scan has seen; zero: none
 	last    time.Time
@@ -31,7 +34,23 @@ type ChangeWatch struct {
 }
 
 func NewChangeWatch(scan, on func() bool) *ChangeWatch {
-	return &ChangeWatch{scan: scan, on: on, quiet: 5 * time.Second, longest: 30 * time.Second, retry: 5 * time.Second}
+	c := &ChangeWatch{scan: scan, on: on, quiet: 5 * time.Second, longest: 30 * time.Second, retry: 5 * time.Second}
+	c.unseen.Store(true) // nobody told of what changed before the start
+	return c
+}
+
+// Unseen reports whether something may have changed that no scan has seen.
+func (c *ChangeWatch) Unseen() bool { return c.unseen.Load() }
+
+// Scanning is told that a scan of everything starts, and calls what it returns
+// with whether that went well.
+func (c *ChangeWatch) Scanning() (ended func(well bool)) {
+	c.unseen.Store(false)
+	return func(well bool) {
+		if !well {
+			c.unseen.Store(true)
+		}
+	}
 }
 
 // scanShare: a scan that took t is followed by a pause of scanShare*t.
@@ -39,6 +58,7 @@ const scanShare = 4
 
 // Changed is told that something in a comics folder changed.
 func (c *ChangeWatch) Changed() {
+	c.unseen.Store(true)
 	if !c.on() {
 		return
 	}

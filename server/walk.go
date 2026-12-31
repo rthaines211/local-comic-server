@@ -90,6 +90,7 @@ type libraryWalk struct {
 	unfollowed func(dir string, err error)
 
 	following bool // a link
+	linked    bool // a folder outside the library was gone through
 
 	links []string            // found on the way, to be followed at the end
 	files []string            // the ones that can be Finder aliases
@@ -164,6 +165,7 @@ func (w *libraryWalk) follow() {
 			continue
 		}
 		if w.enter(link, filepath.Base(link)) {
+			w.linked = true
 			w.folder(link, real)
 		}
 	}
