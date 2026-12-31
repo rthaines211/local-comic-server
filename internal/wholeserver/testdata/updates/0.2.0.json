@@ -1,0 +1,907 @@
+{
+ "Answers": {
+  "/collections": [
+   {
+    "color": "#112233",
+    "created_at": "2026-12-31T19:20:03Z",
+    "icon": "star",
+    "id": 1,
+    "name": "Favourites",
+    "position": 0,
+    "series_ids": [
+     "batman-annual-2016",
+     "naruto",
+     "hellboy-1994",
+     "ast-rix",
+     "one-piece",
+     "saga-2012"
+    ],
+    "updated_at": "2026-12-31T19:20:03Z"
+   },
+   {
+    "color": "#112233",
+    "created_at": "2026-12-31T19:20:03Z",
+    "icon": "star",
+    "id": 2,
+    "name": "For the kids",
+    "position": 1,
+    "series_ids": [
+     "one-piece",
+     "ast-rix",
+     "hellboy-1994",
+     "naruto",
+     "batman-annual-2016"
+    ],
+    "updated_at": "2026-12-31T19:20:03Z"
+   }
+  ],
+  "/page-flags": [
+   {
+    "comic_id": "T2RkIFBhZ2VzL09kZCBQYWdlcyAwMDEuY2J6",
+    "flagged_at": 1798744804,
+    "page": 2,
+    "path": "Odd Pages/Odd Pages 001.cbz",
+    "reason": "panel_missing",
+    "zoom": "panels"
+   }
+  ],
+  "/presets": [
+   {
+    "builtin": false,
+    "created_at": "2026-12-31T19:20:03Z",
+    "device_id": "ipad-1",
+    "id": 1,
+    "name": "Night",
+    "page_animation": "fade",
+    "page_fit": "fitWidth",
+    "reading_direction": "rtl",
+    "reading_mode": "scroll",
+    "tap_zones": true,
+    "theme": "black",
+    "volume_keys": false,
+    "zoom_lock": true
+   }
+  ],
+  "/queues": [
+   {
+    "color": "#445566",
+    "created_at": "2026-12-31T19:20:03Z",
+    "icon": "bolt",
+    "id": "queue-1",
+    "name": "Next up",
+    "position": 0,
+    "series_ids": [
+     "ast-rix",
+     "saga-2012",
+     "one-piece"
+    ],
+    "updated_at": "2026-12-31T19:20:03Z"
+   },
+   {
+    "color": "#445566",
+    "created_at": "2026-12-31T19:20:03Z",
+    "icon": "bookmark",
+    "id": "queue-2",
+    "name": "Someday",
+    "position": 1,
+    "series_ids": [
+     "hellboy-1994"
+    ],
+    "updated_at": "2026-12-31T19:20:03Z"
+   }
+  ],
+  "/reading": {
+   "in_progress": [
+    {
+     "comic_id": "U2FnYSAoMjAxMikvU2FnYSAwMDIgKDIwMTIpLmNieg",
+     "current_page": 3,
+     "series_id": "saga-2012",
+     "total_pages": 6,
+     "updated_at": "2026-12-31T19:20:03Z"
+    },
+    {
+     "comic_id": "QmF0bWFuICgyMDE2KS9CYXRtYW4gMDAxICgyMDE2KS5jYno",
+     "current_page": 1,
+     "series_id": "batman-2016",
+     "total_pages": 6,
+     "updated_at": "2026-12-31T19:20:03Z"
+    },
+    {
+     "comic_id": "T25lIFBpZWNlL09uZSBQaWVjZSB2MDEuY2J6",
+     "current_page": 4,
+     "series_id": "one-piece",
+     "total_pages": 6,
+     "updated_at": "2026-12-31T19:20:03Z"
+    },
+    {
+     "comic_id": "QXN0w6lyaXgvQXN0w6lyaXggMDEgLSBMZSBHYXVsb2lzLmNieg",
+     "current_page": 2,
+     "series_id": "ast-rix",
+     "total_pages": 6,
+     "updated_at": "2026-12-31T19:20:03Z"
+    },
+    {
+     "comic_id": "T2RkIFBhZ2VzL09kZCBQYWdlcyAwMDEuY2J6",
+     "current_page": 4,
+     "series_id": "odd-pages",
+     "total_pages": 6,
+     "updated_at": "2026-12-31T19:20:03Z"
+    },
+    {
+     "comic_id": "T2RkIFBhZ2VzL09kZCBQYWdlcyAwMDIuY2J6",
+     "current_page": 3,
+     "series_id": "odd-pages",
+     "total_pages": 6,
+     "updated_at": "2026-12-31T19:20:03Z"
+    },
+    {
+     "comic_id": "T2RkIFBhZ2VzL09kZCBQYWdlcyAwMDMuY2J6",
+     "current_page": 2,
+     "series_id": "odd-pages",
+     "total_pages": 4,
+     "updated_at": "2026-12-31T19:20:03Z"
+    },
+    {
+     "comic_id": "T2RkIE5hbWVzL09kZCBOYW1lcyAxLk1VLmNieg",
+     "current_page": 5,
+     "series_id": "odd-names",
+     "total_pages": 6,
+     "updated_at": "2026-12-31T19:20:03Z"
+    },
+    {
+     "comic_id": "SGVsbGJveSAoMTk5NCkvSGVsbGJveSAwMDEuY2J6",
+     "current_page": 2,
+     "series_id": "hellboy-1994",
+     "total_pages": 6,
+     "updated_at": "2026-12-31T19:20:03Z"
+    }
+   ]
+  },
+  "/rename-templates": {
+   "templates": {
+    "annual": "{series} Annual #{number:03} ({year})",
+    "default": "{series} #{number:03}",
+    "hc": "{series} Vol. {number} - {title} ({year})",
+    "omnibus": "{series} Omnibus Vol. {number} - {title} ({year})",
+    "one-shot": "{series} #{number:03} ({year})",
+    "single": "{series} {number:03}",
+    "tpb": "{series} Vol. {number} - {title} ({year})"
+   }
+  },
+  "/settings": {
+   "bubble_zoom": false,
+   "device_id": "ipad-1",
+   "keep_screen_on": true,
+   "page_animation": "none",
+   "page_fit": "fitHeight",
+   "panel_dim": false,
+   "reading_direction": "rtl",
+   "reading_mode": "page",
+   "sleep_timer_min": 0,
+   "sleep_warning_sec": 60,
+   "tap_zone_layout": "standard",
+   "tap_zones": true,
+   "theme": "black",
+   "volume_keys": true,
+   "zoom_lock": false,
+   "zoom_mode": "off"
+  },
+  "/smart-filters": [
+   {
+    "color": "#64B5F6",
+    "conditions": "[{\"field\":\"status\",\"op\":\"eq\",\"value\":\"in_progress\"}]",
+    "created_at": "2026-12-31T19:20:03Z",
+    "icon": "filter_list",
+    "id": 1,
+    "name": "Half read",
+    "position": 0,
+    "updated_at": "2026-12-31T19:20:03Z"
+   },
+   {
+    "color": "#64B5F6",
+    "conditions": "[{\"field\":\"writer\",\"op\":\"contains\",\"value\":\"oda\"}]",
+    "created_at": "2026-12-31T19:20:03Z",
+    "icon": "filter_list",
+    "id": 2,
+    "name": "By Oda",
+    "position": 1,
+    "updated_at": "2026-12-31T19:20:03Z"
+   },
+   {
+    "color": "#64B5F6",
+    "conditions": "[{\"field\":\"publisher\",\"op\":\"eq\",\"value\":\"Image\"},{\"field\":\"year\",\"op\":\"gte\",\"value\":\"2012\"}]",
+    "created_at": "2026-12-31T19:20:03Z",
+    "icon": "filter_list",
+    "id": 3,
+    "name": "Image, 2012 on",
+    "position": 2,
+    "updated_at": "2026-12-31T19:20:03Z"
+   }
+  ],
+  "/stats/history?limit=100": {
+   "limit": 100,
+   "page": 1,
+   "sessions": [
+    {
+     "comic_id": "SGVsbGJveSAoMTk5NCkvSGVsbGJveSAwMDEuY2J6",
+     "comic_name": "Hellboy 001",
+     "cover_url": "/library/hellboy-1994/cover",
+     "duration_s": 80,
+     "id": 11,
+     "pages_read": 2,
+     "series_id": "hellboy-1994",
+     "series_name": "Hellboy (1994)",
+     "started_at": "2026-06-13T18:00:00Z"
+    },
+    {
+     "comic_id": "T2RkIE5hbWVzL09kZCBOYW1lcyAxLk1VLmNieg",
+     "comic_name": "Odd Names 1.MU",
+     "cover_url": "/library/odd-names/cover",
+     "duration_s": 110,
+     "id": 10,
+     "pages_read": 5,
+     "series_id": "odd-names",
+     "series_name": "Odd Names",
+     "started_at": "2026-06-12T16:00:00Z"
+    },
+    {
+     "comic_id": "T2RkIFBhZ2VzL09kZCBQYWdlcyAwMDMuY2J6",
+     "comic_name": "Odd Pages 003",
+     "cover_url": "/library/odd-pages/cover",
+     "duration_s": 80,
+     "id": 9,
+     "pages_read": 2,
+     "series_id": "odd-pages",
+     "series_name": "Odd Pages",
+     "started_at": "2026-06-11T14:00:00Z"
+    },
+    {
+     "comic_id": "T2RkIFBhZ2VzL09kZCBQYWdlcyAwMDIuY2J6",
+     "comic_name": "Odd Pages 002",
+     "cover_url": "/library/odd-pages/cover",
+     "duration_s": 90,
+     "id": 8,
+     "pages_read": 3,
+     "series_id": "odd-pages",
+     "series_name": "Odd Pages",
+     "started_at": "2026-06-10T12:00:00Z"
+    },
+    {
+     "comic_id": "T2RkIFBhZ2VzL09kZCBQYWdlcyAwMDEuY2J6",
+     "comic_name": "Odd Pages 001",
+     "cover_url": "/library/odd-pages/cover",
+     "duration_s": 100,
+     "id": 7,
+     "pages_read": 4,
+     "series_id": "odd-pages",
+     "series_name": "Odd Pages",
+     "started_at": "2026-06-09T10:00:00Z"
+    },
+    {
+     "comic_id": "QXN0w6lyaXgvQXN0w6lyaXggMDEgLSBMZSBHYXVsb2lzLmNieg",
+     "comic_name": "Astérix 01 - Le Gaulois",
+     "cover_url": "/library/ast-rix/cover",
+     "duration_s": 80,
+     "id": 6,
+     "pages_read": 2,
+     "series_id": "ast-rix",
+     "series_name": "Astérix",
+     "started_at": "2026-06-08T08:00:00Z"
+    },
+    {
+     "comic_id": "T25lIFBpZWNlL09uZSBQaWVjZSB2MDEuY2J6",
+     "comic_name": "One Piece v01",
+     "cover_url": "/library/one-piece/cover",
+     "duration_s": 100,
+     "id": 5,
+     "pages_read": 4,
+     "series_id": "one-piece",
+     "series_name": "One Piece",
+     "started_at": "2026-06-07T06:00:00Z"
+    },
+    {
+     "comic_id": "QmF0bWFuIEFubnVhbCAoMjAxNikvQmF0bWFuIEFubnVhbCAwMDEgKDIwMTYpLmNieg",
+     "comic_name": "Batman Annual 001 (2016)",
+     "cover_url": "/library/batman-annual-2016/cover",
+     "duration_s": 120,
+     "id": 4,
+     "pages_read": 6,
+     "series_id": "batman-annual-2016",
+     "series_name": "Batman Annual (2016)",
+     "started_at": "2026-06-06T04:00:00Z"
+    },
+    {
+     "comic_id": "QmF0bWFuICgyMDE2KS9CYXRtYW4gMDAxICgyMDE2KS5jYno",
+     "comic_name": "Batman 001 (2016)",
+     "cover_url": "/library/batman-2016/cover",
+     "duration_s": 70,
+     "id": 3,
+     "pages_read": 1,
+     "series_id": "batman-2016",
+     "series_name": "Batman (2016)",
+     "started_at": "2026-06-05T02:00:00Z"
+    },
+    {
+     "comic_id": "U2FnYSAoMjAxMikvU2FnYSAwMDIgKDIwMTIpLmNieg",
+     "comic_name": "Saga 002 (2012)",
+     "cover_url": "/library/saga-2012/cover",
+     "duration_s": 90,
+     "id": 2,
+     "pages_read": 3,
+     "series_id": "saga-2012",
+     "series_name": "Saga (2012)",
+     "started_at": "2026-06-04T00:00:00Z"
+    },
+    {
+     "comic_id": "U2FnYSAoMjAxMikvU2FnYSAwMDEgKDIwMTIpLmNieg",
+     "comic_name": "Saga 001 (2012)",
+     "cover_url": "/library/saga-2012/cover",
+     "duration_s": 120,
+     "id": 1,
+     "pages_read": 6,
+     "series_id": "saga-2012",
+     "series_name": "Saga (2012)",
+     "started_at": "2026-06-02T22:00:00Z"
+    }
+   ],
+   "total": 11
+  },
+  "/sync": {
+   "arc_ids": [
+    "arc-1"
+   ],
+   "arcs": [
+    {
+     "description": "",
+     "end_year": 0,
+     "id": "arc-1",
+     "image_url": "",
+     "issue_ids": [
+      "U2FnYSAoMjAxMikvU2FnYSAwMDMgKDIwMTIpLmNieg",
+      "QmF0bWFuICgyMDE2KS9CYXRtYW4gMDAxICgyMDE2KS5jYno",
+      "U2FnYSAoMjAxMikvU2FnYSAwMDEgKDIwMTIpLmNieg"
+     ],
+     "name": "My own order",
+     "publisher": "",
+     "self_contained": null,
+     "source": "user",
+     "start_year": 0,
+     "total": 3
+    }
+   ],
+   "progress": [
+    {
+     "comic_id": "U2FnYSAoMjAxMikvU2FnYSAwMDEgKDIwMTIpLmNieg",
+     "current_page": 6,
+     "total_pages": 6,
+     "updated_at": "2026-12-31T19:20:03Z"
+    },
+    {
+     "comic_id": "U2FnYSAoMjAxMikvU2FnYSAwMDIgKDIwMTIpLmNieg",
+     "current_page": 3,
+     "total_pages": 6,
+     "updated_at": "2026-12-31T19:20:03Z"
+    },
+    {
+     "chapters": [
+      {
+       "comic_id": "QmF0bWFuICgyMDE2KS9CYXRtYW4gMDAxICgyMDE2KS5jYno",
+       "created_at": "2026-12-31T19:20:03Z",
+       "page_num": 0,
+       "title": "Start"
+      },
+      {
+       "comic_id": "QmF0bWFuICgyMDE2KS9CYXRtYW4gMDAxICgyMDE2KS5jYno",
+       "created_at": "2026-12-31T19:20:03Z",
+       "page_num": 3,
+       "title": "Then"
+      }
+     ],
+     "comic_id": "QmF0bWFuICgyMDE2KS9CYXRtYW4gMDAxICgyMDE2KS5jYno",
+     "current_page": 1,
+     "total_pages": 6,
+     "updated_at": "2026-12-31T19:20:03Z"
+    },
+    {
+     "comic_id": "QmF0bWFuIEFubnVhbCAoMjAxNikvQmF0bWFuIEFubnVhbCAwMDEgKDIwMTYpLmNieg",
+     "current_page": 6,
+     "total_pages": 6,
+     "updated_at": "2026-12-31T19:20:03Z"
+    },
+    {
+     "comic_id": "T25lIFBpZWNlL09uZSBQaWVjZSB2MDEuY2J6",
+     "current_page": 4,
+     "total_pages": 6,
+     "updated_at": "2026-12-31T19:20:03Z"
+    },
+    {
+     "comic_id": "QXN0w6lyaXgvQXN0w6lyaXggMDEgLSBMZSBHYXVsb2lzLmNieg",
+     "current_page": 2,
+     "total_pages": 6,
+     "updated_at": "2026-12-31T19:20:03Z"
+    },
+    {
+     "comic_id": "T2RkIFBhZ2VzL09kZCBQYWdlcyAwMDEuY2J6",
+     "current_page": 4,
+     "total_pages": 6,
+     "updated_at": "2026-12-31T19:20:03Z"
+    },
+    {
+     "comic_id": "T2RkIFBhZ2VzL09kZCBQYWdlcyAwMDIuY2J6",
+     "current_page": 3,
+     "total_pages": 6,
+     "updated_at": "2026-12-31T19:20:03Z"
+    },
+    {
+     "comic_id": "T2RkIFBhZ2VzL09kZCBQYWdlcyAwMDMuY2J6",
+     "current_page": 2,
+     "total_pages": 4,
+     "updated_at": "2026-12-31T19:20:03Z"
+    },
+    {
+     "comic_id": "T2RkIE5hbWVzL09kZCBOYW1lcyAxLk1VLmNieg",
+     "current_page": 5,
+     "total_pages": 6,
+     "updated_at": "2026-12-31T19:20:03Z"
+    },
+    {
+     "comic_id": "SGVsbGJveSAoMTk5NCkvSGVsbGJveSAwMDEuY2J6",
+     "current_page": 2,
+     "total_pages": 6,
+     "updated_at": "2026-12-31T19:20:03Z"
+    },
+    {
+     "comic_id": "SGVsbGJveSAoMTk5NCkvSGVsbGJveSAwMDIuY2J6",
+     "current_page": 6,
+     "total_pages": 6,
+     "updated_at": "2026-12-31T19:20:03Z"
+    }
+   ],
+   "progress_ids": [
+    "QXN0w6lyaXgvQXN0w6lyaXggMDEgLSBMZSBHYXVsb2lzLmNieg",
+    "QmF0bWFuICgyMDE2KS9CYXRtYW4gMDAxICgyMDE2KS5jYno",
+    "QmF0bWFuIEFubnVhbCAoMjAxNikvQmF0bWFuIEFubnVhbCAwMDEgKDIwMTYpLmNieg",
+    "SGVsbGJveSAoMTk5NCkvSGVsbGJveSAwMDEuY2J6",
+    "SGVsbGJveSAoMTk5NCkvSGVsbGJveSAwMDIuY2J6",
+    "T25lIFBpZWNlL09uZSBQaWVjZSB2MDEuY2J6",
+    "T2RkIE5hbWVzL09kZCBOYW1lcyAxLk1VLmNieg",
+    "T2RkIFBhZ2VzL09kZCBQYWdlcyAwMDEuY2J6",
+    "T2RkIFBhZ2VzL09kZCBQYWdlcyAwMDIuY2J6",
+    "T2RkIFBhZ2VzL09kZCBQYWdlcyAwMDMuY2J6",
+    "U2FnYSAoMjAxMikvU2FnYSAwMDEgKDIwMTIpLmNieg",
+    "U2FnYSAoMjAxMikvU2FnYSAwMDIgKDIwMTIpLmNieg"
+   ],
+   "queue_ids": [
+    "queue-1",
+    "queue-2"
+   ],
+   "queues": [
+    {
+     "color": "#445566",
+     "created_at": "2026-12-31T19:20:03Z",
+     "icon": "bolt",
+     "id": "queue-1",
+     "name": "Next up",
+     "position": 0,
+     "series_ids": [
+      "ast-rix",
+      "saga-2012",
+      "one-piece"
+     ],
+     "updated_at": "2026-12-31T19:20:03Z"
+    },
+    {
+     "color": "#445566",
+     "created_at": "2026-12-31T19:20:03Z",
+     "icon": "bookmark",
+     "id": "queue-2",
+     "name": "Someday",
+     "position": 1,
+     "series_ids": [
+      "hellboy-1994"
+     ],
+     "updated_at": "2026-12-31T19:20:03Z"
+    }
+   ],
+   "series": [
+    {
+     "cover_url": "/library/ast-rix/cover",
+     "created_at": "2026-03-01T12:00:56Z",
+     "folder_path": "/lcs-comics-a/Astérix",
+     "genres": [],
+     "id": "ast-rix",
+     "issue_count": 2,
+     "issues": [
+      {
+       "cover_url": "/comics/QXN0w6lyaXgvQXN0w6lyaXggMDEgLSBMZSBHYXVsb2lzLmNieg/cover",
+       "current_page": 2,
+       "format": "single",
+       "id": "QXN0w6lyaXgvQXN0w6lyaXggMDEgLSBMZSBHYXVsb2lzLmNieg",
+       "name": "Astérix 01 - Le Gaulois.cbz",
+       "number": "1",
+       "status": "in_progress",
+       "total_pages": 6
+      },
+      {
+       "cover_url": "/comics/QXN0w6lyaXgvQXN0w6lyaXggMDIuY2J6/cover",
+       "current_page": null,
+       "format": "single",
+       "id": "QXN0w6lyaXgvQXN0w6lyaXggMDIuY2J6",
+       "name": "Astérix 02.cbz",
+       "number": "2",
+       "status": "unread",
+       "total_pages": null
+      }
+     ],
+     "name": "Astérix",
+     "penciller": "",
+     "publisher": "",
+     "updated_at": "2026-12-31T19:20:03Z",
+     "writer": "",
+     "year": 0
+    },
+    {
+     "cover_url": "/library/batman-2016/cover",
+     "created_at": "2026-03-01T12:00:24Z",
+     "description": "It goes on.",
+     "enrichment_status": "confirmed",
+     "folder_path": "/lcs-comics-a/Batman (2016)",
+     "genres": [],
+     "id": "batman-2016",
+     "issue_count": 2,
+     "issues": [
+      {
+       "cover_date": "2016-01-01",
+       "cover_url": "/comics/QmF0bWFuICgyMDE2KS9CYXRtYW4gMDAxICgyMDE2KS5jYno/cover",
+       "current_page": 1,
+       "format": "single",
+       "id": "QmF0bWFuICgyMDE2KS9CYXRtYW4gMDAxICgyMDE2KS5jYno",
+       "name": "Batman 001 (2016).cbz",
+       "number": "1",
+       "status": "in_progress",
+       "summary": "It goes on.",
+       "title": "Batman Chapter 1",
+       "total_pages": 6
+      },
+      {
+       "cover_date": "2016-02-01",
+       "cover_url": "/comics/QmF0bWFuICgyMDE2KS9CYXRtYW4gMDAyICgyMDE2KS5jYno/cover",
+       "current_page": null,
+       "format": "single",
+       "id": "QmF0bWFuICgyMDE2KS9CYXRtYW4gMDAyICgyMDE2KS5jYno",
+       "name": "Batman 002 (2016).cbz",
+       "number": "2",
+       "status": "unread",
+       "summary": "It goes on.",
+       "title": "Batman Chapter 2",
+       "total_pages": null
+      }
+     ],
+     "name": "Batman (2016)",
+     "penciller": "",
+     "publisher": "DC Comics",
+     "start_year": 2016,
+     "updated_at": "2026-12-31T19:20:03Z",
+     "writer": "",
+     "year": 2016
+    },
+    {
+     "cover_url": "/library/batman-annual-2016/cover",
+     "created_at": "2026-03-01T12:00:36Z",
+     "folder_path": "/lcs-comics-a/Batman Annual (2016)",
+     "genres": [],
+     "id": "batman-annual-2016",
+     "issue_count": 1,
+     "issues": [
+      {
+       "cover_url": "/comics/QmF0bWFuIEFubnVhbCAoMjAxNikvQmF0bWFuIEFubnVhbCAwMDEgKDIwMTYpLmNieg/cover",
+       "current_page": 6,
+       "format": "annual",
+       "id": "QmF0bWFuIEFubnVhbCAoMjAxNikvQmF0bWFuIEFubnVhbCAwMDEgKDIwMTYpLmNieg",
+       "name": "Batman Annual 001 (2016).cbz",
+       "number": "1",
+       "status": "completed",
+       "total_pages": 6
+      }
+     ],
+     "name": "Batman Annual (2016)",
+     "penciller": "",
+     "publisher": "",
+     "updated_at": "2026-12-31T19:20:03Z",
+     "writer": "",
+     "year": 0
+    },
+    {
+     "cover_url": "/library/hellboy-1994/cover",
+     "created_at": "2026-03-01T12:01:42Z",
+     "folder_path": "/lcs-comics-b/Hellboy (1994)",
+     "genres": [],
+     "id": "hellboy-1994",
+     "issue_count": 2,
+     "issues": [
+      {
+       "cover_url": "/comics/SGVsbGJveSAoMTk5NCkvSGVsbGJveSAwMDEuY2J6/cover",
+       "current_page": 2,
+       "format": "single",
+       "id": "SGVsbGJveSAoMTk5NCkvSGVsbGJveSAwMDEuY2J6",
+       "name": "Hellboy 001.cbz",
+       "number": "1",
+       "status": "in_progress",
+       "total_pages": 6
+      },
+      {
+       "cover_url": "/comics/SGVsbGJveSAoMTk5NCkvSGVsbGJveSAwMDIuY2J6/cover",
+       "current_page": 6,
+       "format": "single",
+       "id": "SGVsbGJveSAoMTk5NCkvSGVsbGJveSAwMDIuY2J6",
+       "name": "Hellboy 002.cbz",
+       "number": "2",
+       "status": "completed",
+       "total_pages": 6
+      }
+     ],
+     "name": "Hellboy (1994)",
+     "penciller": "",
+     "publisher": "",
+     "updated_at": "2026-12-31T19:20:03Z",
+     "writer": "",
+     "year": 0
+    },
+    {
+     "cover_url": "/library/naruto/cover",
+     "created_at": "2026-03-01T12:02:06Z",
+     "folder_path": "/lcs-comics-b/Naruto",
+     "genres": [],
+     "id": "naruto",
+     "issue_count": 1,
+     "issues": [
+      {
+       "cover_url": "/comics/TmFydXRvL05hcnV0byBjNzAwLmNieg/cover",
+       "current_page": null,
+       "format": "single",
+       "id": "TmFydXRvL05hcnV0byBjNzAwLmNieg",
+       "name": "Naruto c700.cbz",
+       "number": "700",
+       "status": "unread",
+       "total_pages": null
+      }
+     ],
+     "name": "Naruto",
+     "penciller": "",
+     "publisher": "",
+     "updated_at": "2026-12-31T19:20:03Z",
+     "writer": "",
+     "year": 0
+    },
+    {
+     "cover_url": "/library/odd-names/cover",
+     "created_at": "2026-03-01T12:01:24Z",
+     "folder_path": "/lcs-comics-a/Odd Names",
+     "genres": [],
+     "id": "odd-names",
+     "issue_count": 3,
+     "issues": [
+      {
+       "cover_url": "/comics/T2RkIE5hbWVzLzIwMDAgQUQgMTIzNC5jYno/cover",
+       "current_page": null,
+       "format": "single",
+       "id": "T2RkIE5hbWVzLzIwMDAgQUQgMTIzNC5jYno",
+       "name": "2000 AD 1234.cbz",
+       "number": "",
+       "status": "unread",
+       "total_pages": null
+      },
+      {
+       "cover_url": "/comics/T2RkIE5hbWVzL09kZCBOYW1lcyAxLk1VLmNieg/cover",
+       "current_page": 5,
+       "format": "single",
+       "id": "T2RkIE5hbWVzL09kZCBOYW1lcyAxLk1VLmNieg",
+       "name": "Odd Names 1.MU.cbz",
+       "number": "1",
+       "status": "in_progress",
+       "total_pages": 6
+      },
+      {
+       "cover_url": "/comics/T2RkIE5hbWVzL09kZCBOYW1lcyDCvS5jYno/cover",
+       "current_page": null,
+       "format": "single",
+       "id": "T2RkIE5hbWVzL09kZCBOYW1lcyDCvS5jYno",
+       "name": "Odd Names ½.cbz",
+       "number": "",
+       "status": "unread",
+       "total_pages": null
+      }
+     ],
+     "name": "Odd Names",
+     "penciller": "",
+     "publisher": "",
+     "updated_at": "2026-12-31T19:20:03Z",
+     "writer": "",
+     "year": 0
+    },
+    {
+     "cover_url": "/library/odd-pages/cover",
+     "created_at": "2026-03-01T12:01:08Z",
+     "folder_path": "/lcs-comics-a/Odd Pages",
+     "genres": [],
+     "id": "odd-pages",
+     "issue_count": 3,
+     "issues": [
+      {
+       "cover_url": "/comics/T2RkIFBhZ2VzL09kZCBQYWdlcyAwMDEuY2J6/cover",
+       "current_page": 4,
+       "format": "single",
+       "id": "T2RkIFBhZ2VzL09kZCBQYWdlcyAwMDEuY2J6",
+       "name": "Odd Pages 001.cbz",
+       "number": "1",
+       "status": "in_progress",
+       "total_pages": 6
+      },
+      {
+       "cover_url": "/comics/T2RkIFBhZ2VzL09kZCBQYWdlcyAwMDIuY2J6/cover",
+       "current_page": 3,
+       "format": "single",
+       "id": "T2RkIFBhZ2VzL09kZCBQYWdlcyAwMDIuY2J6",
+       "name": "Odd Pages 002.cbz",
+       "number": "2",
+       "status": "in_progress",
+       "total_pages": 6
+      },
+      {
+       "cover_url": "/comics/T2RkIFBhZ2VzL09kZCBQYWdlcyAwMDMuY2J6/cover",
+       "current_page": 2,
+       "format": "single",
+       "id": "T2RkIFBhZ2VzL09kZCBQYWdlcyAwMDMuY2J6",
+       "name": "Odd Pages 003.cbz",
+       "number": "3",
+       "status": "in_progress",
+       "total_pages": 4
+      }
+     ],
+     "name": "Odd Pages",
+     "penciller": "",
+     "publisher": "",
+     "updated_at": "2026-12-31T19:20:03Z",
+     "writer": "",
+     "year": 0
+    },
+    {
+     "cover_url": "/library/one-piece/cover",
+     "created_at": "2026-03-01T12:00:43Z",
+     "description": "My own words",
+     "enrichment_status": "manual",
+     "folder_path": "/lcs-comics-a/One Piece",
+     "genres": [
+      "Adventure",
+      "Pirates"
+     ],
+     "id": "one-piece",
+     "issue_count": 2,
+     "issues": [
+      {
+       "cover_url": "/comics/T25lIFBpZWNlL09uZSBQaWVjZSB2MDEuY2J6/cover",
+       "current_page": 4,
+       "id": "T25lIFBpZWNlL09uZSBQaWVjZSB2MDEuY2J6",
+       "name": "One Piece v01.cbz",
+       "number": "",
+       "status": "in_progress",
+       "total_pages": 6
+      },
+      {
+       "cover_url": "/comics/T25lIFBpZWNlL09uZSBQaWVjZSB2MDIuY2J6/cover",
+       "current_page": null,
+       "id": "T25lIFBpZWNlL09uZSBQaWVjZSB2MDIuY2J6",
+       "name": "One Piece v02.cbz",
+       "number": "2",
+       "status": "unread",
+       "summary": "Typed summary",
+       "title": "Typed title",
+       "total_pages": null,
+       "writer": "Me"
+      }
+     ],
+     "name": "One Piece",
+     "penciller": "",
+     "publisher": "Viz Media",
+     "start_year": 1997,
+     "updated_at": "2026-12-31T19:20:04Z",
+     "writer": "Eiichiro Oda",
+     "year": 1997
+    },
+    {
+     "cover_url": "/library/saga-2012/cover",
+     "created_at": "2026-03-01T12:00:06Z",
+     "description": "It goes on.",
+     "enrichment_status": "confirmed",
+     "folder_path": "/lcs-comics-a/Saga (2012)",
+     "genres": [],
+     "id": "saga-2012",
+     "issue_count": 3,
+     "issues": [
+      {
+       "cover_date": "2012-01-01",
+       "cover_url": "/comics/U2FnYSAoMjAxMikvU2FnYSAwMDEgKDIwMTIpLmNieg/cover",
+       "current_page": 6,
+       "format": "single",
+       "id": "U2FnYSAoMjAxMikvU2FnYSAwMDEgKDIwMTIpLmNieg",
+       "name": "Saga 001 (2012).cbz",
+       "number": "1",
+       "status": "completed",
+       "summary": "It goes on.",
+       "title": "Saga Chapter 1",
+       "total_pages": 6
+      },
+      {
+       "cover_date": "2012-02-01",
+       "cover_url": "/comics/U2FnYSAoMjAxMikvU2FnYSAwMDIgKDIwMTIpLmNieg/cover",
+       "current_page": 3,
+       "format": "single",
+       "id": "U2FnYSAoMjAxMikvU2FnYSAwMDIgKDIwMTIpLmNieg",
+       "name": "Saga 002 (2012).cbz",
+       "number": "2",
+       "status": "in_progress",
+       "summary": "It goes on.",
+       "title": "Saga Chapter 2",
+       "total_pages": 6
+      },
+      {
+       "cover_date": "2012-03-01",
+       "cover_url": "/comics/U2FnYSAoMjAxMikvU2FnYSAwMDMgKDIwMTIpLmNieg/cover",
+       "current_page": null,
+       "format": "single",
+       "id": "U2FnYSAoMjAxMikvU2FnYSAwMDMgKDIwMTIpLmNieg",
+       "name": "Saga 003 (2012).cbz",
+       "number": "3",
+       "status": "unread",
+       "summary": "It goes on.",
+       "title": "Saga Chapter 3",
+       "total_pages": null
+      }
+     ],
+     "name": "Saga (2012)",
+     "penciller": "",
+     "publisher": "Image Comics",
+     "start_year": 2012,
+     "updated_at": "2026-12-31T19:20:03Z",
+     "writer": "",
+     "year": 2012
+    }
+   ],
+   "series_ids": [
+    "ast-rix",
+    "batman-2016",
+    "batman-annual-2016",
+    "hellboy-1994",
+    "naruto",
+    "odd-names",
+    "odd-pages",
+    "one-piece",
+    "saga-2012"
+   ],
+   "server_time": 1798744807020
+  }
+ },
+ "Pages": {
+  "QXN0w6lyaXgvQXN0w6lyaXggMDEgLSBMZSBHYXVsb2lzLmNieg place": "c392fc743c4d8f52",
+  "QmF0bWFuICgyMDE2KS9CYXRtYW4gMDAxICgyMDE2KS5jYno chapter Start": "fdfddba3f50593bd",
+  "QmF0bWFuICgyMDE2KS9CYXRtYW4gMDAxICgyMDE2KS5jYno chapter Then": "ab4bde43da3f63c4",
+  "QmF0bWFuICgyMDE2KS9CYXRtYW4gMDAxICgyMDE2KS5jYno place": "efb75301f89f9412",
+  "QmF0bWFuIEFubnVhbCAoMjAxNikvQmF0bWFuIEFubnVhbCAwMDEgKDIwMTYpLmNieg place": "finished",
+  "SGVsbGJveSAoMTk5NCkvSGVsbGJveSAwMDEuY2J6 place": "b8e3ebe2d4ec089f",
+  "SGVsbGJveSAoMTk5NCkvSGVsbGJveSAwMDIuY2J6 place": "finished",
+  "T25lIFBpZWNlL09uZSBQaWVjZSB2MDEuY2J6 place": "30c69fa463835d54",
+  "T2RkIE5hbWVzL09kZCBOYW1lcyAxLk1VLmNieg place": "e8a2ab11b66a4dc2",
+  "T2RkIFBhZ2VzL09kZCBQYWdlcyAwMDEuY2J6 bookmark one": "e843ca6642f7eb9f",
+  "T2RkIFBhZ2VzL09kZCBQYWdlcyAwMDEuY2J6 bookmark three": "c08a444ce84f9028",
+  "T2RkIFBhZ2VzL09kZCBQYWdlcyAwMDEuY2J6 flag": "8ba1a46d697f4a6f",
+  "T2RkIFBhZ2VzL09kZCBQYWdlcyAwMDEuY2J6 place": "fdc26ee84a196b79",
+  "T2RkIFBhZ2VzL09kZCBQYWdlcyAwMDIuY2J6 bookmark two": "7fc339986bded4ad",
+  "T2RkIFBhZ2VzL09kZCBQYWdlcyAwMDIuY2J6 place": "4975c0ab0eb95a4d",
+  "T2RkIFBhZ2VzL09kZCBQYWdlcyAwMDMuY2J6 bookmark last": "e742e91f8387f92d",
+  "T2RkIFBhZ2VzL09kZCBQYWdlcyAwMDMuY2J6 place": "863ea0a9233b5133",
+  "U2FnYSAoMjAxMikvU2FnYSAwMDEgKDIwMTIpLmNieg place": "finished",
+  "U2FnYSAoMjAxMikvU2FnYSAwMDIgKDIwMTIpLmNieg bookmark ": "87cb7b0a43d07597",
+  "U2FnYSAoMjAxMikvU2FnYSAwMDIgKDIwMTIpLmNieg bookmark The cat": "b0df1578c3bc9872",
+  "U2FnYSAoMjAxMikvU2FnYSAwMDIgKDIwMTIpLmNieg place": "62f7e71cd7e5c41d"
+ }
+}

@@ -1,0 +1,29 @@
+# Known security holes in Go and in the libraries, but only those that LCS's own
+# code can reach. A red check here says which, and which version fixes it:
+#   - "Standard library": raise the `go` line in go.mod and the image in the
+#     Dockerfile (a Mac fetches that Go by itself).
+#   - a module: `go get <module>@latest && go mod tidy`, then the tests.
+# Every Monday too, for holes found after the last change. (GitHub runs that one
+# from main only.)
+name: holes
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  holes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...

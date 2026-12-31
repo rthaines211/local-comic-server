@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.26"
+          go-version-file: go.mod
       - run: go test ./...
 
   # The same tests in the mode that finds two parts of the server using the same
@@ -50,7 +50,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.26"
+          go-version-file: go.mod
       - run: sudo -E env "PATH=$PATH" SCAN_SPEED=1 go test ./internal/wholeserver -run ScanSpeed -v
 
   # Every feed of the catalog against the official OPDS rules, and opened with the
@@ -61,7 +61,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.26"
+          go-version-file: go.mod
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -78,7 +78,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.26"
+          go-version-file: go.mod
       - run: go test ./archive
       - run: go test ./server -run Alias
       - run: go test ./internal/wholeserver
