@@ -136,6 +136,7 @@ func migrateSeriesFolderTx(tx *sql.Tx, oldSeriesID, newSeriesID, newFolderPath, 
 		{"series_annuals", "annual_id"},
 		{"series_annuals", "parent_id"},
 		{"series_annuals", "suggest_id"},
+		{"removed_issues", "series_id"},
 		{"removed_annuals", "annual_id"}, // choices waiting for the other series
 		{"removed_annuals", "parent_id"},
 	} {

@@ -366,15 +366,9 @@ func (s *Server) HandleGetSeries(w http.ResponseWriter, r *http.Request) {
 func (s *Server) HandleSeriesCover(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 
-	// Check for cached thumbnail
-	thumbPath := filepath.Join(s.CoverDir, "series_"+id+".jpg")
-	if _, err := os.Stat(thumbPath); err == nil {
-		w.Header().Set("Cache-Control", "public, max-age=86400")
-		http.ServeFile(w, r, thumbPath)
+	if s.serveSavedCover(w, r, "series_"+id) {
 		return
 	}
-
-	// Fallback to archive extraction
 	series, err := s.Store.GetSeries(id)
 	if errors.Is(err, store.ErrNotFound) {
 		writeJSONError(w, http.StatusNotFound, "series not found")
@@ -397,29 +391,7 @@ func (s *Server) HandleSeriesCover(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cached, err := getArchive(absPath)
-	if err != nil {
-		writeInternalError(w, err)
-		return
-	}
-	rc, contentType, err := cached.pageAt(0)
-	if err != nil {
-		writeInternalError(w, err)
-		return
-	}
-	defer rc.Close()
-	w.Header().Set("Content-Type", contentType)
-	w.Header().Set("Cache-Control", "public, max-age=86400")
-	buf := make([]byte, 32*1024)
-	for {
-		n, readErr := rc.Read(buf)
-		if n > 0 {
-			w.Write(buf[:n])
-		}
-		if readErr != nil {
-			break
-		}
-	}
+	s.serveNewCover(w, r, "series_"+id, absPath)
 }
 
 func (s *Server) HandleRefreshLibrary(w http.ResponseWriter, r *http.Request) {

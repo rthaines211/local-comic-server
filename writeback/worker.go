@@ -229,7 +229,7 @@ func (w *Worker) process(comicID string) (string, error) {
 
 	// The scan knows a comic in a renamed folder by its size.
 	if fi, err := os.Stat(path); err == nil {
-		if err := w.st.SetIssueSizes(map[string]int64{comicID: fi.Size()}); err != nil {
+		if err := w.st.SetIssueStamps(map[string]store.FileStamp{comicID: {Size: fi.Size(), MTime: fi.ModTime().UnixMilli()}}); err != nil {
 			log.Printf("writeback %s: noting the file size: %v", comicID, err)
 		}
 	}

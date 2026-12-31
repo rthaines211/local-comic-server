@@ -1,10 +1,23 @@
 package store
 
+import (
+	"database/sql"
+	"errors"
+	"path/filepath"
+	"strings"
+)
+
 // FileDetails is what a comic's own file (its ComicInfo.xml) says about the
 // issue. Each is "" when it says nothing.
 type FileDetails struct {
 	Title, Summary string
 	Date           string // YYYY-MM-DD, YYYY-MM or YYYY
+	Number         string // only when the file's name has none
+
+	// What a series takes from its first comic.
+	Writer, Penciller, Publisher string
+	Genres                       []string
+	Year                         int
 }
 
 // issueTitle is an issue's title as it's shown, for a query with
@@ -68,15 +81,16 @@ func (s *Store) ListFileDetails(seriesID string) (map[string]FileDetails, error)
 // details, or have changed since.
 type UnreadSeries struct {
 	ID, Folder string
+	First      string // the comic whose details are the series' too
 	Issues     []IssueFile
 }
 
 // ListUnreadFiles lists the comics to read for details, by series.
 func (s *Store) ListUnreadFiles() ([]UnreadSeries, error) {
-	rows, err := s.db.Query(`SELECT s.id, s.folder_path, i.id, i.filename, i.size, i.root
+	rows, err := s.db.Query(`SELECT s.id, s.folder_path, COALESCE(s.cover_path, ''), i.id, i.filename, i.size, i.root
 		FROM issues i JOIN series s ON s.id = i.series_id
 		LEFT JOIN issue_file_dates f ON f.issue_id = i.id
-		WHERE f.issue_id IS NULL OR f.size < 0 OR (i.size > 0 AND f.size <> i.size)
+		WHERE f.issue_id IS NULL OR f.size < 0 OR (i.size > 0 AND f.size <> i.size) OR (i.mtime > 0 AND f.mtime <> i.mtime)
 		ORDER BY s.name COLLATE NOCASE, s.id, i.position`)
 	if err != nil {
 		return nil, err
@@ -84,13 +98,13 @@ func (s *Store) ListUnreadFiles() ([]UnreadSeries, error) {
 	defer rows.Close()
 	var out []UnreadSeries
 	for rows.Next() {
-		var id, folder string
+		var id, folder, cover string
 		var f IssueFile
-		if err := rows.Scan(&id, &folder, &f.ID, &f.Filename, &f.Size, &f.Root); err != nil {
+		if err := rows.Scan(&id, &folder, &cover, &f.ID, &f.Filename, &f.Size, &f.Root); err != nil {
 			return nil, err
 		}
 		if len(out) == 0 || out[len(out)-1].ID != id {
-			out = append(out, UnreadSeries{ID: id, Folder: folder})
+			out = append(out, UnreadSeries{ID: id, Folder: folder, First: PathToID(filepath.ToSlash(cover))})
 		}
 		last := &out[len(out)-1]
 		last.Issues = append(last.Issues, f)
@@ -100,25 +114,51 @@ func (s *Store) ListUnreadFiles() ([]UnreadSeries, error) {
 
 // SaveFileDetails stores what files of one series say, by issue id, and has
 // devices sync the series when that changes anything. An issue that left
-// meanwhile is passed over.
-func (s *Store) SaveFileDetails(seriesID string, details map[string]FileDetails) error {
+// meanwhile is passed over. first is the comic that the series' own details
+// come from.
+func (s *Store) SaveFileDetails(seriesID, first string, details map[string]FileDetails) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	changed := false
+	changed, renumbered := false, false
 	for id, d := range details {
-		var same bool
-		if err := tx.QueryRow(`SELECT COALESCE((SELECT title = ? AND summary = ? AND date = ? FROM issue_file_dates WHERE issue_id = ?), ?)`,
-			d.Title, d.Summary, d.Date, id, d == FileDetails{}).Scan(&same); err != nil {
+		genre := strings.Join(d.Genres, ", ")
+		var was FileDetails
+		var number, wasGenre string
+		var typed bool
+		err := tx.QueryRow(`SELECT i.number, COALESCE(e.manual_fields, '') LIKE '%"number"%', COALESCE(f.title, ''),
+				COALESCE(f.summary, ''), COALESCE(f.date, ''), COALESCE(f.number, ''), COALESCE(f.genre, '')
+			FROM issues i LEFT JOIN issue_file_dates f ON f.issue_id = i.id
+			LEFT JOIN issue_enrichment e ON e.issue_id = i.id WHERE i.id = ?`, id).
+			Scan(&number, &typed, &was.Title, &was.Summary, &was.Date, &was.Number, &wasGenre)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
 			return err
 		}
-		changed = changed || !same
-		if _, err := tx.Exec(`INSERT INTO issue_file_dates (issue_id, title, summary, date, size)
-			SELECT id, ?, ?, ?, size FROM issues WHERE id = ?
-			ON CONFLICT(issue_id) DO UPDATE SET title = excluded.title, summary = excluded.summary,
-				date = excluded.date, size = excluded.size`, d.Title, d.Summary, d.Date, id); err != nil {
+		changed = changed || was.Title != d.Title || was.Summary != d.Summary || was.Date != d.Date
+		// One that isn't the file's old number was typed before that was noted.
+		if d.Number != "" && d.Number != number && !typed && (number == "" || number == was.Number) {
+			if _, err := tx.Exec(`UPDATE issues SET number = ? WHERE id = ?`, d.Number, id); err != nil {
+				return err
+			}
+			changed, renumbered = true, true
+		}
+		if id == first {
+			fresh, err := takeFileDetailsTx(tx, seriesID, d, wasGenre)
+			if err != nil {
+				return err
+			}
+			changed = changed || fresh
+		}
+		if _, err := tx.Exec(`INSERT INTO issue_file_dates (issue_id, title, summary, date, number, genre, size, mtime)
+			SELECT id, ?, ?, ?, ?, ?, size, mtime FROM issues WHERE id = ?
+			ON CONFLICT(issue_id) DO UPDATE SET title = excluded.title, summary = excluded.summary, date = excluded.date,
+				number = excluded.number, genre = excluded.genre, size = excluded.size, mtime = excluded.mtime`,
+			d.Title, d.Summary, d.Date, d.Number, genre, id); err != nil {
 			return err
 		}
 	}
@@ -127,5 +167,53 @@ func (s *Store) SaveFileDetails(seriesID string, details map[string]FileDetails)
 			return err
 		}
 	}
+	if renumbered {
+		if _, err := reorderTx(tx, seriesID); err != nil {
+			return err
+		}
+	}
 	return tx.Commit()
+}
+
+// takeFileDetailsTx gives a series what its first comic says now. What someone
+// typed stays, and so does what the file says nothing about. wasGenre is the
+// genres the file had before.
+func takeFileDetailsTx(tx *sql.Tx, seriesID string, d FileDetails, wasGenre string) (changed bool, err error) {
+	typed, err := typedInTx(tx, seriesID)
+	if err != nil {
+		return false, err
+	}
+	for _, c := range []struct {
+		col, typedAs string
+		value        any
+		empty        bool
+	}{
+		{"writer", "creators", d.Writer, d.Writer == ""},
+		{"penciller", "creators", d.Penciller, d.Penciller == ""},
+		{"publisher", "publisher", d.Publisher, d.Publisher == ""},
+		{"year", "start_year", d.Year, d.Year == 0},
+	} {
+		if c.empty || typed(c.typedAs) {
+			continue
+		}
+		res, err := tx.Exec(`UPDATE series SET `+c.col+` = ?1 WHERE id = ?2 AND `+c.col+` IS NOT ?1`, c.value, seriesID)
+		if err != nil {
+			return false, err
+		}
+		n, _ := res.RowsAffected()
+		changed = changed || n > 0
+	}
+	if len(d.Genres) == 0 || typed("genres") {
+		return changed, nil
+	}
+	var now string
+	if err := tx.QueryRow(`SELECT COALESCE(group_concat(genre, ', '), '') FROM (SELECT genre FROM series_genres WHERE series_id = ? ORDER BY genre)`,
+		seriesID).Scan(&now); err != nil {
+		return false, err
+	}
+	// Any others were typed before that was noted.
+	if now == strings.Join(d.Genres, ", ") || now != "" && now != wasGenre {
+		return changed, nil
+	}
+	return true, setGenresTx(tx, seriesID, d.Genres)
 }

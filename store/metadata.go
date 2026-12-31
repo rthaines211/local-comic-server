@@ -69,7 +69,7 @@ func (s *Store) UpdateSeriesMetadata(seriesID string, p SeriesMetadataPatch) err
 	// Keep the read-time enrichment overlay in sync with any overlapping fields
 	// (description, publisher, start_year, creators). If no enrichment row exists,
 	// create a minimal 'manual' one with the required NOT NULL columns.
-	needsEnrichmentUpdate := p.Description != nil || p.Publisher != nil || p.Year != nil || p.Writer != nil || p.Penciller != nil
+	needsEnrichmentUpdate := p.Description != nil || p.Publisher != nil || p.Year != nil || p.Writer != nil || p.Penciller != nil || p.Genres != nil
 	if needsEnrichmentUpdate {
 		now := time.Now().UnixMilli()
 		if _, err := tx.Exec(`
@@ -154,6 +154,9 @@ func (s *Store) UpdateSeriesMetadata(seriesID string, p SeriesMetadataPatch) err
 		if p.Writer != nil || p.Penciller != nil {
 			manual = append(manual, "creators")
 		}
+		if p.Genres != nil {
+			manual = append(manual, "genres")
+		}
 		if err := markManual(tx, "series_enrichment", "series_id", seriesID, manual...); err != nil {
 			return err
 		}
@@ -230,9 +233,10 @@ func (s *Store) UpdateIssueMetadata(comicID string, p IssueMetadataPatch) error 
 		}
 	}
 
-	// Keep issue_enrichment overlay in sync for title/summary.
+	// Keep issue_enrichment overlay in sync for title/summary, and note there
+	// that the number was typed.
 	// If no enrichment row exists, create a minimal one with required NOT NULL columns.
-	if p.Title != nil || p.Summary != nil {
+	if p.Title != nil || p.Summary != nil || p.Number != nil {
 		now := time.Now().UnixMilli()
 		if _, err := tx.Exec(`
 			INSERT INTO issue_enrichment(issue_id, comicvine_issue_id, enriched_at)
@@ -251,9 +255,11 @@ func (s *Store) UpdateIssueMetadata(comicID string, p IssueMetadataPatch) error 
 			eset = append(eset, "summary = ?")
 			eargs = append(eargs, *p.Summary)
 		}
-		eargs = append(eargs, comicID)
-		if _, err := tx.Exec(`UPDATE issue_enrichment SET `+strings.Join(eset, ", ")+` WHERE issue_id = ?`, eargs...); err != nil {
-			return err
+		if len(eset) > 0 {
+			eargs = append(eargs, comicID)
+			if _, err := tx.Exec(`UPDATE issue_enrichment SET `+strings.Join(eset, ", ")+` WHERE issue_id = ?`, eargs...); err != nil {
+				return err
+			}
 		}
 		var manual []string
 		if p.Title != nil {
@@ -261,6 +267,9 @@ func (s *Store) UpdateIssueMetadata(comicID string, p IssueMetadataPatch) error 
 		}
 		if p.Summary != nil {
 			manual = append(manual, "summary")
+		}
+		if p.Number != nil {
+			manual = append(manual, "number")
 		}
 		if err := markManual(tx, "issue_enrichment", "issue_id", comicID, manual...); err != nil {
 			return err

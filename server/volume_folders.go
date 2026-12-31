@@ -75,6 +75,19 @@ func classifyFolder(name, parent string) (folderKind, float64) {
 	return ownSeries, 0
 }
 
+// inSpecials reports whether a comic in dir is a special of the series in folder.
+func inSpecials(folder, dir string) bool {
+	for d := dir; d != folder; d = filepath.Dir(d) {
+		if rel, err := filepath.Rel(folder, d); err != nil || !filepath.IsLocal(rel) {
+			return false
+		}
+		if kind, _ := classifyFolder(filepath.Base(d), filepath.Base(filepath.Dir(d))); kind == specialsFolder {
+			return true
+		}
+	}
+	return false
+}
+
 // seriesPart is one folder inside a series' own whose comics it lists.
 type seriesPart struct {
 	seriesEntry

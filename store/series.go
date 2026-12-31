@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -156,11 +157,10 @@ type Issue struct {
 
 // ReplaceIssues performs a differential sync of issues for a series inside one
 // transaction. Existing rows keep their number, format, writer, and penciller
-// (preserving in-app edits); only filename, position and
-// root are updated on conflict.
-// Rows for files that are no longer present on disk are deleted (cascading into
-// issue_enrichment and other comic-keyed tables via FK cascade or the migrate
-// helper).
+// (preserving in-app edits); only filename, position and root are
+// updated on conflict.
+// Rows for files that are no longer present on disk are deleted, and kept for a
+// while in case the file comes back: see removed_issues.go.
 func (s *Store) ReplaceIssues(seriesID string, issues []Issue) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -186,7 +186,19 @@ func (s *Store) ReplaceIssues(seriesID string, issues []Issue) error {
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	if slices.ContainsFunc(issues, func(i Issue) bool { return !known[i.ID] }) {
+	lookUp := false
+	for _, iss := range issues {
+		if known[iss.ID] {
+			delete(known, iss.ID)
+			continue
+		}
+		unknown, err := restoreIssueTx(tx, seriesID, iss.ID)
+		if err != nil {
+			return err
+		}
+		lookUp = lookUp || unknown
+	}
+	if lookUp {
 		if err := refreshMatchTx(tx, seriesID); err != nil {
 			return err
 		}
@@ -209,29 +221,9 @@ func (s *Store) ReplaceIssues(seriesID string, issues []Issue) error {
 		}
 	}
 
-	// Delete rows for this series whose id is no longer in the scanned set.
-	if len(issues) == 0 {
-		if _, err := tx.Exec("DELETE FROM issues WHERE series_id = ?", seriesID); err != nil {
-			return err
-		}
-	} else {
-		// Build placeholder list for the IN clause.
-		placeholders := make([]byte, 0, len(issues)*2)
-		args := make([]interface{}, 0, len(issues)+1)
-		args = append(args, seriesID)
-		for i, iss := range issues {
-			if i > 0 {
-				placeholders = append(placeholders, ',')
-			}
-			placeholders = append(placeholders, '?')
-			args = append(args, iss.ID)
-		}
-		if _, err := tx.Exec(
-			"DELETE FROM issues WHERE series_id = ? AND id NOT IN ("+string(placeholders)+")",
-			args...,
-		); err != nil {
-			return err
-		}
+	// What is left of known is no longer in the scanned set.
+	if err := removeIssuesTx(tx, seriesID, slices.Sorted(maps.Keys(known)), time.Now()); err != nil {
+		return err
 	}
 
 	// The order given is the files'; the numbers are the rows'.
@@ -334,8 +326,8 @@ func (s *Store) DeleteSeriesNotIn(ids []string) error {
 	return s.RemoveSeries(gone, time.Now())
 }
 
-// ReplaceSeriesGenres replaces all genres for a series within a transaction.
-// Passing nil or empty slice clears all genres.
+// ReplaceSeriesGenres replaces all genres for a series within a transaction,
+// unless someone typed them in. Passing nil or empty slice clears all genres.
 func (s *Store) ReplaceSeriesGenres(seriesID string, genres []string) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -343,15 +335,29 @@ func (s *Store) ReplaceSeriesGenres(seriesID string, genres []string) error {
 	}
 	defer tx.Rollback()
 
+	typed, err := typedInTx(tx, seriesID)
+	if err != nil {
+		return err
+	}
+	if typed("genres") {
+		return nil
+	}
+	if err := setGenresTx(tx, seriesID, genres); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func setGenresTx(tx *sql.Tx, seriesID string, genres []string) error {
 	if _, err := tx.Exec("DELETE FROM series_genres WHERE series_id = ?", seriesID); err != nil {
 		return err
 	}
 	for _, genre := range genres {
-		if _, err := tx.Exec("INSERT INTO series_genres (series_id, genre) VALUES (?, ?)", seriesID, genre); err != nil {
+		if _, err := tx.Exec("INSERT OR IGNORE INTO series_genres (series_id, genre) VALUES (?, ?)", seriesID, genre); err != nil {
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 // ListGenresForSeries returns genres for every given series id in one batch

@@ -238,6 +238,7 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 	}
 
 	seen := fileSizes{}
+	times := map[string]int64{} // when each comic was last changed, by comicKey
 	isRoot := map[string]bool{}
 	for _, r := range comicDirs {
 		isRoot[filepath.Clean(r)] = true
@@ -288,7 +289,7 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 					skip(root, err)
 					return fs.SkipDir
 				}
-				seen.add(root, comics)
+				seen.add(root, comics, times)
 				entries = append(entries, looseEntries(st, root, comics)...)
 				return nil
 			}
@@ -307,7 +308,7 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 			if len(comics) == 0 {
 				return nil
 			}
-			seen.add(dir, comics)
+			seen.add(dir, comics, times)
 			sort.Slice(comics, func(i, j int) bool { return naturalLess(comics[i], comics[j]) })
 			entries = append(entries, seriesEntry{
 				name:   d.Name(),
@@ -637,8 +638,8 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		return abort("aborting: drive appears unavailable (repeated read failures)", rootErr)
 	}
 
-	if err := noteSizes(st, seen, entries); err != nil {
-		log.Printf("scanner: noting file sizes: %v", err)
+	if err := noteFiles(st, seen, times, entries); err != nil {
+		log.Printf("scanner: noting files: %v", err)
 	}
 
 	// Prune what's gone, but keep series under a folder we couldn't read:

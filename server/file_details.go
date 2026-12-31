@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/rthaines211/gutter-server/archive"
+	"github.com/rthaines211/gutter-server/match/parse"
 	"github.com/rthaines211/gutter-server/metadata"
 	"github.com/rthaines211/gutter-server/store"
 )
@@ -42,7 +43,7 @@ func ReadFileDetails(st *store.Store, stop func() bool) error {
 				continue
 			}
 			path := filepath.Join(store.IssueDir(sr.Folder, iss.ID, iss.Filename, iss.Root), iss.Filename)
-			d, ok := readFileDetails(path)
+			d, ok := readIssueDetails(sr.Folder, iss.ID, path)
 			if !ok && !fileReads(path) {
 				failures[root]++
 				continue // asked again after the next scan
@@ -54,7 +55,7 @@ func ReadFileDetails(st *store.Store, stop func() bool) error {
 			}
 		}
 		if len(details) > 0 {
-			if err := st.SaveFileDetails(sr.ID, details); err != nil {
+			if err := st.SaveFileDetails(sr.ID, sr.First, details); err != nil {
 				return err
 			}
 		}
@@ -94,6 +95,19 @@ func (r *DetailsReader) Wake() {
 	}
 }
 
+// readIssueDetails is readFileDetails for a comic of the series in folder. As in
+// the scan, its number counts only when the name has none that's sure.
+func readIssueDetails(folder, id, path string) (store.FileDetails, bool) {
+	d, ok := readFileDetails(path)
+	name := filepath.Base(path)
+	_, sure := parse.IssueNumber(name, filepath.Base(folder))
+	// "" for the root: where it would be if it weren't in another library folder.
+	if sure || inSpecials(folder, store.IssueDir(folder, id, name, "")) {
+		d.Number = ""
+	}
+	return d, ok
+}
+
 // readFileDetails reads a comic's ComicInfo.xml. ok is false when the file
 // couldn't be opened.
 func readFileDetails(path string) (d store.FileDetails, ok bool) {
@@ -125,7 +139,11 @@ func readFileDetails(path string) (d store.FileDetails, ok bool) {
 }
 
 func fileDetails(info *metadata.ComicInfo) store.FileDetails {
-	d := store.FileDetails{Title: strings.TrimSpace(info.Title), Summary: strings.TrimSpace(info.Summary)}
+	d := store.FileDetails{
+		Title: strings.TrimSpace(info.Title), Summary: strings.TrimSpace(info.Summary), Number: strings.TrimSpace(info.Number),
+		Writer: info.Writer, Penciller: info.Penciller, Publisher: metadata.CanonicalPublisher(info.Publisher),
+		Genres: collectGenres([]string{info.Genre}), Year: info.Year,
+	}
 	if info.Year < 1800 || info.Year > 2200 {
 		return d
 	}

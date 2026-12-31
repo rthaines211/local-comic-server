@@ -371,3 +371,23 @@ func TestSpreadSeriesWhenAFolderIsAddedAroundIt(t *testing.T) {
 	wantRows(t, srv.Store, "more--saga", 1)
 	wantReadable(t, srv)
 }
+
+// A comic that was away while its folder was taken apart gets its match back.
+func TestComicAwayDuringSplitComesBack(t *testing.T) {
+	root := t.TempDir()
+	addComics(t, root, "Downloads/Batman 001.cbz", "Downloads/Saga 001.cbz", "Downloads/Saga 002.cbz")
+	srv := newTestServer(t)
+	asOldServer(t, srv, root, "Downloads")
+	addUserRows(t, srv.Store)
+	at, away := filepath.Join(root, "Downloads/Saga 002.cbz"), filepath.Join(t.TempDir(), "x")
+	if err := os.Rename(at, away); err != nil {
+		t.Fatal(err)
+	}
+	mustScan(t, srv, root)
+	wantRows(t, srv.Store, "downloads--saga", 1)
+	if err := os.Rename(away, at); err != nil {
+		t.Fatal(err)
+	}
+	mustScan(t, srv, root)
+	wantRows(t, srv.Store, "downloads--saga", 2)
+}

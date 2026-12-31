@@ -11,122 +11,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
-	"time"
 
 	"github.com/rthaines211/gutter-server/archive"
 	"github.com/rthaines211/gutter-server/metadata"
 	"github.com/rthaines211/gutter-server/store"
 )
-
-// cachedArchive holds an open archive reader with an expiry.
-type cachedArchive struct {
-	path    string
-	stamp   string         // fileStamp when it was opened
-	reader  archive.Reader // replaced under mu when a page can't be read
-	expires time.Time
-	mu      sync.Mutex // per-archive lock for page reads
-}
-
-var (
-	archiveMu    sync.Mutex
-	archiveCache = make(map[string]*cachedArchive)
-)
-
-// pageAt reads a page. When that fails the comic is opened again and the page
-// tried once more: an open file stays broken after its drive went away and came
-// back, and a CBR's unpacked pages can be cleared from the cache. A PDF's reader
-// opens the file for every page, so it needs neither that nor the lock, and a
-// page it has already drawn shouldn't wait for one it is drawing.
-func (c *cachedArchive) pageAt(i int) (io.ReadCloser, string, error) {
-	if archive.IsPDF(c.path) {
-		return c.reader.PageAt(i)
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	rc, contentType, err := c.reader.PageAt(i)
-	if err == nil || i < 0 || i >= c.reader.PageCount() {
-		return rc, contentType, err
-	}
-	fresh, openErr := archive.Open(c.path)
-	if openErr != nil {
-		return nil, "", err // still away; the next page tries again
-	}
-	c.reader.Close()
-	c.reader = fresh
-	return c.reader.PageAt(i)
-}
-
-// close waits for a page being read.
-func (c *cachedArchive) close() {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.reader.Close()
-}
-
-// fileStamp tells one file from another that took its name, or "" when it can't
-// be asked.
-func fileStamp(path string) string {
-	fi, err := os.Stat(path)
-	if err != nil {
-		return ""
-	}
-	return fmt.Sprintf("%d:%d", fi.Size(), fi.ModTime().UnixNano())
-}
-
-// getArchive returns a cached or freshly opened archive reader.
-func getArchive(absPath string) (*cachedArchive, error) {
-	stamp := fileStamp(absPath)
-	archiveMu.Lock()
-
-	// Clean expired entries
-	now := time.Now()
-	for k, v := range archiveCache {
-		if now.After(v.expires) {
-			go v.close()
-			delete(archiveCache, k)
-		}
-	}
-
-	if cached, ok := archiveCache[absPath]; ok && stamp != "" && cached.stamp != stamp {
-		go cached.close() // another comic has its name now, or its details were written
-		delete(archiveCache, absPath)
-	} else if ok {
-		cached.expires = now.Add(20 * time.Minute)
-		archiveMu.Unlock()
-		return cached, nil
-	}
-
-	// Release global lock before slow I/O
-	archiveMu.Unlock()
-
-	ar, err := archive.Open(absPath)
-	if err != nil {
-		return nil, err
-	}
-
-	entry := &cachedArchive{
-		path:    absPath,
-		stamp:   stamp,
-		reader:  ar,
-		expires: now.Add(20 * time.Minute),
-	}
-
-	archiveMu.Lock()
-	// Check if another goroutine raced us
-	if existing, ok := archiveCache[absPath]; ok {
-		if existing.stamp == stamp {
-			archiveMu.Unlock()
-			ar.Close()
-			return existing, nil
-		}
-		go existing.close()
-	}
-	archiveCache[absPath] = entry
-	archiveMu.Unlock()
-
-	return entry, nil
-}
 
 // staysInside reports whether a path from a request, already cleaned, stays in
 // the folder it is joined to. Two dots in a name ("What If... 001.cbz") are
@@ -217,6 +106,7 @@ func (s *Server) readComicInfo(id string) (*metadata.ComicInfo, error) {
 	if err != nil {
 		return nil, err
 	}
+	defer cached.release()
 	cached.mu.Lock()
 	info, err := metadata.ParseComicInfo(cached.reader.ComicInfoXML())
 	pageCount := cached.reader.PageCount()
@@ -274,6 +164,7 @@ func (s *Server) HandleComicPage(w http.ResponseWriter, r *http.Request) {
 		writeInternalError(w, err)
 		return
 	}
+	defer cached.release()
 	rc, contentType, err := cached.pageAt(pageNum)
 	if err != nil {
 		writeJSONError(w, http.StatusNotFound, err.Error())
@@ -330,68 +221,17 @@ func (s *Server) HandleDownloadComic(w http.ResponseWriter, r *http.Request) {
 	http.ServeFile(w, r, absPath)
 }
 
-// thumbGo saves a cover's thumbnail in the background; tests run it in line,
-// so that nothing writes to their folder once they are done.
-var thumbGo = func(f func()) { go f() }
-
 func (s *Server) HandleComicCover(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-
-	// Check for cached thumbnail
-	if s.CoverDir != "" {
-		thumbPath := filepath.Join(s.CoverDir, "comic_"+id+".jpg")
-		if _, err := os.Stat(thumbPath); err == nil {
-			w.Header().Set("Cache-Control", "public, max-age=86400")
-			http.ServeFile(w, r, thumbPath)
-			return
-		}
+	if s.serveSavedCover(w, r, "comic_"+id) {
+		return
 	}
-
 	absPath, err := s.resolveComicPath(id)
 	if err != nil {
 		writeJSONError(w, http.StatusNotFound, err.Error())
 		return
 	}
-	cached, err := getArchive(absPath)
-	if err != nil {
-		writeInternalError(w, err)
-		return
-	}
-	rc, contentType, err := cached.pageAt(0)
-	if err != nil {
-		writeInternalError(w, err)
-		return
-	}
-	defer rc.Close()
-
-	// Lazily generate and cache thumbnail in background
-	if s.CoverDir != "" {
-		thumbPath := filepath.Join(s.CoverDir, "comic_"+id+".jpg")
-		thumbGo(func() {
-			ar, err := getArchive(absPath)
-			if err != nil {
-				return
-			}
-			pageRC, _, err := ar.pageAt(0)
-			if err != nil {
-				return
-			}
-			defer pageRC.Close()
-			GenerateThumbnail(pageRC, thumbPath)
-		})
-	}
-
-	data, err := io.ReadAll(rc)
-	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "failed to read cover")
-		return
-	}
-	w.Header().Set("Content-Type", contentType)
-	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
-	w.Header().Set("Cache-Control", "public, max-age=86400")
-	if _, err := w.Write(data); err != nil {
-		log.Printf("write error serving cover for %s: %v", id, err)
-	}
+	s.serveNewCover(w, r, "comic_"+id, absPath)
 }
 
 func (s *Server) HandleRenameComic(w http.ResponseWriter, r *http.Request) {

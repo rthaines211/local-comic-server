@@ -33,6 +33,14 @@ const removedSchema = `
 		suggest_id TEXT NOT NULL DEFAULT '',
 		removed_at INTEGER NOT NULL
 	);
+	-- Comics that left a series which is still here (store/removed_issues.go).
+	CREATE TABLE IF NOT EXISTS removed_issues (
+		issue_id   TEXT PRIMARY KEY,
+		series_id  TEXT NOT NULL,
+		matched_to TEXT NOT NULL,
+		removed_at INTEGER NOT NULL,
+		data       TEXT NOT NULL
+	);
 	-- The inode each library folder had when a scan last trusted it: see
 	-- server/root_device.go.
 	CREATE TABLE IF NOT EXISTS library_folders (
@@ -42,7 +50,7 @@ const removedSchema = `
 
 // removedTables are the tables whose rows go when their series does, parents
 // first. A new one with ON DELETE CASCADE belongs here (TestRemovedTables).
-var removedTables = []struct{ table, where string }{
+var removedTables = []keptTable{
 	{"series", "id = ?"},
 	{"issues", "series_id = ?"},
 	{"series_genres", "series_id = ?"},
@@ -52,6 +60,79 @@ var removedTables = []struct{ table, where string }{
 	{"issue_enrichment", "issue_id IN (SELECT id FROM issues WHERE series_id = ?)"},
 	{"issue_match", "issue_id IN (SELECT id FROM issues WHERE series_id = ?)"},
 	{"issue_file_dates", "issue_id IN (SELECT id FROM issues WHERE series_id = ?)"},
+}
+
+type keptTable = struct{ table, where string }
+
+// rowKeeper returns a function that gives every row of tables for one id, as
+// JSON by table.
+func rowKeeper(tx *sql.Tx, tables []keptTable) (func(id string) (string, error), error) {
+	reads := make([]string, len(tables))
+	for i, t := range tables {
+		cols, err := tableColumns(tx, t.table)
+		if err != nil {
+			return nil, err
+		}
+		var parts []string
+		for _, c := range cols {
+			// JSON has no bytes; every column here is text or a number.
+			parts = append(parts, fmt.Sprintf(`'%s', CASE typeof(%s) WHEN 'blob' THEN CAST(%s AS TEXT) ELSE %s END`, c, c, c, c))
+		}
+		reads[i] = `SELECT json_group_array(json_object(` + strings.Join(parts, ", ") + `)) FROM ` + t.table + ` WHERE ` + t.where
+	}
+	return func(id string) (string, error) {
+		data := map[string]json.RawMessage{}
+		for i, t := range tables {
+			var rows string
+			if err := tx.QueryRow(reads[i], id).Scan(&rows); err != nil {
+				return "", fmt.Errorf("keeping %s of %s: %w", t.table, id, err)
+			}
+			data[t.table] = json.RawMessage(rows)
+		}
+		b, err := json.Marshal(data)
+		return string(b), err
+	}, nil
+}
+
+// putRowsBack inserts what rowKeeper gave.
+func putRowsBack(tx *sql.Tx, tables []keptTable, data string) error {
+	for _, t := range tables {
+		now, err := tableColumns(tx, t.table)
+		if err != nil {
+			return err
+		}
+		// Only columns both have: an update may have come in between.
+		rows, err := tx.Query(`SELECT DISTINCT k.key FROM json_each(?1, '$.' || ?2) r, json_each(r.value) k`, data, t.table)
+		if err != nil {
+			return err
+		}
+		var cols, values []string
+		for rows.Next() {
+			var c string
+			if err := rows.Scan(&c); err != nil {
+				rows.Close()
+				return err
+			}
+			if slices.Contains(now, c) {
+				cols = append(cols, c)
+				values = append(values, `json_extract(value, '$.`+c+`')`)
+			}
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		if len(cols) == 0 {
+			continue
+		}
+		// OR IGNORE: a comic at the same path in another library folder has
+		// the id already, and the scan decides who lists it.
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO `+t.table+` (`+strings.Join(cols, ", ")+`)
+			SELECT `+strings.Join(values, ", ")+` FROM json_each(?1, '$.' || ?2)`, data, t.table); err != nil {
+			return fmt.Errorf("%s: %w", t.table, err)
+		}
+	}
+	return nil
 }
 
 func tableColumns(tx *sql.Tx, table string) ([]string, error) {
@@ -83,18 +164,9 @@ func (s *Store) RemoveSeries(ids []string, now time.Time) error {
 	}
 	defer tx.Rollback()
 
-	reads := make([]string, len(removedTables))
-	for i, t := range removedTables {
-		cols, err := tableColumns(tx, t.table)
-		if err != nil {
-			return err
-		}
-		var parts []string
-		for _, c := range cols {
-			// JSON has no bytes; every column here is text or a number.
-			parts = append(parts, fmt.Sprintf(`'%s', CASE typeof(%s) WHEN 'blob' THEN CAST(%s AS TEXT) ELSE %s END`, c, c, c, c))
-		}
-		reads[i] = `SELECT json_group_array(json_object(` + strings.Join(parts, ", ") + `)) FROM ` + t.table + ` WHERE ` + t.where
+	keep, err := rowKeeper(tx, removedTables)
+	if err != nil {
+		return err
 	}
 	for _, id := range ids { // before any goes: a choice can name two of them
 		if _, err := tx.Exec(`INSERT OR REPLACE INTO removed_annuals (annual_id, parent_id, suggest_id, removed_at)
@@ -104,20 +176,12 @@ func (s *Store) RemoveSeries(ids []string, now time.Time) error {
 		}
 	}
 	for _, id := range ids {
-		data := map[string]json.RawMessage{}
-		for i, t := range removedTables {
-			var rows string
-			if err := tx.QueryRow(reads[i], id).Scan(&rows); err != nil {
-				return fmt.Errorf("keeping %s of %s: %w", t.table, id, err)
-			}
-			data[t.table] = json.RawMessage(rows)
-		}
-		b, err := json.Marshal(data)
+		data, err := keep(id)
 		if err != nil {
 			return err
 		}
 		if _, err := tx.Exec(`INSERT OR REPLACE INTO removed_series (folder_path, series_id, removed_at, data)
-			SELECT folder_path, id, ?, ? FROM series WHERE id = ?`, now.Unix(), string(b), id); err != nil {
+			SELECT folder_path, id, ?, ? FROM series WHERE id = ?`, now.Unix(), data, id); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(`DELETE FROM series WHERE id = ?`, id); err != nil {
@@ -129,7 +193,7 @@ func (s *Store) RemoveSeries(ids []string, now time.Time) error {
 
 // ForgetRemoved drops what has been kept for removedKeep.
 func (s *Store) ForgetRemoved(now time.Time) error {
-	for _, table := range []string{"removed_series", "removed_annuals"} {
+	for _, table := range []string{"removed_series", "removed_annuals", "removed_issues"} {
 		if _, err := s.db.Exec(`DELETE FROM `+table+` WHERE removed_at < ?`, now.Add(-removedKeep).Unix()); err != nil {
 			return err
 		}
@@ -231,41 +295,8 @@ func (s *Store) RestoreRemoved(folder string) (done bool, err error) {
 	if taken {
 		return false, nil
 	}
-	for _, t := range removedTables {
-		now, err := tableColumns(tx, t.table)
-		if err != nil {
-			return false, err
-		}
-		// Only columns both have: an update may have come in between.
-		rows, err := tx.Query(`SELECT DISTINCT k.key FROM json_each(?1, '$.' || ?2) r, json_each(r.value) k`, data, t.table)
-		if err != nil {
-			return false, err
-		}
-		var cols, values []string
-		for rows.Next() {
-			var c string
-			if err := rows.Scan(&c); err != nil {
-				rows.Close()
-				return false, err
-			}
-			if slices.Contains(now, c) {
-				cols = append(cols, c)
-				values = append(values, `json_extract(value, '$.`+c+`')`)
-			}
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			return false, err
-		}
-		if len(cols) == 0 {
-			continue
-		}
-		// OR IGNORE: a comic at the same path in another library folder has
-		// the id already, and the scan decides who lists it.
-		if _, err := tx.Exec(`INSERT OR IGNORE INTO `+t.table+` (`+strings.Join(cols, ", ")+`)
-			SELECT `+strings.Join(values, ", ")+` FROM json_each(?1, '$.' || ?2)`, data, t.table); err != nil {
-			return false, fmt.Errorf("%s: %w", t.table, err)
-		}
+	if err := putRowsBack(tx, removedTables, data); err != nil {
+		return false, err
 	}
 	if err := touchTx(tx, id); err != nil { // devices dropped it
 		return false, err
@@ -311,11 +342,12 @@ type IssueFile struct {
 	ID, Filename string
 	Size         int64
 	Root         string // see Issue.Root
+	MTime        int64  // see FileStamp
 }
 
 // ListIssueFiles lists every issue in the library by series.
 func (s *Store) ListIssueFiles() (map[string][]IssueFile, error) {
-	rows, err := s.db.Query(`SELECT series_id, id, filename, size, root FROM issues ORDER BY series_id, position`)
+	rows, err := s.db.Query(`SELECT series_id, id, filename, size, mtime, root FROM issues ORDER BY series_id, position`)
 	if err != nil {
 		return nil, err
 	}
@@ -324,7 +356,7 @@ func (s *Store) ListIssueFiles() (map[string][]IssueFile, error) {
 	for rows.Next() {
 		var series string
 		var f IssueFile
-		if err := rows.Scan(&series, &f.ID, &f.Filename, &f.Size, &f.Root); err != nil {
+		if err := rows.Scan(&series, &f.ID, &f.Filename, &f.Size, &f.MTime, &f.Root); err != nil {
 			return nil, err
 		}
 		out[series] = append(out[series], f)
@@ -332,10 +364,16 @@ func (s *Store) ListIssueFiles() (map[string][]IssueFile, error) {
 	return out, rows.Err()
 }
 
-// SetIssueSizes notes the file size of each issue, by id. Nothing a device
-// syncs changes.
-func (s *Store) SetIssueSizes(sizes map[string]int64) error {
-	if len(sizes) == 0 {
+// FileStamp is what a scan notes of a comic's file.
+type FileStamp struct {
+	Size  int64
+	MTime int64 // when it was last changed, in ms
+}
+
+// SetIssueStamps notes the file size and time of each issue, by id. Nothing a
+// device syncs changes.
+func (s *Store) SetIssueStamps(stamps map[string]FileStamp) error {
+	if len(stamps) == 0 {
 		return nil
 	}
 	tx, err := s.db.Begin()
@@ -343,13 +381,13 @@ func (s *Store) SetIssueSizes(sizes map[string]int64) error {
 		return err
 	}
 	defer tx.Rollback()
-	stmt, err := tx.Prepare(`UPDATE issues SET size = ? WHERE id = ?`)
+	stmt, err := tx.Prepare(`UPDATE issues SET size = ?, mtime = ? WHERE id = ?`)
 	if err != nil {
 		return err
 	}
 	defer stmt.Close()
-	for id, size := range sizes {
-		if _, err := stmt.Exec(size, id); err != nil {
+	for id, f := range stamps {
+		if _, err := stmt.Exec(f.Size, f.MTime, id); err != nil {
 			return err
 		}
 	}

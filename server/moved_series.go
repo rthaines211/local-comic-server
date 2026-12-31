@@ -23,13 +23,14 @@ type fileSizes map[string]int64
 func comicKey(path string) string { return strings.ToLower(filepath.Clean(path)) }
 
 // add notes the comics listed in dir. One that can't be asked counts as seen,
-// with no size.
-func (fs fileSizes) add(dir string, comics []string) {
+// with no size. times gets when each was last changed.
+func (fs fileSizes) add(dir string, comics []string, times map[string]int64) {
 	for _, c := range comics {
 		path := filepath.Join(dir, c)
 		var size int64
 		if fi, err := os.Stat(path); err == nil {
 			size = fi.Size()
+			times[comicKey(path)] = fi.ModTime().UnixMilli()
 		}
 		fs[comicKey(path)] = size
 	}
@@ -331,29 +332,30 @@ func moveCovers(coverDir string, moves []store.SeriesMove) {
 	}
 }
 
-// noteSizes saves the size each listed comic has now, for the next scan's
-// followMoves.
-func noteSizes(st *store.Store, sizes fileSizes, entries []seriesEntry) error {
+// noteFiles saves the size and time each listed comic has now, for the next
+// scan's followMoves and for ReadFileDetails.
+func noteFiles(st *store.Store, sizes fileSizes, times map[string]int64, entries []seriesEntry) error {
 	stored, err := st.ListIssueFiles()
 	if err != nil {
 		return err
 	}
-	had := map[string]int64{}
+	had := map[string]store.FileStamp{}
 	for _, list := range stored {
 		for _, iss := range list {
-			had[iss.ID] = iss.Size
+			had[iss.ID] = store.FileStamp{Size: iss.Size, MTime: iss.MTime}
 		}
 	}
-	changed := map[string]int64{}
+	changed := map[string]store.FileStamp{}
 	for _, e := range entries {
 		for _, f := range e.files(func(string) {}) {
 			id := f.id()
-			if size := sizes.of(f); size > 0 {
-				if was, ok := had[id]; ok && was != size {
-					changed[id] = size
+			now := store.FileStamp{Size: sizes.of(f), MTime: times[comicKey(filepath.Join(f.dir, f.name))]}
+			if now.Size > 0 {
+				if was, ok := had[id]; ok && was != now {
+					changed[id] = now
 				}
 			}
 		}
 	}
-	return st.SetIssueSizes(changed)
+	return st.SetIssueStamps(changed)
 }

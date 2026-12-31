@@ -97,6 +97,21 @@
 - **A series over two comics folders is one series.** With issues 1 to 50 in one
   comics folder and 51 up in a folder of the same name in another, only half
   was listed. When one of the drives is away, the series stays as it is.
+- **Covers load small from the first time.** The first request for a cover got
+  the comic's whole first page, often 50 times larger. Now the first and every
+  later one get the same small picture.
+- **LCS lets go of your drive.** Every comic that was opened, also just for its
+  cover, stayed open, so its drive couldn't be ejected. A comic is now closed
+  two minutes after its last page, at most eight stay open, and covers leave
+  none open.
+- **Tagging a comic later works.** When a file's details change, the next scan
+  takes over the writer, artist, publisher, year and genres (from a series'
+  first comic) and the issue number (when the file's name has none). What you
+  typed in stays, and a match still wins. Typed genres now also stay when a
+  comic is added to the series.
+- **A comic that was away for a scan keeps its match and typed details**, for
+  example while a cloud was syncing. LCS keeps them for 30 days and puts them
+  back when the file is at its place again.
 - **Turning a CBR into a CBZ never costs you a page.** With writing to files on,
   LCS makes a CBZ of a CBR and deletes the CBR. It could write pages it had
   unpacked from an earlier file of that name, and it left out pictures it
