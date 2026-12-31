@@ -1,6 +1,8 @@
 package server
 
 import (
+	"archive/zip"
+	"bytes"
 	"encoding/json"
 	"net/url"
 	"os"
@@ -9,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/rthaines211/gutter-server/archive"
+	"github.com/rthaines211/gutter-server/internal/testpdf"
 	"github.com/rthaines211/gutter-server/store"
 )
 
@@ -22,6 +25,18 @@ func why(t *testing.T, srv *Server, path string) (n notListed) {
 		t.Errorf("%s: no text", path)
 	}
 	return n
+}
+
+func addZip(t *testing.T, path string, names ...string) {
+	t.Helper()
+	var b bytes.Buffer
+	zw := zip.NewWriter(&b)
+	for _, n := range names {
+		w, _ := zw.Create(n)
+		w.Write([]byte(n))
+	}
+	zw.Close()
+	putFile(t, path, b.String())
 }
 
 func putFile(t *testing.T, path, data string) {
@@ -40,7 +55,13 @@ func TestWhyNotListed(t *testing.T) {
 	copyFixture(t, "test.cbz", at("Saga/Saga 003.cbz"))
 	copyFixture(t, "locked.pdf", at("Saga/Saga 003.pdf"))
 	putFile(t, at("Saga/Saga 004.cbz"), "<html>404</html>")
-	putFile(t, at("Saga/Saga 005.zip"), "PK")
+	putFile(t, at("Saga/Saga 005.7z"), "7z")
+	addZip(t, at("Saga/taxes.zip"), "2023.pdf", "2024.pdf")
+	addZip(t, at("Saga/Saga 012.zip"), "1.jpg", "2.jpg")
+	addZip(t, at("Saga/Saga 013.cbr"), "1.jpg", "2.jpg")
+	addZip(t, at("Saga/Saga 013.cbz"), "1.jpg", "2.jpg")
+	putFile(t, at("Saga/Saga 014.part1.rar"), "Rar!")
+	testpdf.WriteText(t, at("Saga/bill.pdf"), 3, 30)
 	putFile(t, at("Saga/Saga 006.cbz.crdownload"), "PK")
 	putFile(t, at("Saga/cover.jpg"), "x")
 	putFile(t, at("Saga/notes.txt"), "x")
@@ -65,7 +86,12 @@ func TestWhyNotListed(t *testing.T) {
 		at("Saga/Saga 001.cbz"):                                whyListed,
 		at("Saga/Saga 004.cbz"):                                archive.Damaged,
 		at("Saga/Saga 003.pdf"):                                whyBetterCopy,
-		at("Saga/Saga 005.zip"):                                whyPacked,
+		at("Saga/Saga 005.7z"):                                 whyPacked,
+		at("Saga/taxes.zip"):                                   whyNoComic,
+		at("Saga/Saga 012.zip"):                                whyListed,
+		at("Saga/Saga 013.cbr"):                                whyBetterCopy,
+		at("Saga/Saga 014.part1.rar"):                          whyPiece,
+		at("Saga/bill.pdf"):                                    whyDocument,
 		at("Saga/Saga 006.cbz.crdownload"):                     whyUnfinished,
 		at("Saga/cover.jpg"):                                   whyPicture,
 		at("Saga/notes.txt"):                                   whyWrongKind,
@@ -137,9 +163,10 @@ func TestWhyAFolderHasNoComics(t *testing.T) {
 	putFile(t, at("Pages/1/01.jpg"), "x")
 	putFile(t, at("Pages/1/02.jpg"), "x")
 	putFile(t, at("Pages/readme.txt"), "x")
-	putFile(t, at("Zips/Saga 001.zip"), "x")
+	addZip(t, at("Zips/taxes.zip"), "2024.pdf")
 	putFile(t, at("Zips/Saga 001.jpg"), "x")
 	putFile(t, at("Rars/Saga 001.rar"), "x")
+	putFile(t, at("Sevens/Saga 001.7z"), "x")
 	putFile(t, at("Papers/tax.docx"), "x")
 	putFile(t, at("Books/a.mobi"), "x")
 	putFile(t, at("Cloud/.Saga 001.cbz.icloud"), "x")
@@ -152,8 +179,9 @@ func TestWhyAFolderHasNoComics(t *testing.T) {
 		"Empty":  {whyEmptyFolder, "empty"},
 		"Junk":   {whyEmptyFolder, "empty"},
 		"Pages":  {whyPicture, "loose pictures"},
-		"Zips":   {whyPacked, "end in .cbz"},
-		"Rars":   {whyPacked, "end in .cbr"},
+		"Zips":   {whyNoComic, "taxes.zip"},
+		"Rars":   {archive.Damaged, "can't be read"},
+		"Sevens": {whyPacked, "end in .cb7"},
 		"Papers": {whyWrongKind, "tax.docx"},
 		"Books":  {whyEbook, "e-books"},
 		"Cloud":  {whyInCloud, "iCloud"},
@@ -191,6 +219,10 @@ func TestScanSaysWhatItFound(t *testing.T) {
 	// Another name or place is nothing new.
 	os.Rename(filepath.Join(root, "Saga/Saga 003.cbz"), filepath.Join(root, "Saga/Saga #003.cbz"))
 	os.Rename(filepath.Join(root, "Monstress"), filepath.Join(root, "Monstress (2015)"))
+	found(0, 0, 0, 0)
+	addZip(t, filepath.Join(root, "Saga/Saga 004.cbr"), "1.jpg", "2.jpg")
+	found(0, 1, 0, 0)
+	addZip(t, filepath.Join(root, "Saga/Saga 004.cbz"), "1.jpg", "2.jpg") // listed for the CBR now
 	found(0, 0, 0, 0)
 	os.Remove(filepath.Join(root, "Saga/Saga 001.cbz"))
 	os.RemoveAll(filepath.Join(root, "Monstress (2015)"))

@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -27,8 +26,11 @@ const (
 	whyBin         = "bin"
 	whyInCloud     = "in_cloud"
 	whyUnfinished  = "unfinished"
-	whyPacked      = "packed"  // a zip or rar by its own name
-	whyPicture     = "picture" // a page, not a comic
+	whyPacked      = "packed"   // a 7z or tar by its own name
+	whyNoComic     = "no_comic" // an archive with no comic in it
+	whyPiece       = "piece"    // of a RAR that was cut up
+	whyDocument    = "document" // a PDF that is no comic
+	whyPicture     = "picture"  // a page, not a comic
 	whyEbook       = "ebook"
 	whyWrongKind   = "wrong_kind"
 	whyNovel       = "novel"
@@ -54,14 +56,14 @@ type notListed struct {
 	Instead  string `json:"instead,omitempty"` // the file that is listed for it
 }
 
-const comicKinds = "LCS lists CBZ, CBR, CB7, CBT and PDF files, and ePUBs whose pages are pictures."
+const comicKinds = "LCS lists CBZ, CBR, CB7, CBT, ZIP, RAR and PDF files, and ePUBs whose pages are pictures."
 
 // kindOf says what a file that isn't a comic by its name is.
 func kindOf(name string) string {
 	switch strings.ToLower(filepath.Ext(name)) {
 	case ".crdownload", ".download", ".part", ".partial", ".tmp", ".opdownload", ".!ut", ".aria2":
 		return whyUnfinished
-	case ".zip", ".rar", ".7z", ".tar":
+	case ".7z", ".tar":
 		return whyPacked
 	case ".jpg", ".jpeg", ".png", ".gif", ".webp", ".avif", ".heic", ".tif", ".tiff", ".bmp":
 		return whyPicture
@@ -73,15 +75,10 @@ func kindOf(name string) string {
 
 // comicEnding is what a plain archive should be called to be a comic.
 func comicEnding(name string) string {
-	switch strings.ToLower(filepath.Ext(name)) {
-	case ".rar":
-		return ".cbr"
-	case ".7z":
-		return ".cb7"
-	case ".tar":
+	if strings.EqualFold(filepath.Ext(name), ".tar") {
 		return ".cbt"
 	}
-	return ".cbz"
+	return ".cb7"
 }
 
 func wrongKindText(kind, name string) string {
@@ -188,7 +185,7 @@ func (s *Server) whyComicNotListed(path, root string) (notListed, error) {
 		out.Code, out.Text = code, text
 		return out, nil
 	}
-	if !comicExts[strings.ToLower(filepath.Ext(name))] {
+	if !isComicName(name) {
 		kind := kindOf(name)
 		return because(kind, wrongKindText(kind, name))
 	}
@@ -210,18 +207,29 @@ func (s *Server) whyComicNotListed(path, root string) (notListed, error) {
 			return because(archive.Unsupported, "LCS can't show this ePUB: it found no comic pages in it.")
 		}
 	}
-	listed, err := listComics(dir)
+	fi, err := os.Stat(path)
 	if err != nil {
-		return because(folderProblem(err), folderText(folderProblem(err), err))
+		return out, err
 	}
-	if !slices.Contains(listed, name) {
-		stem := func(n string) string { return store.FoldName(strings.TrimSuffix(n, filepath.Ext(n))) }
-		for _, other := range listed {
-			if stem(other) == stem(name) {
-				out.Instead = filepath.Join(dir, other)
-				return because(whyBetterCopy, fmt.Sprintf("The same comic is beside it as %s, and LCS lists that one.", other))
-			}
-		}
+	looks, err := s.Store.FileLooks()
+	if err != nil {
+		return out, err
+	}
+	look, looked := looks[path] // what the last scan found inside
+	looked = looked && look.Stamp == stampOf(fi)
+	if other := s.listedBeside(root, dir, name); other != "" && (looked || comicRank(name) < archiveRank) {
+		out.Instead = filepath.Join(dir, other)
+		return because(whyBetterCopy, fmt.Sprintf("The same comic is beside it as %s, and LCS lists that one.", other))
+	}
+	switch {
+	case archive.IsRARPart(name):
+		return because(whyPiece, "This is one piece of a RAR that was cut up. Unpack the pieces together, put the pages in one ZIP file and scan again.")
+	case looked && look.LeftOut && archive.IsPDF(name) && !listAllPDFs:
+		return because(whyDocument, "The pages of this PDF are text, like those of a bill or a manual, so LCS doesn't list it. To list every PDF, set list_all_pdfs to true in config.yaml.")
+	case looked && look.LeftOut && !archive.IsPDF(name):
+		return because(whyNoComic, "LCS looked into this file, and it doesn't hold the pages of one comic. If there are comics in it, unpack it and scan again.")
+	case looked && look.Pages < 0 && packedExts[strings.ToLower(filepath.Ext(name))]:
+		return because(archive.Damaged, "This file can't be read, so LCS can't tell whether it is a comic. Replace it with a good copy.")
 	}
 	left, err := s.Store.ListLeftOut()
 	if err != nil {
@@ -241,6 +249,21 @@ func (s *Server) whyComicNotListed(path, root string) (notListed, error) {
 		return because(whyScanning, "LCS is looking through your comics folders now. Look again when it is done.")
 	}
 	return because(whyNotScanned, "LCS hasn't listed this comic yet. Scan again, and it should appear.")
+}
+
+// listedBeside is the listed file in dir that is the same comic as name in a
+// better kind of file.
+func (s *Server) listedBeside(root, dir, name string) string {
+	files, _, err := listFiles(dir)
+	if err != nil {
+		return ""
+	}
+	for _, f := range files {
+		if comicStem(f) == comicStem(name) && comicRank(f) > comicRank(name) && s.Store.ComicExists(comicFile{root: root, dir: dir, name: f}.id()) {
+			return f
+		}
+	}
+	return ""
 }
 
 func leftOutText(l store.LeftOut) string {
@@ -316,7 +339,7 @@ func (s *Server) whyFolderNotListed(ctx context.Context, dir, root string) (notL
 			kind = whyInCloud
 		case strings.HasPrefix(name, "."):
 			return nil // .DS_Store and the like
-		case comicExts[strings.ToLower(filepath.Ext(name))]:
+		case isComicName(name):
 			kind = "comic"
 		default:
 			kind = kindOf(name)
@@ -340,7 +363,7 @@ func (s *Server) whyFolderNotListed(ctx context.Context, dir, root string) (notL
 			return because(one.Code, strings.Replace(one.Text, "this comic", "the comics in this folder", 1))
 		}
 		out.Instead = one.Instead
-		return because(one.Code, fmt.Sprintf("None of the comics here is listed. For %s: %s", filepath.Base(one.Path), one.Text))
+		return because(one.Code, fmt.Sprintf("None of the files here is listed. For %s: %s", filepath.Base(one.Path), one.Text))
 	case count[whyInCloud] > 0:
 		return because(whyInCloud, "The files here are still in iCloud. Download the folder in Finder, then scan again.")
 	case unread != nil:
@@ -348,7 +371,7 @@ func (s *Server) whyFolderNotListed(ctx context.Context, dir, root string) (notL
 	case count[whyPacked] > 0:
 		name := filepath.Base(example[whyPacked])
 		return because(whyPacked, fmt.Sprintf("LCS goes by the end of a name, and there are %s here, such as %s. Rename the ones that hold comics to end in %s and scan again.",
-			counted(count[whyPacked], "ZIP or RAR file"), name, comicEnding(name)))
+			counted(count[whyPacked], "7Z or TAR file"), name, comicEnding(name)))
 	case count[whyUnfinished] > 0:
 		return because(whyUnfinished, "The downloads here aren't finished. Let them finish, then scan again.")
 	case count[whyPicture] > 0 && count[whyPicture] >= count[whyWrongKind]+count[whyEbook]:

@@ -5,7 +5,11 @@ import (
 	"encoding/json"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
+	"time"
+
+	"github.com/rthaines211/gutter-server/store"
 )
 
 func TestSmartFilterCRUDEndpoints(t *testing.T) {
@@ -137,4 +141,136 @@ func TestSmartFilterCreateNameRequired(t *testing.T) {
 	if w.Code != 400 {
 		t.Errorf("expected 400 for missing name, got %d", w.Code)
 	}
+}
+
+// smartList saves a list with one rule and returns the ids it finds, joined.
+func smartList(t *testing.T, srv *Server, field, op, value string) string {
+	t.Helper()
+	body, _ := json.Marshal(map[string]any{
+		"name":       "x",
+		"conditions": []map[string]string{{"field": field, "op": op, "value": value}},
+	})
+	w := httptest.NewRecorder()
+	srv.HandleCreateSmartFilter(w, httptest.NewRequest("POST", "/smart-filters", bytes.NewReader(body)))
+	var created map[string]int64
+	json.NewDecoder(w.Body).Decode(&created)
+	id := strconv.FormatInt(created["id"], 10)
+
+	req := httptest.NewRequest("GET", "/smart-filters/"+id+"/series", nil)
+	req.SetPathValue("id", id)
+	w = httptest.NewRecorder()
+	srv.HandleSmartFilterSeries(w, req)
+	if w.Code != 200 {
+		t.Fatalf("%s %s %q: got %d, body: %s", field, op, value, w.Code, w.Body.String())
+	}
+	var found []LibrarySeriesResponse
+	json.NewDecoder(w.Body).Decode(&found)
+	ids := make([]string, len(found))
+	for i, f := range found {
+		ids[i] = f.ID
+	}
+	return strings.Join(ids, " ")
+}
+
+type smartListCase struct{ field, op, value, want string }
+
+func checkSmartLists(t *testing.T, srv *Server, cases []smartListCase) {
+	t.Helper()
+	for _, c := range cases {
+		if got := smartList(t, srv, c.field, c.op, c.value); got != c.want {
+			t.Errorf("%s %s %q: got %q, want %q", c.field, c.op, c.value, got, c.want)
+		}
+	}
+}
+
+func TestSmartFilterGenreContains(t *testing.T) {
+	srv := newTestServer(t)
+	seedLibraryData(t, srv)
+	checkSmartLists(t, srv, []smartListCase{
+		{"genre", "contains", "Sci", "saga xmen"},
+		{"genre", "contains", "hero", "batman xmen"},
+		{"genre", "contains", "western", ""},
+		{"genre", "eq", "sci-fi", "saga xmen"},
+		{"genre", "eq", "Sci", ""},
+		{"genre", "neq", "Sci-Fi", "batman"},
+	})
+}
+
+func TestSmartFilterDateAdded(t *testing.T) {
+	srv := newTestServer(t)
+	now := time.Now()
+	for _, s := range []store.Series{
+		{ID: "old", Name: "Old", IssueCount: 1, CreatedAt: now.AddDate(-3, 0, 0)},
+		{ID: "new", Name: "New", IssueCount: 1, CreatedAt: now.AddDate(0, 0, -2)},
+		{ID: "unknown", Name: "Unknown", IssueCount: 1, CreatedAt: time.Unix(0, 0)},
+	} {
+		s.FolderPath = t.TempDir()
+		if err := srv.Store.UpsertSeries(s); err != nil {
+			t.Fatal(err)
+		}
+		// A later scan finds another issue, which touches the series now.
+		s.IssueCount = 2
+		if err := srv.Store.UpsertSeries(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	checkSmartLists(t, srv, []smartListCase{
+		{"date_added", "within_days", "7", "new"},
+		{"date_added", "within_days", "1", ""},
+		{"date_added", "within_days", "2000", "new old"},
+	})
+}
+
+func TestSmartFilterPeople(t *testing.T) {
+	srv := newTestServer(t)
+	for _, s := range []store.Series{
+		{ID: "alone", Name: "Alone", Writer: "Tom King"},
+		{ID: "both", Name: "Both", Writer: "Scott Snyder [123], Tom King [40724]", Penciller: "Greg Capullo, Jock"},
+		{ID: "matched", Name: "Matched"},
+		{ID: "other", Name: "Other", Writer: "Tom Kingsley", Penciller: "Jock"},
+	} {
+		s.FolderPath, s.IssueCount = t.TempDir(), 1
+		if err := srv.Store.UpsertSeries(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := srv.Store.UpsertSeriesEnrichment(store.SeriesEnrichment{
+		SeriesID: "matched", Status: "confirmed",
+		Creators: `[{"id":1,"name":"Tom King","role":"writer"},{"id":2,"name":"Jock","role":"penciler"}]`,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	checkSmartLists(t, srv, []smartListCase{
+		{"writer", "eq", "tom king", "alone both matched"},
+		{"writer", "neq", "Tom King", "other"},
+		{"writer", "contains", "king", "alone both matched other"},
+		{"penciller", "eq", "Jock", "both matched other"},
+		// A list saved before with the whole line in it.
+		{"writer", "eq", "Scott Snyder [123], Tom King [40724]", "both"},
+		{"penciller", "eq", "Greg Capullo, Jock", "both"},
+		{"penciller", "contains", "Capullo, J", "both"},
+	})
+}
+
+func TestSmartFilterStatus(t *testing.T) {
+	srv := newTestServer(t)
+	seedLibraryData(t, srv)
+	if err := srv.Store.UpsertSeries(store.Series{ID: "done", Name: "Done", FolderPath: t.TempDir(), IssueCount: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.Store.ReplaceIssues("done", []store.Issue{{ID: "d1", SeriesID: "done", Filename: "Done 001.cbz"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.Store.UpsertProgress(store.Progress{ComicID: "d1", CurrentPage: 5, TotalPages: 5}); err != nil {
+		t.Fatal(err)
+	}
+	checkSmartLists(t, srv, []smartListCase{
+		{"status", "eq", "completed", "done"},
+		{"status", "eq", "unread", "batman saga xmen"},
+		// Typed by hand in an older editor.
+		{"status", "eq", "Read", "done"},
+		{"status", "eq", " Unread", "batman saga xmen"},
+		{"status", "eq", "In Progress", ""},
+		{"status", "neq", "read", "batman saga xmen"},
+	})
 }

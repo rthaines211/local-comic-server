@@ -56,6 +56,7 @@ app starts it and sets these itself; set them only to run it by hand.
 | `scan_interval` | `30m` | Same as `GUTTER_SCAN_INTERVAL`. |
 | `cbr_cache_max_gb` | `2` | Disk cache for unpacked CBR, CB7 and CBT files and drawn PDF pages. |
 | `scan_file_delay_ms` | `0` | Pause between files during a scan, to go easy on slow drives. At `0` a scan reads six comics at once; with a pause, one at a time. |
+| `list_all_pdfs` | `false` | `true` lists every PDF, also the ones that look like a bill or a manual. See [Scanning](#scanning). |
 | `localcv_db_path` | unset | Your ComicVine dump. See [Metadata](#metadata). |
 | `gcd_db_path` | unset | Optional Grand Comics Database dump. |
 | `comicvine_api_key` | unset | Same as `GUTTER_COMICVINE_KEY`. |
@@ -83,6 +84,23 @@ library already adds nothing, and a link to a folder that holds the library is
 ignored. When the drive a link leads to is away, its series stay. In Docker, a
 link works only when the folder it leads to is in the container too. An alias
 made in the Finder isn't a link and isn't followed.
+
+Not every file with the right ending is listed:
+
+- **The same comic twice.** With `Saga 001.cbr` beside `Saga 001.cbz`, only the
+  CBZ is listed, and what you read or matched in the CBR moves on to it. Both
+  stay listed when the CBZ is damaged or has fewer pages (one or two fewer is
+  fine). An archive goes before an ePUB, and an ePUB before a PDF.
+- **ZIP and RAR.** One that holds the pages of a comic is listed. One with
+  documents, other comics or anything else in it isn't, and neither is a piece
+  of a RAR that was cut up (`Saga.part1.rar`).
+- **PDFs that are documents.** A PDF whose pages are text with little around it,
+  such as a bill, a manual or a novel, isn't listed. A scanned document is, for
+  its pages are pictures like a comic's, and so is any PDF where it isn't clear.
+  One that you read, matched or named stays. The log names each PDF, ZIP and RAR
+  that is left out. To list every PDF, set `list_all_pdfs: true`.
+
+LCS looks into these files once, and again when they change.
 
 ## CBR, CB7 and CBT files
 
@@ -284,8 +302,8 @@ listed and what to do about it. A folder can be asked about too. It reads, and
 changes nothing.
 
 ```json
-{"path": "/comics/Saga/Saga 005.zip", "listed": false, "code": "packed",
- "text": "LCS goes by the end of the name. If there are comic pages in this file, rename it to end in .cbz and scan again."}
+{"path": "/comics/Saga/Saga 005.7z", "listed": false, "code": "packed",
+ "text": "LCS goes by the end of the name. If there are comic pages in this file, rename it to end in .cb7 and scan again."}
 ```
 
 | Code | Why |
@@ -294,6 +312,7 @@ changes nothing.
 | `outside` | It isn't in a comics folder. |
 | `hidden`, `bin` | It, or a folder it is in, starts with a dot, or is the drive's own or its trash. |
 | `packed`, `picture`, `ebook`, `unfinished`, `wrong_kind` | It isn't a comic by its name. |
+| `no_comic`, `document`, `piece` | A ZIP or RAR without the pages of a comic in it, a PDF of text, or one piece of a RAR that was cut up. `damaged`: a ZIP or RAR that can't be read. |
 | `novel`, `locked`, `unsupported` | An ePUB that can't be shown as a comic. |
 | `better_copy` | The same comic lies beside it in a better kind of file, named in `instead`. |
 | `same_issue`, `same_file` | Another file, in `instead`, is listed for this issue. |

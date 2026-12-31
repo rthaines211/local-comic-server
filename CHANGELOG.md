@@ -11,6 +11,13 @@
 - **What a scan found.** `/library/refresh/status` counts the series and comics
   that came and left in the last scan, and gives a reason for each folder that
   had to be skipped.
+- **Smart lists find what they should.** "Genre contains Sci" found nothing,
+  whatever you had. "Date added" went by the last scan or new cover, so old
+  series came back as new; it now goes by the day the series was added. "Writer
+  is Tom King" finds the series he wrote with others too, and so does a rule
+  about an artist, also when only the match names them. Lists you saved keep
+  working, with one change: "Writer is not Tom King" now leaves those series out
+  as well. A status typed as "Read" or "In Progress" works.
 - **Details from Mylar's series.json.** A folder with one shows its name, year,
   publisher and description without a ComicVine key. What you typed and what a
   match says still come first, and so does the publisher in the comics' own
@@ -28,6 +35,14 @@
 - **Linked folders are followed.** A series folder that is a link (`ln -s`) is
   listed like any other. Links in a circle end, and a folder is listed once. When
   the drive a link leads to is away, its series stay.
+- **A comic is listed once.** With a CBR and a CBZ of the same issue side by side,
+  LCS lists the CBZ, and your reading place, match and typed details move on to
+  it. Both stay when the CBZ is damaged or misses pages.
+- **ZIP and RAR files with pages are comics.** They are listed without renaming
+  them. A ZIP of documents stays out.
+- **Bills and manuals stay out.** A PDF that is clearly a document isn't listed
+  any more, unless you read, matched or named it. When it isn't clear, it stays.
+  `list_all_pdfs: true` lists them all again.
 - **Folders inside a comic are its chapters.** A volume with its pages in folders
   such as `Chapter 1` and `Chapter 2` lists them by name in SpinRack's Chapters.
   Bookmarks in the comic's own details go first when it has some.

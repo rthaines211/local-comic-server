@@ -260,6 +260,10 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		isRoot[filepath.Clean(r)] = true
 	}
 
+	pick, err := newComicPicker(st, ss)
+	if err != nil {
+		return abort("aborting: cannot read the database", fmt.Errorf("scanner: files looked into: %w", err))
+	}
 	devices := map[string]uint64{} // folder -> its device
 	rootAt := map[string]int{}     // library folder -> its place in the list
 	walk := &libraryWalk{seen: map[string][]string{}, failed: skip}
@@ -270,7 +274,7 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		}
 		above := devices[filepath.Dir(dir)]
 		devices[dir] = above
-		comics, files, err := listFolder(dir)
+		comics, files, err := pick.comics(rootOf(dir), dir)
 		if err != nil {
 			skip(dir, err) // a failed read is not an empty folder
 			return true
@@ -296,8 +300,7 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		}
 		seen.add(dir, comics, times)
 		sort.Slice(comics, func(i, j int) bool { return naturalLess(comics[i], comics[j]) })
-		root, _ := store.RootOf(dir)
-		entries = append(entries, seriesEntry{name: name, dir: dir, comics: comics, root: root})
+		entries = append(entries, seriesEntry{name: name, dir: dir, comics: comics, root: rootOf(dir)})
 		return true
 	}
 	walk.unfollowed = func(link string, err error) {
@@ -351,7 +354,7 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		}
 		walkedOn[root] = dev
 		devices[root] = dev
-		comics, err := listComics(root)
+		comics, _, err := pick.comics(root, root)
 		if err != nil {
 			skip(root, err)
 			continue
@@ -411,6 +414,9 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 	}
 	for i := range entries {
 		entries[i].comics = withoutFormCopies(st, entries[i], seen, leave)
+	}
+	if err := followKinds(st, seen, entries, coverDir, protected, note); err != nil {
+		return abort("aborting: cannot follow comics of another kind", fmt.Errorf("scanner: comics of another kind: %w", err))
 	}
 	entries, split, err := splitMixed(st, ids, entries, isRoot, coverDir, protected, note)
 	if err != nil {
@@ -877,6 +883,9 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		}
 	}
 
+	if err := pick.done(!partial); err != nil {
+		log.Printf("scanner: noting what was looked into: %v", err)
+	}
 	if listErr == nil { // else we can't tell what's protected: prune nothing
 		if err := st.DeleteSeriesNotIn(keepIDs); err != nil {
 			return abort("aborting: cannot remove what's gone", err)
@@ -972,8 +981,8 @@ func quietly(store.LeftOut) {}
 // restoreReturned puts back what was kept of series whose folder is back.
 func restoreReturned(st *store.Store, ss *admin.ScanState) error {
 	back, err := st.RestoreReturned(func(path string) bool {
-		_, err := os.Stat(path)
-		return err == nil && !inSystemFolder(path)
+		fi, err := os.Stat(path)
+		return err == nil && !inSystemFolder(path) && !st.LeftOut(path, stampOf(fi))
 	})
 	if len(back) > 0 {
 		msg := fmt.Sprintf("%d series are back, with the matches and details they had", len(back))
@@ -983,6 +992,12 @@ func restoreReturned(st *store.Store, ss *admin.ScanState) error {
 		}
 	}
 	return err
+}
+
+// rootOf is the library folder that dir is in.
+func rootOf(dir string) string {
+	root, _ := store.RootOf(dir)
+	return root
 }
 
 // naturalLess is the shared natural, case-insensitive order (issues and pages).
@@ -1091,50 +1106,34 @@ func oldestMtime(e seriesEntry) time.Time {
 // readComicDir is os.ReadDir; a var so a test can fail one folder's read.
 var readComicDir = os.ReadDir
 
-func listComics(dir string) ([]string, error) {
-	comics, _, err := listFolder(dir)
-	return comics, err
-}
-
-// listFolder is listComics, with what else is of use in the folder.
-func listFolder(dir string) ([]string, keptFiles, error) {
+// listFiles lists the files in dir that can be comics by their names, and what
+// else is of use there.
+func listFiles(dir string) ([]string, keptFiles, error) {
 	entries, err := readComicDir(dir)
 	if err != nil {
 		return nil, keptFiles{}, err
 	}
-	var comics []string
-	rank := map[string]int{} // base name -> the best kind of file it has
+	var files []string
 	for _, e := range entries {
 		// Dotfiles are writeback temp files (.rewrite-*, .convert-*) or macOS
 		// AppleDouble shadows (._*), never comics.
-		if e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+		if e.IsDir() || strings.HasPrefix(e.Name(), ".") || !isComicName(e.Name()) {
 			continue
 		}
-		if ext := filepath.Ext(e.Name()); comicExts[strings.ToLower(ext)] {
-			if archive.IsEPUB(e.Name()) && skipEPUB(filepath.Join(dir, e.Name())) {
-				continue
-			}
-			comics = append(comics, e.Name())
-			stem := store.FoldName(strings.TrimSuffix(e.Name(), ext))
-			rank[stem] = max(rank[stem], comicRank(e.Name()))
+		if archive.IsEPUB(e.Name()) && skipEPUB(filepath.Join(dir, e.Name())) {
+			continue
 		}
+		files = append(files, e.Name())
 	}
-	// Shops sell one comic in several forms: "X 001.pdf" beside "X 001.cbz" is
-	// the same issue, and the archive has the original images. An ePUB has them
-	// too, so it wins over a PDF.
-	return slices.DeleteFunc(comics, func(c string) bool {
-		return comicRank(c) < rank[store.FoldName(strings.TrimSuffix(c, filepath.Ext(c)))]
-	}), findKept(entries), nil
+	return files, findKept(entries), nil
 }
 
-func comicRank(name string) int {
-	switch {
-	case archive.IsPDF(name):
-		return 1
-	case archive.IsEPUB(name):
-		return 2
-	}
-	return 3
+// listComics lists the comics in dir without looking into them. A scan does:
+// see comicPicker.
+func listComics(dir string) ([]string, error) {
+	files, _, err := listFiles(dir)
+	files = slices.DeleteFunc(files, func(f string) bool { return packedExts[strings.ToLower(filepath.Ext(f))] })
+	return bestKinds(files, func(better, worse string) bool { return true }), err
 }
 
 // skipEPUB reports whether the ePUB at path stays out of the library: a novel,
