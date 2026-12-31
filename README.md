@@ -184,6 +184,7 @@ Your library is mounted read-only, so LCS never changes your files.
 - [Configuration reference](docs/CONFIG.md)
 - [Remote access](docs/REMOTE-ACCESS.md)
 - [OPDS and KOReader sync](docs/OPDS-KOREADER.md)
+- [For makers of reader apps](docs/READER-APPS.md)
 - [Changelog and upgrade notes](CHANGELOG.md)
 
 ## License

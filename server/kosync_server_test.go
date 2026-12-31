@@ -273,7 +273,7 @@ func TestKosyncReindexDropsMissingFiles(t *testing.T) {
 		t.Fatal("forced reindex did not run")
 	}
 	digest := fx.cbzDigest(t)
-	if id := fx.srv.kosyncLookup(digest); id != fx.cbzID {
+	if id, _ := fx.srv.kosyncLookup(digest); id != fx.cbzID {
 		t.Fatalf("lookup = %q", id)
 	}
 	// Rate limit: an unforced run right after is skipped.

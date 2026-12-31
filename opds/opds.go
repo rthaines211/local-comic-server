@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Media types used in OPDS links.
@@ -24,8 +25,6 @@ const (
 	TypeEPUB        = "application/epub+zip"
 	TypeJPEG        = "image/jpeg"
 
-	// ContentType is what feed responses are served as.
-	ContentType = "application/atom+xml;charset=utf-8"
 	// OpenSearchContentType is what the OpenSearch description is served as.
 	OpenSearchContentType = "application/opensearchdescription+xml;charset=utf-8"
 )
@@ -59,6 +58,10 @@ const (
 // Clients substitute a 0-based page index.
 const PageNumberTemplate = "{pageNumber}"
 
+// MaxWidthTemplate is the optional OPDS-PSE placeholder for the widest page the
+// client can use, in pixels.
+const MaxWidthTemplate = "{maxWidth}"
+
 // Feed is an OPDS catalog feed (navigation or acquisition).
 type Feed struct {
 	ID      string
@@ -71,6 +74,16 @@ type Feed struct {
 	TotalResults int
 	ItemsPerPage int
 	StartIndex   int
+}
+
+// ContentType is what the feed is served as: what it says it is itself.
+func (f Feed) ContentType() string {
+	for _, l := range f.Links {
+		if l.Rel == RelSelf {
+			return l.Type + ";charset=utf-8"
+		}
+	}
+	return "application/atom+xml;charset=utf-8"
 }
 
 // Entry is one catalog entry: a navigation entry (Content + subsection link)
@@ -164,6 +177,17 @@ type xmlLink struct {
 	LastReadDate string `xml:"pse:lastReadDate,attr,omitempty"`
 }
 
+// printable is s without what XML can't hold, such as a bell in a file name.
+// Go would put a � there.
+func printable(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r < ' ' && r != '\t' && r != '\n' && r != '\r' || r == utf8.RuneError || r == 0xFFFE || r == 0xFFFF {
+			return -1
+		}
+		return r
+	}, s)
+}
+
 func atomTime(t time.Time) string {
 	if t.IsZero() {
 		t = time.Unix(0, 0)
@@ -202,7 +226,7 @@ func (f Feed) Marshal() ([]byte, error) {
 		XmlnsOS:   nsOpenSearch,
 		XmlnsDC:   nsDC,
 		ID:        f.ID,
-		Title:     f.Title,
+		Title:     printable(f.Title),
 		Updated:   atomTime(f.Updated),
 		Author:    xmlAuthor{Name: "LCS"},
 		Links:     toXMLLinks(f.Links),
@@ -216,7 +240,7 @@ func (f Feed) Marshal() ([]byte, error) {
 	for _, e := range f.Entries {
 		xe := xmlEntry{
 			ID:       e.ID,
-			Title:    e.Title,
+			Title:    printable(e.Title),
 			Updated:  atomTime(e.Updated),
 			Issued:   e.Issued,
 			Language: e.Language,
@@ -224,14 +248,14 @@ func (f Feed) Marshal() ([]byte, error) {
 		}
 		for _, a := range e.Authors {
 			if a != "" {
-				xe.Authors = append(xe.Authors, xmlAuthor{Name: a})
+				xe.Authors = append(xe.Authors, xmlAuthor{Name: printable(a)})
 			}
 		}
 		if e.Summary != "" {
-			xe.Summary = &xmlText{Type: "text", Text: e.Summary}
+			xe.Summary = &xmlText{Type: "text", Text: printable(e.Summary)}
 		}
 		if e.Content != "" {
-			xe.Content = &xmlText{Type: "text", Text: e.Content}
+			xe.Content = &xmlText{Type: "text", Text: printable(e.Content)}
 		}
 		xf.Entries = append(xf.Entries, xe)
 	}
