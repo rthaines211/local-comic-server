@@ -31,6 +31,9 @@ type ReviewItem struct {
 	GuessYear       string `json:"guess_year"`
 	GuessIssueCount int    `json:"guess_issue_count"`
 	GuessCoverURL   string `json:"guess_cover_url"`
+	// Likely says the guess is nearly sure, so it can be accepted with others in
+	// one go (POST /review/accept).
+	Likely bool `json:"likely,omitempty"`
 	// Candidates are the volumes it could be, likeliest first; only when
 	// matching works from a ComicVine key alone.
 	Candidates []VolumeHit `json:"candidates,omitempty"`
@@ -48,11 +51,13 @@ type VolumeHit struct {
 	// Likely marks the first of a series' choices when it's clearly ahead of the
 	// others, so an app can point it out.
 	Likely bool `json:"likely,omitempty"`
+
+	books bool // enrichment.Books
 }
 
 func hitFacts(h VolumeHit) enrichment.Facts {
 	year, _ := strconv.Atoi(h.Year)
-	return enrichment.Facts{Name: h.Name, Year: year, Issues: h.IssueCount, Publisher: h.Publisher}
+	return enrichment.Facts{Name: h.Name, Year: year, Issues: h.IssueCount, Publisher: h.Publisher, Books: h.books}
 }
 
 // likeliestFirst orders a series' choices, and marks the first if it's clear.
@@ -78,10 +83,13 @@ func (a *Admin) RegisterAPI(mux *http.ServeMux) {
 	mux.HandleFunc("GET /review", a.apiReviewList)
 	mux.HandleFunc("GET /review/search", a.apiReviewSearch)
 	mux.HandleFunc("GET /review/{id}", a.apiReviewGet)
-	mux.HandleFunc("POST /review/{id}/confirm", a.apiReviewConfirm)
-	mux.HandleFunc("POST /review/{id}/volume", a.apiReviewVolume)
-	mux.HandleFunc("POST /review/{id}/dont-match", a.apiReviewDontMatch)
-	mux.HandleFunc("POST /review/{id}/reset", a.apiReviewReset)
+	mux.HandleFunc("POST /review/{id}/confirm", a.deciding(a.apiReviewConfirm))
+	mux.HandleFunc("POST /review/{id}/volume", a.deciding(a.apiReviewVolume))
+	mux.HandleFunc("POST /review/{id}/dont-match", a.deciding(a.apiReviewDontMatch))
+	mux.HandleFunc("POST /review/{id}/reset", a.deciding(a.apiReviewReset))
+	mux.HandleFunc("POST /review/accept", a.deciding(a.apiReviewAccept))
+	mux.HandleFunc("POST /review/accept/undo", a.deciding(a.apiReviewAcceptUndo))
+	mux.HandleFunc("GET /admin/match/data", a.apiMatchData)
 	a.registerAdminAPI(mux)
 }
 
@@ -124,6 +132,10 @@ func apiFail(w http.ResponseWriter, err error) {
 
 // matchingOn writes the 412 and returns false when matching is disabled.
 func (a *Admin) matchingOn(w http.ResponseWriter) bool {
+	if a.Match == nil && a.Vine == nil && a.DataFile.Problem != "" {
+		apiError(w, http.StatusPreconditionFailed, a.DataFile.sentence())
+		return false
+	}
 	if a.Match == nil && a.Vine == nil {
 		apiError(w, http.StatusPreconditionFailed, "matching is disabled: add a ComicVine API key or set localcv_db_path")
 		return false
@@ -165,6 +177,7 @@ func (a *Admin) apiReviewList(w http.ResponseWriter, r *http.Request) {
 		}
 		if m.State != store.MatchStateCollection {
 			a.fillGuess(&it, m, firsts[m.SeriesID])
+			it.Likely = a.dataLikely(it, m)
 		}
 		items = append(items, it)
 	}

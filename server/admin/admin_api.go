@@ -17,11 +17,11 @@ import (
 // registerAdminAPI mounts the admin JSON routes; RegisterAPI calls it.
 func (a *Admin) registerAdminAPI(mux *http.ServeMux) {
 	mux.HandleFunc("POST /admin/match/run", a.apiMatchRun)
-	mux.HandleFunc("POST /admin/match/confirm-all", a.apiMatchConfirmAll)
-	mux.HandleFunc("POST /admin/match/{id}/unconfirm", a.apiMatchUnconfirm)
-	mux.HandleFunc("POST /admin/match/{id}/volume", a.apiMatchVolume)
-	mux.HandleFunc("POST /admin/match/{id}/collection", a.apiMatchCollection)
-	mux.HandleFunc("POST /admin/match/{id}/repin", a.apiMatchRepin)
+	mux.HandleFunc("POST /admin/match/confirm-all", a.deciding(a.apiMatchConfirmAll))
+	mux.HandleFunc("POST /admin/match/{id}/unconfirm", a.deciding(a.apiMatchUnconfirm))
+	mux.HandleFunc("POST /admin/match/{id}/volume", a.deciding(a.apiMatchVolume))
+	mux.HandleFunc("POST /admin/match/{id}/collection", a.deciding(a.apiMatchCollection))
+	mux.HandleFunc("POST /admin/match/{id}/repin", a.deciding(a.apiMatchRepin))
 	mux.HandleFunc("GET /admin/organize/plan", a.apiOrganizePlan)
 	mux.HandleFunc("POST /admin/organize/apply", a.apiOrganizeApply)
 	mux.HandleFunc("GET /admin/writeback", a.apiWritebackStatus)

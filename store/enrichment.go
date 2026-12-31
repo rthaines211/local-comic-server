@@ -93,7 +93,8 @@ const enrichmentDue = `last_attempt_at + (60000 << (2 * attempts))`
 // exponential backoff (60s << 2*attempts) and a 5-attempt cap, or else a series
 // that is to be asked about again. With onlyRead it passes over series with
 // comics whose files are still to be read, as they may say what the series is,
-// and ones without comics: a scan saves a series before its comics.
+// and ones without comics: a scan saves a series before its comics. What a person
+// chose goes first.
 // Returns nil, nil when nothing is eligible.
 func (s *Store) NextQueuedEnrichment(nowMs int64, onlyRead bool) (*EnrichmentState, error) {
 	var e EnrichmentState
@@ -106,7 +107,7 @@ func (s *Store) NextQueuedEnrichment(nowMs int64, onlyRead bool) (*EnrichmentSta
 		       SELECT 1 FROM issues WHERE series_id = enrichment_state.series_id) AND NOT EXISTS (
 		       SELECT 1 FROM issues i LEFT JOIN issue_file_dates f ON f.issue_id = i.id
 		       WHERE i.series_id = enrichment_state.series_id AND `+unreadFile+`))
-		ORDER BY status = 'unmatched', last_attempt_at ASC, series_id ASC
+		ORDER BY status = 'unmatched', chosen_volume_id = 0, last_attempt_at ASC, series_id ASC
 		LIMIT 1
 	`, nowMs, onlyRead).Scan(&e.SeriesID, &e.Status, &e.Candidates, &e.ChosenVolumeID, &e.Attempts, &e.LastAttemptAt)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -327,6 +328,40 @@ func (s *Store) EnrichmentProgress() (total, waiting int, due int64, err error) 
 		WHERE es.status IS NULL OR es.status = 'queued' AND es.attempts < 5
 	`).Scan(&total, &waiting, &due)
 	return total, waiting, due, err
+}
+
+// LookedUp is a series waiting for a person, and what was known of it when it was
+// looked up (SetLookedFor), "" when that wasn't noted.
+type LookedUp struct {
+	EnrichmentState
+	LookedFor string
+}
+
+// ListLookedUpReview returns the series in the Inbox that the worker put there. The
+// ones a person sent back have no last attempt.
+func (s *Store) ListLookedUpReview() ([]LookedUp, error) {
+	rows, err := s.db.Query(`
+		SELECT series_id, status, candidates, chosen_volume_id, attempts, last_attempt_at, looked_for
+		FROM enrichment_state WHERE status = 'pending_review' AND last_attempt_at > 0
+		ORDER BY last_attempt_at, series_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []LookedUp
+	for rows.Next() {
+		var e LookedUp
+		if err := rows.Scan(&e.SeriesID, &e.Status, &e.Candidates, &e.ChosenVolumeID, &e.Attempts, &e.LastAttemptAt, &e.LookedFor); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) SetLookedFor(seriesID, known string) error {
+	_, err := s.db.Exec(`UPDATE enrichment_state SET looked_for = ? WHERE series_id = ?`, known, seriesID)
+	return err
 }
 
 func (s *Store) ListPendingReview() ([]EnrichmentState, error) {

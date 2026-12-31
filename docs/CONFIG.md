@@ -230,6 +230,10 @@ series is, LCS needs one of these:
   still comes out is looked up every month for titles and dates added since.
 - **Your own ComicVine dump** (`localcv_db_path`). It also knows many files by
   their contents. Metron, GCD and a key only add to it. LCS does not ship one.
+  With a new file LCS goes through the whole library once, and then through
+  what each scan finds, and lists its guesses for you to decide. A file that is
+  missing, damaged or something else is named in the log and at
+  `/admin/match/data`; restart LCS once it's in its place.
 
 You can change a match, take it off or undo it at any time. A match never
 renames, moves or changes a comic file unless you turned on writing (below),
