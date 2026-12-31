@@ -1,13 +1,17 @@
 package wholeserver
 
 import (
+	"archive/zip"
 	"bytes"
 	"compress/gzip"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"hash/adler32"
+	"hash/crc32"
 	"io"
 	"maps"
 	"net/http"
@@ -51,7 +55,7 @@ func oldComics(t *testing.T, a, b string) {
 		var es []entry
 		for _, name := range names {
 			n++
-			data := picture(n)
+			data := steadyPicture(n)
 			if strings.Contains(name, "__MACOSX") || strings.HasSuffix(name, ".xml") {
 				data = []byte("<ComicInfo><Publisher>Shueisha Inc</Publisher><Writer>Eiichiro Oda</Writer><Genre>Adventure</Genre><Year>2003</Year></ComicInfo>")
 			}
@@ -61,7 +65,7 @@ func oldComics(t *testing.T, a, b string) {
 		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(full, zipped(t, es...), 0o644); err != nil {
+		if err := os.WriteFile(full, stored(t, es), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		at := time.Date(2026, 3, 1, 12, 0, n, 0, time.UTC)
@@ -96,6 +100,50 @@ func oldComics(t *testing.T, a, b string) {
 	comic(b, "Marvel/Thor (1998)/Thor 001.cbz", plain...)
 	comic(b, "Marvel/Thor (1998)/Thor 002.cbz", plain...)
 	comic(b, "Loose One 001.cbz", plain...)
+}
+
+// steadyPicture is a page that is the same whatever version of Go runs this: a
+// gray PNG written out by hand, with nothing in it compressed. The older libraries
+// know the sizes of their files, and which picture each page is.
+func steadyPicture(n int) []byte {
+	const wide, high = 60, 90
+	var rows []byte
+	for y := range high {
+		rows = append(rows, 0) // no filter
+		for x := range wide {
+			rows = append(rows, byte(n*37+x*(n%5+1)+y*(n%7+1)+n/7))
+		}
+	}
+	b := []byte("\x89PNG\r\n\x1a\n")
+	chunk := func(kind string, data []byte) {
+		b = binary.BigEndian.AppendUint32(b, uint32(len(data)))
+		from := len(b)
+		b = append(append(b, kind...), data...)
+		b = binary.BigEndian.AppendUint32(b, crc32.ChecksumIEEE(b[from:]))
+	}
+	chunk("IHDR", []byte{0, 0, 0, wide, 0, 0, 0, high, 8, 0, 0, 0, 0})
+	n16 := uint16(len(rows))
+	z := []byte{0x78, 0x01, 1, byte(n16), byte(n16 >> 8), byte(^n16), byte(^n16 >> 8)}
+	chunk("IDAT", binary.BigEndian.AppendUint32(append(z, rows...), adler32.Checksum(rows)))
+	chunk("IEND", nil)
+	return b
+}
+
+func stored(t *testing.T, es []entry) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	zw := zip.NewWriter(&b)
+	for _, e := range es {
+		w, err := zw.CreateHeader(&zip.FileHeader{Name: e.name, Method: zip.Store})
+		if err != nil {
+			t.Fatal(err)
+		}
+		w.Write(e.data)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
 }
 
 // matchingData is a tiny one of the file LCS matches with.
