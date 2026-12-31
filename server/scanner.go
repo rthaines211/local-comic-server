@@ -219,7 +219,9 @@ func scanFolders(comicDirs []string, st *store.Store, coverDir string, ss *admin
 
 	// abort ends a scan that can't tell anything about the library.
 	abort := func(msg string, err error) error {
-		if ss != nil && only != nil {
+		if ss != nil && errors.Is(err, ErrFoldersChanged) {
+			ss.DropScan()
+		} else if ss != nil && only != nil {
 			ss.EndSeriesScan() // RescanSeries says how it went
 		} else if ss != nil {
 			ss.AddLog("ERROR", msg)
@@ -328,6 +330,9 @@ func scanFolders(comicDirs []string, st *store.Store, coverDir string, ss *admin
 	}
 	walk := &libraryWalk{seen: map[string][]string{}, failed: skip} // a failed read is not an empty folder
 	walk.enter = func(dir, name string) bool {
+		if foldersChanging.Load() {
+			return false // what was found is dropped below
+		}
 		// A root inside this root is walked as its own.
 		if leftOutFolder(name) || isRoot[dir] || !only.near(dir) {
 			return false
@@ -444,6 +449,9 @@ func scanFolders(comicDirs []string, st *store.Store, coverDir string, ss *admin
 	}
 	if only == nil { // a link in its folders ends a scan of one series below
 		walk.follow()
+	}
+	if foldersChanging.Load() {
+		return abort("stopping: the comics folders change", ErrFoldersChanged)
 	}
 	if only == nil && mayRestart && followsAliases {
 		recheckRoots() // an alias on a drive that went away isn't gone
@@ -738,6 +746,9 @@ func scanFolders(comicDirs []string, st *store.Store, coverDir string, ss *admin
 	})
 
 	for turn, e := range entries {
+		if foldersChanging.Load() { // the series so far are whole, and nothing was removed
+			return abort("stopping: the comics folders change", ErrFoldersChanged)
+		}
 		seriesID := ids.of(e)
 		allIDs = append(allIDs, seriesID)
 		if isLost(e) {
@@ -1060,7 +1071,7 @@ func scanFolders(comicDirs []string, st *store.Store, coverDir string, ss *admin
 	}
 
 	enough := time.Now().Add(scanDetailsTime)
-	if err := readDetails(st, readsAtOnce, func() bool { return time.Now().After(enough) }); err != nil {
+	if err := readDetails(st, readsAtOnce, func() bool { return time.Now().After(enough) || foldersChanging.Load() }); err != nil {
 		log.Printf("scanner: reading titles and dates: %v", err)
 	}
 
