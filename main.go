@@ -183,8 +183,10 @@ func main() {
 	}
 
 	var matchRunner *match.Runner
+	var dataFile admin.DataFile
 	if cfg.LocalCVDBPath != "" {
 		cvDB, err := localcv.Open(cfg.LocalCVDBPath)
+		dataFile = admin.DataFileFrom(cfg.LocalCVDBPath, err)
 		if err != nil {
 			log.Printf("match: disabled (opening %s: %v)", cfg.LocalCVDBPath, err)
 		} else {
@@ -282,6 +284,7 @@ func main() {
 	adm.Config = cfg
 	adm.ServerLog = serverLog
 	adm.Match = matchRunner
+	adm.DataFile = dataFile
 	adm.Vine = srv.Enrichment
 	adm.NewWritebackWorker = func() admin.WritebackRunner {
 		snap := cfg.Snapshot() // the console's folder handlers edit cfg live
@@ -325,14 +328,19 @@ func main() {
 	// One guard for every caller: the scheduler, the first-run scan and
 	// POST /library/refresh (srv.Rescan) all route through scanFn.
 	var scanMu sync.Mutex
+	keepMatched := func() {}
 	details := server.StartDetailsReader(db, scanState.IsScanning, func() {
 		if srv.Enrichment != nil {
 			srv.Enrichment.Kick() // it waited for these
 		}
 	})
+	reading := func() bool { return scanState.IsScanning() || details.Busy() }
 	if w := srv.Enrichment; w != nil {
-		w.Reading = func() bool { return scanState.IsScanning() || details.Busy() }
+		w.Reading, w.Pages = reading, server.PagesOf
 		w.Start()
+	}
+	if !cfg.AutoPipeline { // which matches what a scan finds itself
+		keepMatched = adm.StartKeepMatched(reading)
 	}
 	covers := server.StartCoverKeeper(srv, scanState.IsScanning)
 	var again *server.FollowUp
@@ -365,6 +373,7 @@ func main() {
 		if srv.Enrichment != nil {
 			srv.Enrichment.Kick() // look up what's new now, not at the next poll
 		}
+		keepMatched()
 		if cfg.AutoPipeline {
 			if err := adm.RunPipeline(context.Background()); err != nil {
 				log.Printf("pipeline: %v", err)

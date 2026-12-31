@@ -126,18 +126,64 @@ func TestMatchEmptyNormalizedNameNeverAuto(t *testing.T) {
 	}
 }
 
-// TestMatchNoYearSingleResultGoesToReview verifies that a year-less search
-// with only one result does NOT auto-apply — the margin test is meaningless
-// with no runner-up.
-func TestMatchNoYearSingleResultGoesToReview(t *testing.T) {
-	d := Match(Wanted{Name: "Batman", Year: 0, Issues: 50}, []comicvine.Volume{
-		vol(1, "Batman", 1940, 715),
-	})
-	if d.Auto {
-		t.Fatalf("expected review (no year, single result), got auto %+v", d)
+// Task 337: with one series of that name on ComicVine, the year isn't needed.
+func TestMatchNoYearOnlyOneOfTheName(t *testing.T) {
+	monstress := vol(1, "Monstress", 2015, 54)
+	monstress.Publisher = "Image"
+	for _, c := range []struct {
+		why  string
+		w    Wanted
+		list []comicvine.Volume
+		want bool
+	}{
+		{"the only one found", Wanted{Name: "Monstress", Issues: 12}, []comicvine.Volume{monstress}, true},
+		{"beside others", Wanted{Name: "Monstress", Issues: 12}, []comicvine.Volume{monstress, vol(2, "Monstress: Talk-Stories", 2020, 2)}, true},
+		{"the comics say so too", Wanted{Name: "Monstress", Issues: 12, Publisher: "Image Comics"}, []comicvine.Volume{monstress}, true},
+		{"too few issues", Wanted{Name: "Monstress", Issues: 60}, []comicvine.Volume{monstress}, false},
+		{"another publisher", Wanted{Name: "Monstress", Issues: 12, Publisher: "Marvel"}, []comicvine.Volume{monstress}, false},
+		{"another name", Wanted{Name: "Monstres", Issues: 12}, []comicvine.Volume{monstress}, false},
+		{"The only on ComicVine", Wanted{Name: "Boys", Issues: 12}, []comicvine.Volume{vol(1, "The Boys", 2006, 72)}, false},
+		{"two of the name", Wanted{Name: "Batman", Issues: 12}, []comicvine.Volume{vol(1, "Batman", 1940, 715), vol(2, "Batman", 2016, 163)}, false},
+		{"collected editions", Wanted{Name: "Monstress", Issues: 3, Collected: true}, []comicvine.Volume{monstress}, false},
+	} {
+		if d := Match(c.w, c.list); d.Auto != c.want {
+			t.Errorf("%s: %+v", c.why, d)
+		}
 	}
-	if len(d.Candidates) != 1 {
-		t.Fatalf("expected 1 candidate, got %d", len(d.Candidates))
+}
+
+// Task 336.
+func TestMatchAndWrittenThreeWays(t *testing.T) {
+	names := []string{"Batman & Robin", "Batman + Robin", "Batman and Robin", "Batman And Robin (2011)"}
+	for _, folder := range names {
+		for _, theirs := range names[:3] {
+			d := Match(Wanted{Name: folder, Year: 2011, YearNamed: true, Issues: 41}, []comicvine.Volume{vol(1, theirs, 2011, 41), vol(2, "Batman", 2011, 53)})
+			if !d.Auto || d.Volume.ID != 1 {
+				t.Errorf("%s and %s: %+v", folder, theirs, d)
+			}
+		}
+	}
+	if NormalizeName("Crossed +100") != "crossed 100" {
+		t.Error(NormalizeName("Crossed +100"))
+	}
+}
+
+// As ComicVine had them on 2026-12-31.
+func TestBooks(t *testing.T) {
+	for text, want := range map[string]bool{
+		"Series of trade paperbacks collecting Saga.":                                                            true,
+		"Series of deluxe hardcovers collecting Star Wars.":                                                      true,
+		"Trade paperbacks collecting Transformers":                                                               true,
+		"Collected editions collecting the series.":                                                              true,
+		"Epic space opera by Brian K. Vaughan. Collected Editions: trade paperbacks collecting six issues each.": false,
+		"Ongoing series. A trade paperback followed, collecting #1-6":                                            false,
+		"The hunt for a killer who is collecting hardcovers.":                                                    false,
+		"":                                    false,
+		"Spanish publication of Transformers": false,
+	} {
+		if Books(text) != want {
+			t.Errorf("%q: %v", text, !want)
+		}
 	}
 }
 
