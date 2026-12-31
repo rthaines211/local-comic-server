@@ -67,7 +67,7 @@ func TestEveryKindOfComic(t *testing.T) {
 			t.Errorf("%s: page is %s", name, w.Header().Get("Content-Type"))
 		}
 		w := get(func(w *httptest.ResponseRecorder) { srv.HandleComicCover(w, r) }, name+" cover")
-		if cfg, format, err := image.DecodeConfig(bytes.NewReader(w.Body.Bytes())); err != nil || format != "jpeg" || cfg.Width != thumbnailWidth {
+		if cfg, format, err := image.DecodeConfig(bytes.NewReader(w.Body.Bytes())); err != nil || format != "jpeg" || cfg.Width != 400 {
 			t.Errorf("%s: cover %s %v %v", name, format, cfg, err)
 		}
 		get(func(w *httptest.ResponseRecorder) { srv.HandlePageThumbnail(w, r) }, name+" thumbnail")
