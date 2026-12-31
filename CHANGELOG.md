@@ -8,6 +8,9 @@
   it isn't listed, and what to do: wrong kind of file, in a hidden folder, the
   same issue as another file, and so on. It works for a whole folder too. See
   [Why a comic isn't in the library](docs/CONFIG.md#why-a-comic-isnt-in-the-library).
+- **Rescan one series.** `POST /library/{id}/refresh` looks only through that
+  series' own folders. When something in it was moved or deleted, LCS looks
+  through the whole library, so that no reading place or match is lost.
 - **What a scan found.** `/library/refresh/status` counts the series and comics
   that came and left in the last scan, and gives a reason for each folder that
   had to be skipped.
