@@ -8,6 +8,13 @@
   that knows how): the server takes the new list while it runs. A folder that got
   another name, or whose drive did, keeps its comics, places and matches without
   being read again.
+- **Smart lists with several names in one rule**: publisher is DC Comics or Marvel
+  (`any_of`, with a `|` between the names).
+- **How many series a smart list would have**, before it is saved
+  (`POST /smart-filters/preview`).
+- **A deleted collection or smart list can come back as it was**, with its color,
+  its place and its series: the delete answers what `POST /collections/restore` or
+  `/smart-filters/restore` takes.
 - **It says when someone tries wrong passwords.** After three from one device, or
   when an old iPad keeps using last year's, one line says from which address and
   when, on the server's page and under Needs attention in LCS. Someone who only

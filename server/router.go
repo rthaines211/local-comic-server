@@ -182,6 +182,7 @@ func (s *Server) routes() []route {
 		{"DELETE /library/duplicates", s.HandleStopTwice},
 		{"GET /collections", s.HandleListCollections},
 		{"POST /collections", s.HandleCreateCollection},
+		{"POST /collections/restore", s.HandleRestoreCollection},
 		{"PUT /collections/{id}", s.HandleUpdateCollection},
 		{"DELETE /collections/{id}", s.HandleDeleteCollection},
 		{"POST /collections/{id}/series", s.HandleAddSeriesToCollection},
@@ -195,6 +196,8 @@ func (s *Server) routes() []route {
 		// Smart filters
 		{"GET /smart-filters", s.HandleListSmartFilters},
 		{"POST /smart-filters", s.HandleCreateSmartFilter},
+		{"POST /smart-filters/preview", s.HandlePreviewSmartFilter},
+		{"POST /smart-filters/restore", s.HandleRestoreSmartFilter},
 		{"GET /smart-filters/{id}/series", s.HandleSmartFilterSeries},
 		{"PUT /smart-filters/{id}", s.HandleUpdateSmartFilter},
 		{"DELETE /smart-filters/{id}", s.HandleDeleteSmartFilter},
