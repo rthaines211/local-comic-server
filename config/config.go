@@ -25,7 +25,9 @@ type Config struct {
 	LocalCVDBPath   string   `yaml:"localcv_db_path,omitempty"`
 	// GCDDBPath is the offline Grand Comics Database dump, read-only. Unset
 	// disables the GCD fallback pass and GCD results in the console search.
-	GCDDBPath       string `yaml:"gcd_db_path,omitempty"`
+	GCDDBPath string `yaml:"gcd_db_path,omitempty"`
+	// ListAllPDFs lists the PDFs that look like documents too.
+	ListAllPDFs     bool   `yaml:"list_all_pdfs,omitempty"`
 	ScanFileDelayMs int    `yaml:"scan_file_delay_ms,omitempty"`
 	MylarURL        string `yaml:"mylar_url,omitempty"`
 	MetronUser      string `yaml:"metron_user,omitempty"`
