@@ -605,22 +605,17 @@ func (a *Admin) handleMatchUnconfirm(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, matchRedirectTarget(r), http.StatusSeeOther)
 }
 
-// unconfirm clears the metadata Apply wrote and puts a confirmed series back
-// in a review queue, re-deriving that queue with deriveUnconfirmState.
+// unconfirm clears the metadata Apply wrote, not what a person typed, and puts
+// a confirmed series back in a review queue (toGuess).
 func (a *Admin) unconfirm(seriesID string) error {
 	m, err := a.Store.GetSeriesMatch(seriesID)
 	if err != nil {
 		return err
 	}
-	if err := a.Store.DeleteSeriesEnrichment(seriesID); err != nil {
+	if err := a.Store.ClearMatchDetails(seriesID); err != nil {
 		return err
 	}
-	issueMatches, err := a.Store.ListIssueMatchesForSeries(seriesID)
-	if err != nil {
-		return err
-	}
-	state := deriveUnconfirmState(m.VolumeID, m.Penalties, len(issueMatches) > 0)
-	return a.Store.SetSeriesMatchState(seriesID, state, time.Now().UnixMilli())
+	return a.toGuess(*m)
 }
 
 // deriveUnconfirmState re-derives which queue an unconfirmed series should

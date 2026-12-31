@@ -415,7 +415,7 @@ func migrate(db *sql.DB) error {
 	if err != nil {
 		return err
 	}
-	if _, err := db.Exec(removedSchema + looksSchema + leftOutSchema); err != nil {
+	if _, err := db.Exec(removedSchema + looksSchema + leftOutSchema + matchBeforeSchema); err != nil {
 		return err
 	}
 	if err := migrateAnnounced(db); err != nil {
@@ -486,6 +486,10 @@ func migrate(db *sql.DB) error {
 		"ALTER TABLE issue_file_dates ADD COLUMN genre TEXT NOT NULL DEFAULT ''",
 		// Why the comic can't be read, '' = it can, NULL = not looked at yet.
 		"ALTER TABLE issue_file_dates ADD COLUMN problem TEXT",
+		// ComicVine's numbers in the comic's own details, 0 = none, NULL = not
+		// looked for yet.
+		"ALTER TABLE issue_file_dates ADD COLUMN vine_issue INTEGER",
+		"ALTER TABLE issue_file_dates ADD COLUMN vine_volume INTEGER NOT NULL DEFAULT 0",
 		"CREATE INDEX IF NOT EXISTS idx_issue_file_problem ON issue_file_dates(problem) WHERE problem <> ''",
 		// What is kept in and above a series' folder (store/folder_facts.go).
 		"ALTER TABLE series ADD COLUMN folder_name TEXT NOT NULL DEFAULT ''",
@@ -517,6 +521,9 @@ func migrate(db *sql.DB) error {
 		if err := refreshOldMatches(db); err != nil {
 			return err
 		}
+	}
+	if err := once(db, "renew_running", renewRunning); err != nil {
+		return err
 	}
 	db.Exec("UPDATE series SET created_at = '1970-01-01 00:00:00' WHERE created_at IS NULL")
 	db.Exec("UPDATE series_match SET confirmed_by = 'human' WHERE state = 'confirmed' AND confirmed_by = ''")
@@ -554,30 +561,12 @@ func migrate(db *sql.DB) error {
 		}
 	}
 
-	var tidied int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM migrations WHERE name = 'tidy_names'`).Scan(&tidied); err != nil {
+	if err := once(db, "tidy_names", tidyLibrary); err != nil {
 		return err
-	}
-	if tidied == 0 {
-		if err := tidyLibrary(db); err != nil {
-			return err
-		}
-		if _, err := db.Exec(`INSERT INTO migrations (name, done_at) VALUES ('tidy_names', ?)`, time.Now().Unix()); err != nil {
-			return err
-		}
 	}
 
-	var reread int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM migrations WHERE name = 'reread_numbers'`).Scan(&reread); err != nil {
+	if err := once(db, "reread_numbers", rereadNumbers); err != nil {
 		return err
-	}
-	if reread == 0 {
-		if err := rereadNumbers(db); err != nil {
-			return err
-		}
-		if _, err := db.Exec(`INSERT INTO migrations (name, done_at) VALUES ('reread_numbers', ?)`, time.Now().Unix()); err != nil {
-			return err
-		}
 	}
 
 	// Seed default rename templates (idempotent).
@@ -591,6 +580,19 @@ func migrate(db *sql.DB) error {
 		('default', '{series} #{number:03}')`)
 
 	return nil
+}
+
+// once does something to a library the first time a version that has it starts.
+func once(db *sql.DB, name string, do func(*sql.DB) error) error {
+	var done int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM migrations WHERE name = ?`, name).Scan(&done); err != nil || done > 0 {
+		return err
+	}
+	if err := do(db); err != nil {
+		return err
+	}
+	_, err := db.Exec(`INSERT INTO migrations (name, done_at) VALUES (?, ?)`, name, time.Now().Unix())
+	return err
 }
 
 // migrateAnnounced creates announced_issues — issue ids a "New issues ready"

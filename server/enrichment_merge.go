@@ -14,8 +14,8 @@ type seriesExtras struct {
 	Creators  []store.Creator
 	Status    string // "auto" | "confirmed"
 	Publisher string // override when non-empty
-	Writer    string // derived from creators (role contains "writer")
-	Penciller string // derived (role contains "pencil" or "artist")
+	Writer    string // derived from creators (store.WriterJob)
+	Penciller string // derived (store.PencillerJob)
 }
 
 // enrichmentExtras loads all series enrichment as response-ready extras.
@@ -36,25 +36,19 @@ func (s *Server) enrichmentExtras() map[string]seriesExtras {
 			Creators:  creators,
 			Status:    e.Status,
 			Publisher: metadata.CanonicalPublisher(e.Publisher),
-			Writer:    creatorsByRole(creators, "writer"),
-			Penciller: creatorsByRole(creators, "pencil", "artist"),
+			Writer:    creatorsByJob(creators, store.WriterJob),
+			Penciller: creatorsByJob(creators, store.PencillerJob),
 		}
 	}
 	return out
 }
 
-// creatorsByRole joins names whose comma-separated role list contains any
-// of the given substrings ("pencil" matches both "penciler" and
-// "penciller" spellings).
-func creatorsByRole(creators []store.Creator, roleSubstrings ...string) string {
+// creatorsByJob joins the names of whoever has a job.
+func creatorsByJob(creators []store.Creator, is func(job string) bool) string {
 	var names []string
 	for _, c := range creators {
-		role := strings.ToLower(c.Role)
-		for _, sub := range roleSubstrings {
-			if strings.Contains(role, sub) {
-				names = append(names, c.Name)
-				break
-			}
+		if store.HasJob(c.Role, is) {
+			names = append(names, c.Name)
 		}
 	}
 	return strings.Join(names, ", ")

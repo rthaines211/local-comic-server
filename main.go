@@ -143,7 +143,7 @@ func main() {
 	srv.Password, srv.APIKey, srv.AuthOff = cfg.Password, cfg.APIKey, cfg.AuthOff
 
 	// One shared client so enrichment and live matching draw on the same
-	// 180/hr budget — two limiters would overrun ComicVine's real limit.
+	// hourly budgets — two limiters would overrun ComicVine's real limit.
 	var cvClient *comicvine.Client
 	if cfg.ComicVineAPIKey != "" {
 		enrichCacheDir := filepath.Join(filepath.Dir(cfg.CoverDir), "enrichment_cache")
@@ -151,10 +151,8 @@ func main() {
 			log.Fatalf("failed to create enrichment cache directory: %v", err)
 		}
 		cvClient = comicvine.New(cfg.ComicVineAPIKey, enrichCacheDir)
-		worker := enrichment.NewWorker(db, cvClient)
-		worker.Start()
-		srv.Enrichment = worker
-		log.Printf("enrichment: worker started (cache: %s)", enrichCacheDir)
+		srv.Enrichment = enrichment.NewWorker(db, cvClient) // started below
+		log.Printf("enrichment: on (cache: %s)", enrichCacheDir)
 	} else {
 		log.Printf("enrichment: disabled (no GUTTER_COMICVINE_KEY / comicvine_api_key)")
 	}
@@ -304,7 +302,15 @@ func main() {
 	// One guard for every caller: the scheduler, the first-run scan and
 	// POST /library/refresh (srv.Rescan) all route through scanFn.
 	var scanMu sync.Mutex
-	details := server.StartDetailsReader(db, scanState.IsScanning)
+	details := server.StartDetailsReader(db, scanState.IsScanning, func() {
+		if srv.Enrichment != nil {
+			srv.Enrichment.Kick() // it waited for these
+		}
+	})
+	if w := srv.Enrichment; w != nil {
+		w.Reading = func() bool { return scanState.IsScanning() || details.Busy() }
+		w.Start()
+	}
 	covers := server.StartCoverKeeper(srv, scanState.IsScanning)
 	var again *server.FollowUp
 	// afterLock scans the library, or only the series id. The caller has scanMu.
@@ -332,6 +338,7 @@ func main() {
 			again.After(left) // one series says nothing of copies elsewhere
 		}
 		log.Println("scheduled scan complete")
+		details.Wake() // before the worker looks up what's new
 		if srv.Enrichment != nil {
 			srv.Enrichment.Kick() // look up what's new now, not at the next poll
 		}

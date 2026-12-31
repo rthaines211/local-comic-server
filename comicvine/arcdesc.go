@@ -25,7 +25,7 @@ func (c *Client) GetStoryArc(id int) (*StoryArc, error) {
 		"format":     {"json"},
 		"field_list": {"id,name,deck,description"},
 	}
-	env, err := c.get(fmt.Sprintf("/story_arc/4045-%d/", id), params)
+	env, err := c.get(Arcs, fmt.Sprintf("/story_arc/4045-%d/", id), params)
 	if err != nil {
 		return nil, err
 	}
