@@ -4,6 +4,12 @@
 
 ### New
 
+- **A comic you're reading stays readable when its drive goes away.** While you
+  read from an external drive or a network share, the server keeps a copy of that
+  comic on its own disk, so every page still loads after the drive is unplugged or
+  the share drops. Copies are deleted two hours after the last page, never take
+  more than 4 GB together (`reading_copies_max_gb`, 0 turns them off), and are
+  only made while 5 GB of the disk stays free.
 - **Details in comic files are the comic's own.** With writing turned on, each issue
   gets its own writers and artists, not the first issue's, and someone who does two
   jobs is in both fields. The year stays the issue's; the year the series began goes

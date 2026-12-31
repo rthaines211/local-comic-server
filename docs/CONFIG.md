@@ -87,6 +87,7 @@ app starts it and sets these itself; set them only to run it by hand.
 | `db_path` | `gutter.db` | SQLite database (`/data/gutter.db` in the container). |
 | `cover_dir` | `covers/` next to the DB | Covers and page thumbnails. LCS removes those of comics that left the library, and makes any that are missing again. |
 | `scan_interval` | `30m` | Same as `GUTTER_SCAN_INTERVAL`. |
+| `reading_copies_max_gb` | `4` | A comic on a network drive or USB disk is copied to this disk while it is read, so it goes on when the drive drops. This is the most space the copies take; `0` turns it off. A copy goes two hours after its last page, and 5 GB always stay free. |
 | `cbr_cache_max_gb` | `2` | Disk cache for unpacked CBR, CB7 and CBT files and drawn PDF pages. |
 | `scan_file_delay_ms` | `0` | Pause between files during a scan, to go easy on slow drives. At `0` a scan reads six comics at once; with a pause, one at a time. |
 | `list_all_pdfs` | `false` | `true` lists every PDF, also the ones that look like a bill or a manual. See [Scanning](#scanning). |

@@ -13,7 +13,7 @@ type manifestPage struct {
 // HandleComicManifest returns each page's pixel size, indexed like /pages/{num}.
 func (s *Server) HandleComicManifest(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	absPath, err := s.resolveComicPath(id)
+	absPath, _, err := s.comicToRead(id)
 	if err != nil {
 		s.writeNotFound(w, id, err)
 		return

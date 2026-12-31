@@ -118,7 +118,7 @@ func (s *Server) seriesFolder(series *store.Series) string {
 // is also cached, for as long as it is the same file, so subsequent calls are cheap. Errors are
 // returned without HTTP context so callers can decide how to handle them.
 func (s *Server) readComicInfo(id string) (*metadata.ComicInfo, error) {
-	absPath, err := s.resolveComicPath(id)
+	absPath, isCopy, err := s.comicToRead(id)
 	if err != nil {
 		return nil, err
 	}
@@ -161,7 +161,7 @@ func (s *Server) readComicInfo(id string) (*metadata.ComicInfo, error) {
 	// one would hide the last ones or add empty ones.
 	info.PageCount = pageCount
 	info.Incomplete, info.DamagedPages = incomplete, damaged
-	if s.Store != nil {
+	if s.Store != nil && !isCopy { // a copy is of a file that was looked at
 		notePages(s.Store, id, absPath, stamp, incomplete) // the scan may not have seen this file yet
 		if !incomplete && pageCount > 0 {
 			if err := s.Store.FitPlace(id, pageCount); err != nil {
@@ -180,7 +180,7 @@ func (s *Server) readComicInfo(id string) (*metadata.ComicInfo, error) {
 func (s *Server) HandleComicInfo(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	// Preserve the prior behavior: path resolution failures → 404, anything else → 500.
-	path, err := s.resolveComicPath(id)
+	path, _, err := s.comicToRead(id)
 	if err != nil {
 		s.writeNotFound(w, id, err)
 		return
@@ -210,7 +210,7 @@ func (s *Server) HandleComicPage(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	s.noteComicServed(id)
 	numStr := r.PathValue("num")
-	absPath, err := s.resolveComicPath(id)
+	absPath, isCopy, err := s.comicToRead(id)
 	if err != nil {
 		s.writeNotFound(w, id, err)
 		return
@@ -242,6 +242,9 @@ func (s *Server) HandleComicPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer rc.Close()
+	if !isCopy {
+		s.Reading.want(id, cached)
+	}
 	if pdf, ok := cached.reader.(*archive.PDFReader); ok { // never replaced, so no lock
 		pdf.DrawAhead(pageNum)
 	}

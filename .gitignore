@@ -21,6 +21,7 @@ gcd.db-wal
 # Runtime data dirs
 covers/
 cbr_cache/
+/reading/
 
 # Tooling caches
 .playwright-mcp/

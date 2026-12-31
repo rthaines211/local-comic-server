@@ -26,8 +26,9 @@ type Server struct {
 	Admin      *admin.Admin
 	// RescanSeries starts a scan of one series; false when one is running.
 	RescanSeries func(id string) bool
-	Rescan       func()       // scan + pipeline; HandleRefreshLibrary uses it when set
-	Changes      *ChangeWatch // nil: nobody tells of changes in the comics folders
+	Rescan       func()         // scan + pipeline; HandleRefreshLibrary uses it when set
+	Reading      *ReadingCopies // nil: comics being read aren't copied
+	Changes      *ChangeWatch   // nil: nobody tells of changes in the comics folders
 	// UseFolders serves other comics folders from now on; nil when the Mac app
 	// didn't start this. AppKey is what the app says to be let in.
 	UseFolders func(FolderChange) error
