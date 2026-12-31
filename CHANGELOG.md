@@ -92,6 +92,22 @@
   version copies `gutter.db` to `db-backups` beside it, with the date in the
   name, before it changes anything. The last three are kept. See
   [Going back to an older version](docs/CONFIG.md#going-back-to-an-older-version).
+- **Renaming or moving a series folder keeps everything.** Its match, typed
+  details, reading progress and lists were lost, because LCS took it for a new
+  series. The next scan now knows it by its comics: the same file names and
+  sizes. LCS notes the sizes on its first scan after this update, so a folder
+  renamed before that scan isn't recognized yet.
+- **Taking a comics folder out and putting it back keeps everything.** What a
+  series had is kept for 30 days after it leaves the library: matches, typed
+  details and annual choices. It comes back when the same folder does, also
+  under another path, or as part of the folder above it.
+- **A copy of the library every night.** `db-backups` beside `gutter.db` gets a
+  dated, checked copy each night, and the last seven are kept. The copies made
+  before updates are counted apart. See [Backups](docs/CONFIG.md#backups).
+- **Starting while a share is away removes nothing.** A share that had left an
+  empty folder behind before LCS started had its series deleted by the next
+  scan. If you really emptied a comics folder, take it out of LCS to remove its
+  series.
 - **A web page can't change your library.** A page on another site, open in a
   browser that had logged in to LCS, could mark comics read or delete
   collections when LCS was reached over plain `http`, and any page could with

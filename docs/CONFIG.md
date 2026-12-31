@@ -175,6 +175,14 @@ anyway.
 
 ## Backups
 
+LCS copies its library file every night after 3:00, or as soon after that as
+it runs, to `db-backups/gutter-nightly-<date>.db` beside `gutter.db`. Each copy
+is checked, and the last seven are kept. An empty or damaged library makes no
+copy, so it can't push the good ones out. To go back to one, follow
+[the steps above](#going-back-to-an-older-version) with the version you have.
+They are on the same disk as the library: for a disk that breaks, copy the
+folder somewhere else too.
+
 Everything LCS keeps is in the `/data` directory (`./data` in the compose
 file). Stop the container before copying it (`docker compose stop`), and never
 open the live database from the host: SQLite in WAL mode can be corrupted that

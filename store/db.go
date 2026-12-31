@@ -414,6 +414,9 @@ func migrate(db *sql.DB) error {
 	if err != nil {
 		return err
 	}
+	if _, err := db.Exec(removedSchema); err != nil {
+		return err
+	}
 	if err := migrateAnnounced(db); err != nil {
 		return err
 	}
@@ -464,6 +467,9 @@ func migrate(db *sql.DB) error {
 		"ALTER TABLE story_arcs ADD COLUMN description_version INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE page_flags ADD COLUMN reason TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE page_flags ADD COLUMN zoom TEXT NOT NULL DEFAULT ''",
+		// The file's size in bytes, 0 = not noted yet. With the name it tells a
+		// comic again after its folder was renamed or moved.
+		"ALTER TABLE issues ADD COLUMN size INTEGER NOT NULL DEFAULT 0",
 	}
 	for _, stmt := range alters {
 		db.Exec(stmt) // ignore "duplicate column" errors
