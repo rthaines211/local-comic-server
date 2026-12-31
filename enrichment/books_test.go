@@ -88,10 +88,7 @@ func volumeOf(st *store.Store, id string) int {
 
 func aBook(site *testvine.Site, name string, year int, publisher, date string) int {
 	id := site.Add(name, year, 1, publisher)
-	if site.Issues == nil {
-		site.Issues = map[int][]comicvine.Issue{}
-	}
-	site.Issues[id] = []comicvine.Issue{{ID: id * 1000, Number: "1", CoverDate: date}}
+	site.SetIssues(id, comicvine.Issue{ID: id * 1000, Number: "1", CoverDate: date})
 	return id
 }
 
