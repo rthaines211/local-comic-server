@@ -547,6 +547,31 @@ func TestSweepTempsRemovesOnlyStaleTempFiles(t *testing.T) {
 	}
 }
 
+func TestSweepTempsLooksInPublisherFolders(t *testing.T) {
+	st, libRoot := setupTestStore(t)
+	store.SetLibraryRoots([]string{libRoot})
+	defer store.SetLibraryRoots(nil)
+	dir := filepath.Join(libRoot, "Image", "Saga [2012]")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	writeTestCbz(t, filepath.Join(dir, "issue.cbz"))
+	seedIssue(t, st, libRoot, filepath.Join("Image", "Saga [2012]"), "issue.cbz", store.IssueMetadataPatch{})
+	tmp := filepath.Join(dir, ".rewrite-1.cbz")
+	if err := os.WriteFile(tmp, nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-2 * time.Hour)
+	os.Chtimes(tmp, old, old)
+	New(st, []string{libRoot}, "", time.Millisecond, nil).sweepTemps()
+	if _, err := os.Stat(tmp); err == nil {
+		t.Error("still there")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "issue.cbz")); err != nil {
+		t.Error(err)
+	}
+}
+
 // Enrichment stores ComicVine's HTML verbatim; the file must get plain text,
 // matching what every read path serves.
 func TestProcessWritesPlainTextSummary(t *testing.T) {

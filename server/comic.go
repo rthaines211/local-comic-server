@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -272,18 +273,10 @@ func (s *Server) HandleRenameComic(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Validate new name
-	req.Name = strings.TrimSpace(req.Name)
-	if req.Name == "" {
-		writeJSONError(w, http.StatusBadRequest, "name is required")
-		return
-	}
-	if strings.ContainsAny(req.Name, "/\\") {
-		writeJSONError(w, http.StatusBadRequest, "name must not contain path separators")
-		return
-	}
-	if strings.HasPrefix(req.Name, ".") {
-		writeJSONError(w, http.StatusBadRequest, rename.DotRefusal)
+	// An ending they typed is taken off; the file keeps its own.
+	filename, err := rename.TypedFile(req.Name, filepath.Ext(relPath))
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
@@ -307,54 +300,27 @@ func (s *Server) HandleRenameComic(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Resolve absolute path on disk
-	absPath, err := s.resolveComicPath(id)
-	if err != nil {
-		writeJSONError(w, http.StatusNotFound, "comic not found")
-		return
-	}
-
-	// Build new path: same directory, new name, same extension
-	dir := filepath.Dir(absPath)
-	ext := filepath.Ext(absPath)
-	newAbsPath := filepath.Join(dir, req.Name+ext)
-
-	// Check if target already exists
-	if !rename.Free(absPath, newAbsPath) {
-		writeJSONError(w, http.StatusConflict, "a file with that name already exists")
-		return
-	}
-
-	// Rename on disk
-	if err := os.Rename(absPath, newAbsPath); err != nil {
-		log.Printf("rename failed: %v", err)
-		writeJSONError(w, http.StatusInternalServerError, "rename failed")
-		return
-	}
-
-	// Compute new relative path and ID
-	newRelPath := filepath.Join(filepath.Dir(relPath), req.Name+ext)
-	newID := pathToID(newRelPath)
-
-	if err := s.Store.MigrateComicIDFull(id, newID, req.Name+ext); err != nil {
-		log.Printf("rename migrate %s: %v", id, err)
-		if rerr := os.Rename(newAbsPath, absPath); rerr != nil {
-			log.Printf("rename rollback failed: %v", rerr)
+	old := filepath.Base(relPath)
+	batch := s.renames(fmt.Sprintf("Comic %s", old))
+	newID, err := batch.Comic(id, filename)
+	if errors.Is(err, store.ErrNotFound) { // no scan has seen it yet
+		path, perr := s.resolveComicPath(id)
+		if perr != nil {
+			writeJSONError(w, http.StatusNotFound, "comic not found")
+			return
 		}
-		writeJSONError(w, http.StatusInternalServerError, "rename failed")
-		return
+		root := strings.TrimSuffix(path, string(filepath.Separator)+filepath.Clean(relPath))
+		newID, err = batch.Unlisted(root, path, filename)
 	}
-
-	// Invalidate thumbnail cache for old ID
-	if s.CoverDir != "" {
-		thumbPath := filepath.Join(s.CoverDir, "comic_"+id+".jpg")
-		os.Remove(thumbPath)
+	if err != nil {
+		s.writeNotRenamed(w, err)
+		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]string{
 		"id":   newID,
-		"name": req.Name + ext,
+		"name": filename,
 	})
 }
 

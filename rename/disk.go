@@ -12,7 +12,7 @@ import (
 // to write an accented letter, so asked for "Batman" it finds "batman", the very
 // thing to rename.
 func Free(oldPath, newPath string) bool {
-	if _, err := os.Stat(newPath); err != nil {
+	if _, err := os.Lstat(newPath); err != nil { // a link to nothing is there too
 		return true
 	}
 	return SameEntry(oldPath, newPath)

@@ -42,6 +42,8 @@ var RouteRegistry = []RouteInfo{
 	{"PATCH", "/series/{id}/metadata", "Library", "Patch series metadata fields"},
 	{"POST", "/series/{id}/apply-template", "Rename", "Apply a rename template to a series"},
 	{"PUT", "/series/{id}/rename-folder", "Rename", "Rename a series folder"},
+	{"GET", "/renames/last", "Rename", "The latest renames that can be undone, as one batch"},
+	{"POST", "/renames/undo", "Rename", "Undo that batch, by its id"},
 	{"GET", "/rename-templates", "Rename", "List rename templates"},
 	{"PUT", "/rename-templates", "Rename", "Update rename templates"},
 	{"GET", "/reading", "Reading", "List all in-progress comics"},

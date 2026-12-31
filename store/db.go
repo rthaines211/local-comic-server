@@ -415,6 +415,9 @@ func migrate(db *sql.DB) error {
 	if err != nil {
 		return err
 	}
+	if _, err := db.Exec(renamesSchema); err != nil {
+		return err
+	}
 	if _, err := db.Exec(removedSchema); err != nil {
 		return err
 	}
