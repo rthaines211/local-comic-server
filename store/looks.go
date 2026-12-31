@@ -171,6 +171,7 @@ func (s *Store) TakeOverComics(list []ComicTakeover) error {
 		for _, c := range comicIDTables { // what New had already
 			do(`DELETE FROM `+c.table+` WHERE `+c.col+` = ?`, t.Old)
 		}
+		do(moveChosenCover, t.New, t.Old)
 		do(`DELETE FROM issues WHERE id = ?`, t.Old)
 		do(`UPDATE bookmarks SET changed_at = ? WHERE comic_id = ?`, time.Now().UnixMilli(), t.New)
 		if err == nil {

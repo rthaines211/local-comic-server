@@ -4,6 +4,12 @@
 
 ### New
 
+- **Two folders that are one series can be shown as one.** Pick the other series and
+  its comics are listed together, in order, in LCS, SpinRack and every other app. No
+  file is moved and each comic keeps its reading place, so taking them apart later gives
+  back exactly what you had.
+- **Choose the cover of a series** from any of its comics. It stays after a scan, wins
+  over the picture in the folder, and shows on every device after the next sync.
 - **Change many series at once.** One publisher, writer, artist or set of genres for all
   the series you picked, in one step, with Undo. Your comic files aren't written.
 - **The last fifty changes to matches and details, each with Undo**: what it was, what

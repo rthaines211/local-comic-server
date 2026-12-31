@@ -18,7 +18,8 @@ import (
 // those of the annuals shown in the series; one not noted yet is left out.
 func (s *Server) HandleSeriesDetails(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	if _, err := s.Store.GetSeries(id); err != nil {
+	sr, err := s.Store.GetSeries(id)
+	if err != nil {
 		writeJSONError(w, http.StatusNotFound, "series not found")
 		return
 	}
@@ -27,8 +28,10 @@ func (s *Server) HandleSeriesDetails(w http.ResponseWriter, r *http.Request) {
 		Typed  []string            `json:"typed"`
 		Issues map[string][]string `json:"issues"`
 		Sizes  map[string]int64    `json:"sizes"`
+		// The comic whose cover someone picked for the series.
+		CoverComic string `json:"cover_comic,omitempty"`
 	}
-	var err error
+	out.CoverComic = sr.ChosenCover
 	if s.Admin != nil {
 		if out.MatchInfo, err = s.Admin.MatchInfo(id); err != nil {
 			writeInternalError(w, err)
