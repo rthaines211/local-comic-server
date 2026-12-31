@@ -71,6 +71,19 @@ See [`config.example.yaml`](../config.example.yaml).
 An empty library scans on first start. `http://<host>:8081/` shows a status
 page with progress until the scan finishes.
 
+Every folder with comics in it is looked at, at any depth, except:
+
+- hidden folders, whose names start with a dot;
+- the recycle bins and system folders of network drives and Windows, such as
+  `#recycle`, `@eaDir`, `@Recycle` and `$RECYCLE.BIN`.
+
+A folder that is a link (`ln -s`) is followed, and its comics are listed as if
+they were there. A folder is listed only once, so a link to one that is in the
+library already adds nothing, and a link to a folder that holds the library is
+ignored. When the drive a link leads to is away, its series stay. In Docker, a
+link works only when the folder it leads to is in the container too. An alias
+made in the Finder isn't a link and isn't followed.
+
 ## CBR, CB7 and CBT files
 
 LCS reads RAR 4 and RAR 5. A CBR that needs a password, is split over several

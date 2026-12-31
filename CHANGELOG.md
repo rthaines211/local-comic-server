@@ -14,6 +14,13 @@
 - **The publisher from the folder above.** Untagged series in a folder called
   Marvel, DC Comics or another publisher LCS knows show that publisher. This is
   only shown, never written into the comics.
+- **Bins stay out of the library.** Comics deleted on a Synology, QNAP or Windows
+  drive came back as series from its recycle bin. LCS no longer looks into those
+  bins, nor into the drives' system folders. A comic put back within 30 days has
+  its match and reading place again.
+- **Linked folders are followed.** A series folder that is a link (`ln -s`) is
+  listed like any other. Links in a circle end, and a folder is listed once. When
+  the drive a link leads to is away, its series stay.
 - **Folders inside a comic are its chapters.** A volume with its pages in folders
   such as `Chapter 1` and `Chapter 2` lists them by name in SpinRack's Chapters.
   Bookmarks in the comic's own details go first when it has some.
