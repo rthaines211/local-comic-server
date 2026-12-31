@@ -1,18 +1,37 @@
 # LCS: Local Comic Server
 
-**Your comics, your server, every screen you read on.** LCS is a free,
-open-source comic server you run yourself. Point it at your comics folder and
-read on iPad and iPhone with SpinRack, or in any OPDS reader.
+**Read the comics on your own computer on your iPad and iPhone.** LCS is free,
+and this server is open source. Point it at your comics folders and read them in SpinRack, a
+free app from the App Store, or in any app that reads OPDS. No account, and
+nothing is uploaded.
 
 <p>
-  <a href="https://apps.apple.com/us/app/spinrack-comic-reader/id6831270255"><img alt="Get SpinRack for iPad and iPhone on the App Store" src="https://img.shields.io/badge/SpinRack-iPad%20%26%20iPhone-0A84FF?logo=apple&logoColor=white&style=for-the-badge"></a>
+  <a href="https://github.com/rthaines211/spinrack/releases/latest/download/LCS.dmg"><img alt="Download LCS for Mac" src="https://img.shields.io/badge/Download-LCS%20for%20Mac-0A84FF?logo=apple&logoColor=white&style=for-the-badge"></a>
+  <a href="https://apps.apple.com/app/id6831270255?pt=129074378&amp;ct=lcs-github&amp;mt=8"><img alt="Get SpinRack for iPad and iPhone on the App Store" src="https://img.shields.io/badge/SpinRack-iPad%20%26%20iPhone-0A84FF?logo=apple&logoColor=white&style=for-the-badge"></a>
   <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-2E7D32?style=for-the-badge"></a>
 </p>
 
 ![SpinRack on iPad, showing the comic you are reading](docs/images/spinrack-reading.jpg)
 
-A self-hosted comic library server (Go + SQLite) for the
-[SpinRack](https://github.com/rthaines211/gutter) iPad/iPhone reader. It was
+## On a Mac: the free app
+
+1. [Download LCS](https://github.com/rthaines211/spinrack/releases/latest/download/LCS.dmg),
+   drag it to Applications and open it.
+2. Pick the folders your comics are in.
+3. On your iPad, open SpinRack, pick **LCS** and tap **Scan the code in LCS**.
+
+It needs a Mac with Apple silicon (M1 or later) and macOS 13 or later. This
+server runs inside it, so there is nothing else to install.
+[What it does](https://getspinrack.app/lcs) ·
+[Help](https://getspinrack.app/lcs-help) ·
+[Source of the Mac app](https://github.com/rthaines211/spinrack)
+
+## On a NAS, a PC or an Intel Mac: Docker
+
+Follow the [quick start](#quick-start). It is one container, and your comics are
+mounted read-only.
+
+The Docker version is the same server without the Mac app. It was
 called Gutter Server until December 2026; the repository, the Docker image
 (`ghcr.io/rthaines211/gutter-server`), the Homebrew formula, the binary and
 the `GUTTER_*` settings keep that name, so existing installs need no changes.
@@ -140,7 +159,7 @@ under their file names.
 
 | Reader | Runs on | What you get |
 |---|---|---|
-| [SpinRack](https://apps.apple.com/us/app/spinrack-comic-reader/id6831270255) | iPad, iPhone | The full library, progress and bookmark sync, collections and metadata editing. Reading and sync are free; Pro is one purchase. |
+| [SpinRack](https://apps.apple.com/app/id6831270255?pt=129074378&ct=lcs-github&mt=8) | iPad, iPhone | The full library, progress and bookmark sync, collections and metadata editing. Reading and sync are free; Pro is one purchase. |
 | [KOReader](https://koreader.rocks) | E-readers, Android and more | Browse, stream or download through OPDS, plus progress sync with SpinRack. |
 | Panels, Chunky | iPad | Browse and stream pages through OPDS. |
 | Other OPDS 1.2 readers | Anywhere | Browse, search and download. |
@@ -148,6 +167,8 @@ under their file names.
 Setup for each is in [OPDS and KOReader sync](docs/OPDS-KOREADER.md).
 
 ## Quick start
+
+For Docker. On a Mac, [the app](#on-a-mac-the-free-app) is easier.
 
 1. Download [`compose.yaml`](compose.yaml).
 2. Edit it: point the comics path (`/path/to/your/comics`) at the folder that
