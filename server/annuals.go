@@ -565,6 +565,7 @@ func (s *Server) buildIssueList(series *store.Series) []IssueResponse {
 	for _, g := range groups[1:] {
 		for _, i := range g.issues {
 			i.Annual = true
+			i.AnnualNumber, i.Number = i.Number, ""
 			if !g.own {
 				i.AnnualSeriesID = g.series.ID
 			}

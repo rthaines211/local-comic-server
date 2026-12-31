@@ -53,7 +53,8 @@ annual came out, by the dates from matching or in the files' ComicInfo.xml.
 When no series or more than one fits, it stays a series of its own. You can
 take annuals out of a series, or put them in one, in SpinRack and LCS; a scan
 never changes your choice. Only the lists change: on disk, in matching and in
-renames the folder is still its own.
+renames the folder is still its own. SpinRack older than 1.3 lists them last,
+under their file names.
 
 ## What LCS does
 

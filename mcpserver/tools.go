@@ -511,7 +511,7 @@ func sameIssue(a, b server.IssueResponse) bool {
 			return -1
 		}, brackets.ReplaceAllString(issueName(iss.Name), ""))
 	}
-	return a.Number != "" && a.Number == b.Number && letters(a) == letters(b)
+	return a.IssueNumber() != "" && a.IssueNumber() == b.IssueNumber() && letters(a) == letters(b)
 }
 
 // wasRead reports whether an issue is finished or was left on its last page.
@@ -522,7 +522,7 @@ func (s *Snapshot) wasRead(iss server.IssueResponse) bool {
 
 func describeIssue(snap *Snapshot, iss server.IssueResponse) issueInfo {
 	p := snap.Progress[iss.ID]
-	info := issueInfo{Number: iss.Number, Name: issueName(iss.Name), Title: iss.Title,
+	info := issueInfo{Number: iss.IssueNumber(), Name: issueName(iss.Name), Title: iss.Title,
 		State: snap.State(iss.ID), Pages: p.TotalPages, CoverDate: iss.CoverDate}
 	if info.Pages <= 0 {
 		info.Pages = int(iss.PageCount)
