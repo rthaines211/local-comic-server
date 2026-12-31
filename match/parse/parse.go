@@ -62,6 +62,10 @@ type File struct {
 // IsAnnual reports whether a series title names annuals ("Batman Annual").
 func IsAnnual(title string) bool { return annualRe.MatchString(title) }
 
+// Giant is how a title says that it is one of a series' giants, which are numbered
+// apart from its issues: "Giant-Size X-Men", "Batman 80-Page Giant".
+var Giant = regexp.MustCompile(`(?i)\b(?:giant|king)[- ]?sized?\b|\b\d{2,3}[- ]page(?:[- ]super)?[- ](?:giant|spectacular)s?\b`)
+
 // ParseFolder extracts the series name and start year from a folder name.
 func ParseFolder(name string) Folder {
 	var f Folder

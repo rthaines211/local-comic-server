@@ -25,7 +25,7 @@ const (
 )
 
 var (
-	specialRe = regexp.MustCompile(`(?i)\bspecials?\b`)
+	specialRe = regexp.MustCompile(`(?i)\bspecials?\b|` + parse.Giant.String())
 	oneShotRe = regexp.MustCompile(`(?i)\bone[- ]?shot\b`)
 	volumeRe  = regexp.MustCompile(`(?i)\b(?:v|vol\.?|volume)\s*(\d+)\b`)
 

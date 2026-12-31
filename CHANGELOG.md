@@ -312,6 +312,10 @@
   "Saga 001 (1)" don't show beside "Saga 001" when they are the same file to the
   byte. A reading place, bookmarks and details that a copy had move to the comic.
   No file is deleted, and `/library/why` says of a copy what it is one of.
+- **Specials show in their series.** "Giant-Size X-Men", "Batman 80-Page Giant"
+  and "Superman Special" are listed in X-Men, Batman and Superman, as annuals
+  are, when it's clear which run they belong to. You can take them out, and a
+  scan leaves that as it is.
 
 ### Fixed
 

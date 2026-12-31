@@ -532,7 +532,7 @@ func (s *Server) issueRows(series *store.Series) []IssueResponse {
 				Format:      iss.Format,
 				Writer:      iss.Writer,
 				Penciller:   iss.Penciller,
-				isAnnual:    isAnnualIssue(iss),
+				isAnnual:    isAnnualIssue(iss, store.SeriesFolderName(series)),
 			}
 			if ie, ok := issueExtras[iss.ID]; ok {
 				ir.Title = ie.Title

@@ -32,6 +32,19 @@ func TestAnnualFolder(t *testing.T) {
 		{"DC/Batman (2016)", nil, 0},
 		{"DC/Batman Annuals TPB (2019)", nil, 0},
 		{"DC/Annualized (2016)", nil, 0},
+		// Specials (task 136).
+		{"Marvel/Giant-Size X-Men (1975)", []string{"xmen"}, 1975},
+		{"Marvel/Giant Size X Men", []string{"xmen"}, 0},
+		{"Marvel/Amazing Spider-Man King-Size Special (1965)", []string{"amazingspiderman"}, 1965},
+		{"DC/Batman 80-Page Giant (1998)", []string{"batman"}, 1998},
+		{"DC/JLA 80 Page Giant", []string{"jla"}, 0},
+		{"DC/Batman 100-Page Super Spectacular", []string{"batman"}, 0},
+		{"DC/Superman Special (1983)", []string{"superman"}, 1983},
+		{"DC/Superman 2018 Special", []string{"superman2018", "superman"}, 2018},
+		{"DC/Special Forces (2007)", nil, 0},
+		{"DC/Batman/Specials", nil, 0},
+		{"DC/Superman Special TPB", nil, 0},
+		{"DC/Giant Days (2015)", nil, 0},
 	}
 	for _, c := range cases {
 		keys, year, ok := annualFolder("/lib/" + c.dir)
@@ -412,5 +425,53 @@ func TestAnnualSuggestionAndStaying(t *testing.T) {
 	scan(t, srv, root)
 	if a, b := detail(t, srv, "batman-2011"), detail(t, srv, "batman-1940"); len(a.Issues) != 3 || len(b.Issues) != 2 {
 		t.Fatalf("batman 2011 = %v, 1940 = %v", names(a.Issues), names(b.Issues))
+	}
+}
+
+// Task 136: three kinds of specials join their series, and can be taken out.
+func TestSpecialsJoinTheirSeries(t *testing.T) {
+	root, srv := t.TempDir(), newTestServer(t)
+	comic(t, root, "X-Men (1963)/X-Men 093.cbz", "1975-04")
+	comic(t, root, "X-Men (1963)/X-Men 094.cbz", "1975-08")
+	comic(t, root, "Giant-Size X-Men (1975)/Giant-Size X-Men 001.cbz", "1975-05")
+	comic(t, root, "Batman (1940)/Batman 550.cbz", "1998-01")
+	comic(t, root, "Batman (1940)/Batman 560.cbz", "1998-12")
+	comic(t, root, "Batman 80-Page Giant (1998)/Batman 80-Page Giant 001.cbz", "1998-08")
+	comic(t, root, "Superman (2018)/Superman 001.cbz", "2018-09")
+	comic(t, root, "Superman (2018)/Superman Special 001.cbz", "2018-07") // among the issues
+	comic(t, root, "Superman (2018)/Superman 002 - The Special.cbz", "2018-10")
+	comic(t, root, "Special Forces (2007)/Special Forces 001.cbz", "2007-10")
+	comic(t, root, "Flash Special (1990)/Flash Special 001.cbz", "1990-01") // of no series here
+	mustScan(t, srv, root)
+
+	specials := func(id string) string {
+		var d SeriesDetailResponse
+		if code := call(t, srv, "GET", "/library/"+id, "", &d); code != 200 {
+			t.Fatalf("%s: %d", id, code)
+		}
+		var out []string
+		for _, i := range d.Issues {
+			if i.Annual {
+				out = append(out, i.Name+"#"+i.AnnualNumber)
+			}
+		}
+		return strings.Join(out, ", ")
+	}
+	for id, want := range map[string]string{
+		"x-men-1963": "Giant-Size X-Men 001.cbz#1", "batman-1940": "Batman 80-Page Giant 001.cbz#1", "superman-2018": "Superman Special 001.cbz#1",
+		"special-forces-2007": "", "flash-special-1990": "",
+	} {
+		if got := specials(id); got != want {
+			t.Errorf("%s: %q, want %q", id, got, want)
+		}
+	}
+
+	// Undo.
+	if code := call(t, srv, "PUT", "/library/giant-size-x-men-1975/annual-of", `{"series_id":null}`, nil); code != 204 {
+		t.Fatalf("taking it out: %d", code)
+	}
+	mustScan(t, srv, root)
+	if got := specials("x-men-1963"); got != "" {
+		t.Errorf("taken out, and still there: %q", got)
 	}
 }
