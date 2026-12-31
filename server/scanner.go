@@ -181,6 +181,16 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 
 // scanLibrary scans the library, or only one series of it: see seriesOnly.
 func scanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin.ScanState, only *seriesOnly) error {
+	for turn := 1; ; turn++ {
+		if err := scanFolders(comicDirs, st, coverDir, ss, only, turn < aliasTurns); err != errScanAgain {
+			return err
+		}
+	}
+}
+
+// scanFolders is one go at it. With mayRestart it returns errScanAgain, before it
+// changes anything, when it finds that aliases lead to other folders than before.
+func scanFolders(comicDirs []string, st *store.Store, coverDir string, ss *admin.ScanState, only *seriesOnly, mayRestart bool) error {
 	// An organize apply renames/moves folders on disk; a scan racing it would
 	// see a stale directory listing and CASCADE-delete series whose folders
 	// just moved out from under it. Refuse until organize finishes.
@@ -225,6 +235,7 @@ func scanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 	if err != nil {
 		return abort("aborting: cannot read the database", fmt.Errorf("scanner: library folders: %w", err))
 	}
+	chosen := comicDirs
 	comicDirs = store.LibraryRoots()
 	if only != nil {
 		if err := only.find(st); err != nil {
@@ -418,6 +429,18 @@ func scanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 	}
 	if only == nil { // a link in its folders ends a scan of one series below
 		walk.follow()
+	}
+	if only == nil && mayRestart && followsAliases {
+		recheckRoots() // an alias on a drive that went away isn't gone
+		again, err := followAliases(st, chosen, walk.files, func(path string) bool {
+			return slices.ContainsFunc(skipped, func(d string) bool { return inside(path, d) })
+		})
+		if err != nil {
+			return abort("aborting: cannot read the database", fmt.Errorf("scanner: aliases: %w", err))
+		}
+		if again {
+			return errScanAgain
+		}
 	}
 	sort.SliceStable(entries, func(i, j int) bool { return rootAt[entries[i].root] < rootAt[entries[j].root] })
 
