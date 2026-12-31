@@ -52,9 +52,10 @@ func TestNothingIsWrittenIntoComicsUntilItIsTurnedOn(t *testing.T) {
 			if isOn() {
 				t.Fatal("writing into comics is on without anyone asking")
 			}
-			if code := s.send("PATCH", "/comics/"+store.PathToID(rel)+"/metadata", `{"title":"The Far Side"}`); code/100 != 2 {
-				t.Fatalf("typing a title: %d", code)
-			}
+			// A series is listed a moment before its comics are.
+			s.until("a title to be typed", func() bool {
+				return s.send("PATCH", "/comics/"+store.PathToID(rel)+"/metadata", `{"title":"The Far Side"}`)/100 == 2
+			})
 			same := func() bool {
 				now, err := os.ReadFile(file)
 				return err == nil && bytes.Equal(now, before)

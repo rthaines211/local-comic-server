@@ -34,6 +34,9 @@ type Scheduler struct {
 	interval time.Duration
 	stop     chan struct{}
 	running  bool
+	began    time.Time // this schedule
+	tried    time.Time // the last scan started here, which may have failed
+	held     string    // why one that is due waits, see holdOff
 }
 
 // lookEvery is how often the clock is looked at. A single long timer won't do:
@@ -61,7 +64,7 @@ func (s *Scheduler) startLocked(interval string, settle time.Duration) {
 		s.interval = 0
 		return
 	}
-	s.interval = d
+	s.interval, s.held = d, ""
 	go s.loop(d, settle, s.stop)
 }
 
@@ -97,7 +100,15 @@ func (s *Scheduler) Interval() string {
 
 func (s *Scheduler) loop(d, settle time.Duration, stop chan struct{}) {
 	began := time.Now().Round(0) // Round drops the clock that stops during sleep
-	var tried time.Time          // the last scan started here, which may have failed
+	var tried time.Time
+	note := func() {
+		s.mu.Lock()
+		if s.stop == stop { // else another schedule took over
+			s.began, s.tried = began, tried
+		}
+		s.mu.Unlock()
+	}
+	note()
 	for {
 		now := time.Now().Round(0)
 		wait := settle - now.Sub(began)
@@ -112,6 +123,7 @@ func (s *Scheduler) loop(d, settle time.Duration, stop chan struct{}) {
 		}
 		if wait <= 0 {
 			tried = now
+			note()
 			s.scanFn()
 			continue
 		}
@@ -128,20 +140,82 @@ func (s *Scheduler) loop(d, settle time.Duration, stop chan struct{}) {
 	}
 }
 
+// Next is when a scan starts by itself, the quiet hours counted in; zero when
+// none does. It is never in the past: one that is due starts in a moment.
+func (s *Scheduler) Next() time.Time { return s.next(time.Now().Round(0)) }
+
+func (s *Scheduler) next(now time.Time) time.Time {
+	s.mu.Lock()
+	d, began, tried, held := s.interval, s.began, s.tried, s.held
+	s.mu.Unlock()
+	if d <= 0 {
+		return time.Time{}
+	}
+	if began.IsZero() {
+		began = now
+	}
+	var quiet config.QuietHours
+	if s.Quiet != nil {
+		quiet = s.Quiet()
+	}
+	at := now
+	if !quiet.In(now) {
+		at = now.Add(max(0, s.dueIn(d, now, began, tried)))
+		if held == heldUnchanged {
+			if day := s.LastScan().Round(0).Add(atLeast); !day.After(now.Add(atLeast)) && day.After(at) {
+				at = day
+			}
+		}
+	}
+	// A scan that would fall into the quiet hours, or skip their end, runs then.
+	if end := quiet.LastEnd(at); end.After(now) {
+		return end
+	}
+	if quiet.In(at) {
+		return quiet.NextEnd(at)
+	}
+	return at
+}
+
+// WaitsForPower reports whether a scan is due that starts once the Mac is plugged in.
+func (s *Scheduler) WaitsForPower() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.running && s.interval > 0 && s.held == heldBattery
+}
+
+// Why a scan that is due hasn't started. It is kept for Next, which is asked every
+// few seconds and must not look at drives itself: one that is gone makes it wait.
+const (
+	heldBattery   = "battery"
+	heldUnchanged = "unchanged"
+)
+
 // atLeast is how often everything is looked at, whatever was told of changes.
 const atLeast = 24 * time.Hour
 
 // holdOff is for a scan that is due: how long before looking again, or 0 to scan.
 func (s *Scheduler) holdOff(now time.Time) time.Duration {
-	if s.OnBattery != nil && s.OnBattery() {
+	why := s.heldBy(now)
+	s.mu.Lock()
+	s.held = why
+	s.mu.Unlock()
+	if why != "" {
 		return lookEvery
+	}
+	return 0
+}
+
+func (s *Scheduler) heldBy(now time.Time) string {
+	if s.OnBattery != nil && s.OnBattery() {
+		return heldBattery
 	}
 	if s.Unchanged != nil && s.LastScan != nil && s.Unchanged() {
 		if age := now.Sub(s.LastScan().Round(0)); age >= 0 && age < atLeast {
-			return lookEvery
+			return heldUnchanged
 		}
 	}
-	return 0
+	return ""
 }
 
 // dueIn is how long until the next scan. A time that is still to come was

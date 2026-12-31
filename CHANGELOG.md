@@ -6,6 +6,11 @@
 
 - **What LCS tells you through Claude is plainer.** It says when LCS isn't running on
   this Mac, and where in LCS's Settings to put something right.
+- **Stop a scan.** What it found stays, and nothing leaves the library because of it.
+  The next scan goes on from there.
+- **Scan one comics folder** instead of all of them. LCS still looks at everything when
+  a comic is gone or was moved, because only that shows where it went.
+- **LCS says when the next scan is,** with quiet hours counted in.
 - **Change many series at once.** One publisher, writer, artist or set of genres for all
   the series you picked, in one step, with Undo. Your comic files aren't written.
 - **The last fifty changes to matches and details, each with Undo**: what it was, what
