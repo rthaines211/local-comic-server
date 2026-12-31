@@ -34,7 +34,7 @@ func TestSyncWithNothingNewIsSmall(t *testing.T) {
 	if err := srv.Store.BatchUpsertProgress(items); err != nil {
 		t.Fatal(err)
 	}
-	later := fmt.Sprintf("since=%d", time.Now().Add(time.Hour).UnixMilli())
+	later := fmt.Sprintf("since=%d", syncedLongAfter(t, srv))
 	before, _, _ := getSync(t, srv, later+"&ids=digest")
 	_, raw, size := getSync(t, srv, later+"&ids=digest")
 	if size >= 1024 {

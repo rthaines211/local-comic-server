@@ -189,6 +189,7 @@ var leftoverTables = []struct{ table, col string }{
 	{"tagger_state", "comic_id"},
 	{"metadata_writeback", "comic_id"},
 	{"page_flags", "comic_id"},
+	{"unread_marks", "comic_id"},
 }
 
 func clearLeftoversTx(tx *sql.Tx, id string) error {

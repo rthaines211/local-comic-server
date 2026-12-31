@@ -60,6 +60,7 @@ func (s *Server) HandleCreateSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	startedAt = startedAt.Add(time.Duration(clockOff(r)) * time.Millisecond)
 	if why := impossibleSession(req, startedAt); why != "" {
 		writeJSONError(w, http.StatusBadRequest, "impossible reading session: "+why)
 		return

@@ -143,6 +143,7 @@ func (s *Server) routes() []route {
 		{"PUT /reading/batch", s.HandleBatchReading},
 		{"DELETE /reading/batch", s.HandleBatchDeleteReading},
 		{"PUT /reading/{id}", s.HandlePutReading},
+		{"POST /bookmarks", s.HandleChangeBookmarks},
 		{"GET /sync", s.HandleSync},
 		{"GET /settings", s.HandleGetSettings},
 		{"PUT /settings", s.HandlePutSettings},

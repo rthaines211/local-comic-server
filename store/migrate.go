@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"path/filepath"
+	"time"
 )
 
 // IDPair holds an old and new path-derived ID for a single comic/issue.
@@ -32,6 +33,7 @@ var comicIDTables = []struct{ table, col string }{
 	{"annual_order", "issue_id"},
 	{"annual_order", "after_id"},
 	{"device_reading", "comic_id"},
+	{"unread_marks", "comic_id"},
 }
 
 // idPath is the path below the library folder that a comic id holds, "" for none.
@@ -55,7 +57,13 @@ func migrateComicIDTx(tx *sql.Tx, oldID, newID string) error {
 		if err != nil {
 			return err
 		}
-		if n, _ := res.RowsAffected(); n > 0 && m.table == "story_arc_issues" {
+		n, _ := res.RowsAffected()
+		if n > 0 && m.table == "bookmarks" {
+			if _, err := tx.Exec(`UPDATE bookmarks SET changed_at = ? WHERE comic_id = ?`, time.Now().UnixMilli(), newID); err != nil {
+				return err
+			}
+		}
+		if n > 0 && m.table == "story_arc_issues" {
 			// A client only re-reads a list whose updated_at moved.
 			if _, err := tx.Exec(`UPDATE story_arcs SET updated_at = CURRENT_TIMESTAMP
 				WHERE id IN (SELECT arc_id FROM story_arc_issues WHERE issue_id = ?)`, newID); err != nil {
@@ -63,7 +71,7 @@ func migrateComicIDTx(tx *sql.Tx, oldID, newID string) error {
 			}
 		}
 	}
-	return nil
+	return noteMovedTx(tx, movedComic, oldID, newID)
 }
 
 // MigrateComicIDFull remaps a comic's path-derived ID everywhere,
@@ -155,6 +163,9 @@ func migrateSeriesFolderTx(tx *sql.Tx, oldSeriesID, newSeriesID, newFolderPath, 
 	}
 
 	if newSeriesID != oldSeriesID {
+		if err := noteMovedTx(tx, movedSeries, oldSeriesID, newSeriesID); err != nil {
+			return err
+		}
 		// To a client it is another series, and the lists it is in have changed:
 		// it only re-reads what has a new updated_at.
 		for _, q := range []string{

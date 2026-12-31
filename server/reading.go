@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/rthaines211/gutter-server/store"
 )
@@ -25,11 +26,12 @@ type ReadingListResponse struct {
 type PutReadingRequest struct {
 	CurrentPage int `json:"current_page"`
 	TotalPages  int `json:"total_pages"`
-	// Only page and note are read. The app also sends its own "id" (a string)
-	// and "created_at"; decoding those into store.Bookmark failed the whole PUT.
+	// The app also sends its own "id" (a string); decoding that into
+	// store.Bookmark failed the whole PUT.
 	Bookmarks []struct {
-		PageNum int    `json:"page_num"`
-		Note    string `json:"note"`
+		PageNum   int    `json:"page_num"`
+		Note      string `json:"note"`
+		CreatedAt string `json:"created_at"`
 	} `json:"bookmarks,omitempty"`
 	// Pointer so we can tell "field omitted" (nil → leave chapters untouched)
 	// from "field present, empty" ([] → clear all). A routine progress save
@@ -87,13 +89,14 @@ func (s *Server) HandleBatchReading(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, "invalid JSON")
 		return
 	}
+	off := clockOff(r)
 	items := make([]store.Progress, len(req.Items))
 	for i, item := range req.Items {
 		items[i] = store.Progress{
 			ComicID:     item.ComicID,
 			CurrentPage: item.CurrentPage,
 			TotalPages:  item.TotalPages,
-			ReadAt:      cmp.Or(item.ReadAt, req.ReadAt),
+			ReadAt:      atOurTime(cmp.Or(item.ReadAt, req.ReadAt), off),
 		}
 	}
 	if err := s.Store.BatchUpsertProgress(items); errors.Is(err, store.ErrImpossiblePlace) {
@@ -121,7 +124,7 @@ func (s *Server) HandleBatchDeleteReading(w http.ResponseWriter, r *http.Request
 		writeJSONError(w, http.StatusBadRequest, "invalid JSON")
 		return
 	}
-	if err := s.Store.BatchDeleteProgress(req.ComicIDs, req.ReadAt); err != nil {
+	if err := s.Store.BatchDeleteProgress(req.ComicIDs, atOurTime(req.ReadAt, clockOff(r))); err != nil {
 		writeInternalError(w, err)
 		return
 	}
@@ -143,13 +146,22 @@ func (s *Server) placeForChapters(id string, req *PutReadingRequest) {
 }
 
 func (s *Server) HandlePutReading(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
+	id := s.Store.CurrentComicID(r.PathValue("id"))
 	var req PutReadingRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid JSON")
 		return
 	}
+	off := clockOff(r)
+	req.ReadAt = atOurTime(req.ReadAt, off)
 	asked := req
+	bookmarks := make([]store.BookmarkChange, len(req.Bookmarks))
+	for i, bm := range req.Bookmarks {
+		bookmarks[i] = store.BookmarkChange{PageNum: bm.PageNum, Note: bm.Note}
+		if at, err := time.Parse(time.RFC3339, bm.CreatedAt); err == nil {
+			bookmarks[i].At = at.UnixMilli() + off
+		}
+	}
 	if req.Chapters != nil && req.CurrentPage == 0 && req.TotalPages == 0 {
 		// SpinRack found chapters in a comic nobody opened on that device.
 		s.placeForChapters(id, &req)
@@ -158,6 +170,11 @@ func (s *Server) HandlePutReading(w http.ResponseWriter, r *http.Request) {
 		ComicID: id, CurrentPage: req.CurrentPage, TotalPages: req.TotalPages, ReadAt: req.ReadAt,
 	}); err != nil {
 		if errors.Is(err, store.ErrStaleWrite) {
+			// The place is old, and the bookmarks can still be news.
+			if err := s.Store.TakeBookmarks(appDevice(r), id, bookmarks, true); err != nil {
+				writeInternalError(w, err)
+				return
+			}
 			writeJSONError(w, http.StatusConflict, "stale progress write")
 			return
 		}
@@ -169,11 +186,9 @@ func (s *Server) HandlePutReading(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.noteDeviceReading(r, id, asked)
-	for _, bm := range req.Bookmarks {
-		if err := s.Store.AddBookmark(store.Bookmark{ComicID: id, PageNum: bm.PageNum, Note: bm.Note}); err != nil {
-			writeInternalError(w, err)
-			return
-		}
+	if err := s.Store.TakeBookmarks(appDevice(r), id, bookmarks, false); err != nil {
+		writeInternalError(w, err)
+		return
 	}
 	// Only replace chapters when the client explicitly sent the field. A
 	// chapters-less progress save (page turn) must not wipe the chapter set.

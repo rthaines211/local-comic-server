@@ -86,7 +86,7 @@ func dumpRows(t *testing.T, st *store.Store) string {
 			}
 			line := table + ":"
 			for i, c := range cols {
-				if c != "updated_at" && !(c == "id" && (table == "bookmarks" || table == "reading_sessions")) {
+				if c != "updated_at" && c != "changed_at" && !(c == "id" && (table == "bookmarks" || table == "reading_sessions")) {
 					line += fmt.Sprintf(" %s=%#v", c, *(vals[i].(*any)))
 				}
 			}

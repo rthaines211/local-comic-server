@@ -360,3 +360,64 @@ func scanSeries(rows *sql.Rows) ([]Series, error) {
 	}
 	return list, rows.Err()
 }
+
+func annualParentsTx(tx *sql.Tx) (map[string]string, error) {
+	rows, err := tx.Query(`SELECT annual_id, parent_id FROM series_annuals WHERE COALESCE(parent_id, '') <> ''`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var id, parent string
+		if err := rows.Scan(&id, &parent); err != nil {
+			return nil, err
+		}
+		out[id] = parent
+	}
+	return out, rows.Err()
+}
+
+// ReadCounts gives how many finished comics each series has, its annuals'
+// included; a series without any isn't in it.
+func (s *Store) ReadCounts() (map[string]int, error) {
+	rows, err := s.db.Query(`SELECT COALESCE(NULLIF(a.parent_id, ''), i.series_id) AS shown, COUNT(*)
+		FROM reading_progress p JOIN issues i ON i.id = p.comic_id
+		LEFT JOIN series_annuals a ON a.annual_id = i.series_id
+		WHERE p.current_page >= p.total_pages GROUP BY shown`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var id string
+		var n int
+		if err := rows.Scan(&id, &n); err != nil {
+			return nil, err
+		}
+		out[id] = n
+	}
+	return out, rows.Err()
+}
+
+// ComicPaths lists the path below its library folder of every comic, without the
+// ones in a folder that is known to be away.
+func (s *Store) ComicPaths() ([]string, error) {
+	rows, err := s.db.Query(`SELECT i.id, COALESCE(NULLIF(i.root, ''), s.folder_path) FROM issues i JOIN series s ON s.id = i.series_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id, folder string
+		if err := rows.Scan(&id, &folder); err != nil {
+			return nil, err
+		}
+		if p := idPath(id); p != "" && !FolderOffline(folder) {
+			out = append(out, p)
+		}
+	}
+	return out, rows.Err()
+}

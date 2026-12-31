@@ -321,22 +321,43 @@ func (s *Store) ListArcIssueIDs(arcID string) ([]string, error) {
 // the app may not edit or delete.
 var ErrNotUserArc = errors.New("arc is not user-made")
 
+const orderItems = `SELECT issue_id FROM story_arc_issues WHERE arc_id = ? ORDER BY position ASC`
+
 // UpsertUserArc creates or replaces a user-made arc (source 'user') with the
 // given issues in order. Duplicate issue ids keep their first position.
 func (s *Store) UpsertUserArc(id, name string, issueIDs []string) error {
+	return s.SaveUserArc(id, name, issueIDs, ListFrom{})
+}
+
+// SaveUserArc is SaveQueue for a user-made arc.
+func (s *Store) SaveUserArc(id, name string, issueIDs []string, from ListFrom) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	var src string
-	err = tx.QueryRow(`SELECT source FROM story_arcs WHERE id = ?`, id).Scan(&src)
+	var src, was string
+	var ours *ListState
+	err = tx.QueryRow(`SELECT source, name FROM story_arcs WHERE id = ?`, id).Scan(&src, &was)
 	if err == nil && src != "user" {
 		return ErrNotUserArc
 	}
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	if err == nil {
+		ids, err := idsTx(tx, orderItems, id)
+		if err != nil {
+			return err
+		}
+		ours = &ListState{Name: was, Items: ids}
+	} else if !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
+	list, err := mergeFromTx(tx, listOrder, id, from, ours, ListState{Name: name, Items: issueIDs}, func(id string) string {
+		return currentID(tx, movedComic, id)
+	})
+	if err != nil {
+		return err
+	}
+	name, issueIDs = list.Name, list.Items
 	if _, err := tx.Exec(`
 		INSERT INTO story_arcs (id, name, total_issues, source, updated_at)
 		VALUES (?, ?, ?, 'user', CURRENT_TIMESTAMP)
@@ -360,17 +381,24 @@ func (s *Store) UpsertUserArc(id, name string, issueIDs []string) error {
 
 // DeleteUserArc deletes a user-made arc. Imported arcs are refused.
 func (s *Store) DeleteUserArc(id string) error {
-	var src string
-	err := s.db.QueryRow(`SELECT source FROM story_arcs WHERE id = ?`, id).Scan(&src)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
-	}
+	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
-	if src != "user" {
+	defer tx.Rollback()
+	var src string
+	err = tx.QueryRow(`SELECT source FROM story_arcs WHERE id = ?`, id).Scan(&src)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if err == nil && src != "user" {
 		return ErrNotUserArc
 	}
-	_, err = s.db.Exec(`DELETE FROM story_arcs WHERE id = ?`, id)
-	return err
+	if _, err := tx.Exec(`DELETE FROM story_arcs WHERE id = ?`, id); err != nil {
+		return err
+	}
+	if err := deleteListTx(tx, listOrder, id, time.Now().UnixMilli()); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

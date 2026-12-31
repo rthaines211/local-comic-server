@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rthaines211/gutter-server/store"
 )
@@ -47,8 +48,9 @@ func TestSyncFullPull(t *testing.T) {
 func TestSyncDelta(t *testing.T) {
 	srv, _ := setupLibraryTest(t)
 
-	// A `since` far in the future returns no changes but still full ID lists.
-	req := httptest.NewRequest("GET", fmt.Sprintf("/sync?since=%d", (int64(1)<<40)*1000), nil)
+	// Nothing changed since: no changes, but still full ID lists.
+	since := syncedLongAfter(t, srv)
+	req := httptest.NewRequest("GET", fmt.Sprintf("/sync?since=%d", since), nil)
 	w := httptest.NewRecorder()
 	srv.HandleSync(w, req)
 	var resp SyncResponse
@@ -59,6 +61,18 @@ func TestSyncDelta(t *testing.T) {
 	if len(resp.SeriesIDs) != 2 {
 		t.Errorf("future since: expected series_ids anyway, got %d", len(resp.SeriesIDs))
 	}
+}
+
+// syncedLongAfter makes everything in the library an hour old, and gives a since
+// that all of it is older than.
+func syncedLongAfter(t *testing.T, srv *Server) int64 {
+	t.Helper()
+	for _, table := range []string{"series", "story_arcs", "queues", "reading_progress"} {
+		if _, err := srv.Store.DB().Exec(`UPDATE ` + table + ` SET updated_at = datetime('now', '-1 hour')`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return time.Now().UnixMilli()
 }
 
 // TestSyncStripsHTMLFromDescription verifies the /sync endpoint (the mobile
