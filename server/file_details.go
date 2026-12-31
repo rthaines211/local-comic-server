@@ -91,6 +91,9 @@ func readDetails(st *store.Store, atOnce int, stop func() bool) error {
 			if d.Problem == "" || d.Problem == archive.Incomplete {
 				pages = append(pages, func() {
 					notePages(st, iss.ID, path, statStamp(path), d.Problem == archive.Incomplete)
+					if d.Problem == "" {
+						fitPlace(st, iss.ID, path)
+					}
 				})
 			}
 			details[iss.ID] = d // only its Problem, for a damaged comic, until it changes

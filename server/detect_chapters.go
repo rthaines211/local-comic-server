@@ -42,7 +42,7 @@ func mergeByPage(primary, secondary []metadata.Candidate) []metadata.Candidate {
 
 // detectCandidates builds the merged candidate list for a comic.
 // It reads ComicInfo / structural signals, and if OCR text is already cached
-// under "ocrtext:<id>", appends OCR-derived divider candidates (secondary).
+// under ocrTextKey, appends OCR-derived divider candidates (secondary).
 // Callers MUST ensure the archive is available before calling if they care
 // about errors; this helper never hard-fails — it returns nil on any error.
 func (s *Server) detectCandidates(id string, exemplarPage *int) []metadata.Candidate {

@@ -107,7 +107,30 @@ func (s *Server) takeSwap(id, path string, now store.FileStamp) error {
 	if d.Problem == "" || d.Problem == archive.Incomplete {
 		notePages(s.Store, id, path, now, d.Problem == archive.Incomplete)
 	}
+	if d.Problem == "" {
+		fitPlace(s.Store, id, path)
+	}
+	// The series' cover too, now and not when nobody reads any more.
+	if sr.Cover == "" && s.Covers != nil && pathToID(filepath.ToSlash(sr.CoverPath)) == id {
+		s.Covers.make(store.CoverFile("series", sr.ID), func() (coverPicture, error) { return coverOf(sr, []string{path}) })
+	}
 	return s.Store.TouchSeries(sr.ID) // devices keep covers until the series changes
+}
+
+// fitPlace is store.FitPlace for the file at path. Only a comic that someone is
+// in the middle of is opened for it.
+func fitPlace(st *store.Store, id, path string) {
+	p, err := st.GetProgress(id)
+	if err != nil || p == nil || p.CurrentPage <= 0 || p.CurrentPage >= p.TotalPages {
+		return
+	}
+	names, err := archive.PageNames(path)
+	if err == nil && len(names) > 0 {
+		err = st.FitPlace(id, len(names))
+	}
+	if err != nil {
+		log.Printf("reading place in %s: %v", path, err)
+	}
 }
 
 func (s *Server) scanning() bool {

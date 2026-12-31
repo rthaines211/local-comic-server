@@ -44,7 +44,7 @@ func TestSwappedComic(t *testing.T) {
 	colorComic(t, path, "Old", 5, red)
 	colorComic(t, filepath.Join(root, "Saga", "Saga 002.cbz"), "Two", 2, red)
 	mustScan(t, srv, root)
-	k := keeper(t, srv)
+	keeper(t, srv)
 	h := srv.NewRouter()
 	id := pathToID("Saga/Saga 001.cbz")
 	series := func() string { return get(h, "/library/saga").Body.String() }
@@ -89,7 +89,6 @@ func TestSwappedComic(t *testing.T) {
 	}
 	eventually(t, "the series shows the new title", func() bool { return strings.Contains(series(), `"New"`) })
 	eventually(t, "done", func() bool { _, busy := srv.swaps.Load(id); return !busy })
-	k.makeSeries()
 	wantCover(t, srv, "/library/saga/cover", "blue 400x600")
 
 	// The place that isn't there any more is the last page now.
@@ -99,6 +98,25 @@ func TestSwappedComic(t *testing.T) {
 	get(h, "/comics/"+pathToID("Saga/Saga 002.cbz")+"/info")
 	if p, _ := srv.Store.GetProgress(pathToID("Saga/Saga 002.cbz")); p.CurrentPage != 2 || p.TotalPages != 2 {
 		t.Errorf("a finished one: %+v", p)
+	}
+}
+
+// The same when a scan finds it first.
+func TestSwappedBeforeAScan(t *testing.T) {
+	srv, root := coverServer(t)
+	path := filepath.Join(root, "Saga", "Saga 001.cbz")
+	colorComic(t, path, "Old", 5, red)
+	mustScan(t, srv, root)
+	id := pathToID("Saga/Saga 001.cbz")
+	for place, want := range map[[2]int]string{{4, 5}: "2/3", {1, 5}: "1/5", {5, 5}: "5/5"} {
+		srv.Store.UpsertProgress(store.Progress{ComicID: id, CurrentPage: place[0], TotalPages: place[1]})
+		colorComic(t, path, "Old", 5, red)
+		mustScan(t, srv, root)
+		colorComic(t, path, "New", 3, blue)
+		mustScan(t, srv, root)
+		if got := placeOf(t, srv.Store, id); got != want {
+			t.Errorf("%v: %s, want %s", place, got, want)
+		}
 	}
 }
 

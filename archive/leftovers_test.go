@@ -26,7 +26,7 @@ func TestRemoveLeftovers(t *testing.T) {
 	folder("pdfium", old, "compiled")
 	folder("avif", old, "compiled")
 
-	EvictCBRCache() // also without a size limit
+	tidyCBRCache() // also without a size limit
 
 	for name, want := range map[string]bool{
 		"0123456789ab_Crashed": false, "pdf_0123456789abcdef_Crashed": false,

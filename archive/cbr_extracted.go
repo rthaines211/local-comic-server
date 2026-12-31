@@ -335,7 +335,7 @@ type cacheEntry struct {
 // StartCBRCacheEvictor runs eviction once immediately, then on every tick of interval.
 // Safe to call with interval=0 to skip the periodic loop and only run startup eviction.
 func StartCBRCacheEvictor(interval time.Duration) {
-	go EvictCBRCache()
+	go tidyCBRCache()
 	if interval <= 0 {
 		return
 	}
@@ -343,15 +343,19 @@ func StartCBRCacheEvictor(interval time.Duration) {
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for range ticker.C {
-			EvictCBRCache()
+			tidyCBRCache()
 		}
 	}()
+}
+
+func tidyCBRCache() {
+	removeLeftovers(24 * time.Hour)
+	EvictCBRCache()
 }
 
 // EvictCBRCache removes least-recently-used cache entries until total size is
 // under the limit. A comic that is open stays, even when it is over it alone.
 func EvictCBRCache() {
-	removeLeftovers(24 * time.Hour)
 	if cbrCacheMaxBytes <= 0 || cbrCacheDir == "" {
 		return
 	}

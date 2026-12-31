@@ -79,6 +79,7 @@ func (s *Server) askDrive(path string) *driveAsk {
 	if a := driveAsks[drive]; a != nil {
 		return a
 	}
+	limit := driveAnswerTime
 	a := &driveAsk{since: time.Now(), done: make(chan struct{})}
 	driveAsks[drive] = a
 	go func() {
@@ -86,7 +87,7 @@ func (s *Server) askDrive(path string) *driveAsk {
 		driveMu.Lock()
 		delete(driveAsks, drive)
 		driveMu.Unlock()
-		if took := time.Since(a.since); took > driveAnswerTime {
+		if took := time.Since(a.since); took > limit {
 			log.Printf("drives: %s answers again, after %s", drive, took.Round(time.Second))
 		}
 		close(a.done)
