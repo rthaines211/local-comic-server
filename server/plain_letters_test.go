@@ -49,7 +49,7 @@ func TestSmartListWithAnOldPublisher(t *testing.T) {
 		viz, dc   bool
 	}{{"eq", "VIZ Media", true, false}, {"eq", "Viz", true, false}, {"neq", "VIZ Media", false, true}, {"contains", "viz", true, false}, {"contains", "comics", false, true}} {
 		f := smartFilterCondition{Field: "publisher", Op: c.op, Value: c.value}
-		if a, b := matchCondition(viz, seriesExtras{}, 0, nil, f), matchCondition(dc, seriesExtras{}, 0, nil, f); a != c.viz || b != c.dc {
+		if a, b := matchCondition(viz, 0, nil, f), matchCondition(dc, 0, nil, f); a != c.viz || b != c.dc {
 			t.Errorf("%s %s: Viz %v, DC %v", c.op, c.value, a, b)
 		}
 	}

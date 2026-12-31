@@ -100,6 +100,28 @@
 </div>
 {{end}}
 
+{{if $d.Undone}}
+<div class="card">
+  <div class="card-header"><span class="card-title">Undo</span></div>
+  <p class="mono" style="font-size:12px">{{$d.Undone.Undone}} name{{if ne $d.Undone.Undone 1}}s{{end}} put back</p>
+  {{range $d.Undone.Errors}}<div class="log-line log-line-sm" style="color:var(--red)">{{.}}</div>{{end}}
+</div>
+{{end}}
+
+{{if $d.Last}}
+<div class="card">
+  <div class="card-header"><span class="card-title">Last renames</span></div>
+  <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+    <span class="mono" style="flex:1;min-width:0;font-size:12px">{{$d.Last.What}} · {{$d.Last.Count}} name{{if ne $d.Last.Count 1}}s{{end}} · {{$d.Last.At.Format "Jan 2, 15:04"}}</span>
+    <form method="POST" action="/_admin/organize/undo">
+      <input type="hidden" name="id" value="{{$d.Last.ID}}"/>
+      <button class="btn btn-sm" type="submit"
+              onclick="return confirm('Put the old names back?')">Undo</button>
+    </form>
+  </div>
+</div>
+{{end}}
+
 {{if $d.Plan}}
   {{if not $d.Plan.Series}}
   <div class="card" style="text-align:center;padding:36px 20px;display:flex;flex-direction:column;align-items:center;gap:8px">

@@ -142,13 +142,17 @@ func (s *Server) HandleSmartFilterSeries(w http.ResponseWriter, r *http.Request)
 	extras := s.enrichmentExtras()
 	var result []LibrarySeriesResponse
 	for _, series := range allSeries {
+		// What the Library shows and filters by.
+		if e, ok := extras[series.ID]; ok {
+			series = mergeSeries(series, e)
+		}
 		readCount := s.countReadIssues(series)
 		genres, err := s.Store.ListSeriesGenres(series.ID)
 		if err != nil || genres == nil {
 			genres = []string{}
 		}
 
-		if !matchesConditions(series, extras[series.ID], readCount, genres, conditions) {
+		if !matchesConditions(series, readCount, genres, conditions) {
 			continue
 		}
 
@@ -185,17 +189,17 @@ func (s *Server) HandleSmartFilterSeries(w http.ResponseWriter, r *http.Request)
 	json.NewEncoder(w).Encode(result)
 }
 
-func matchesConditions(series store.Series, extra seriesExtras, readCount int, genres []string, conditions []smartFilterCondition) bool {
+func matchesConditions(series store.Series, readCount int, genres []string, conditions []smartFilterCondition) bool {
 	for _, c := range conditions {
-		if !matchCondition(series, extra, readCount, genres, c) {
+		if !matchCondition(series, readCount, genres, c) {
 			return false
 		}
 	}
 	return true
 }
 
-// matchCondition tests one rule. extra is what the series' match says of it.
-func matchCondition(series store.Series, extra seriesExtras, readCount int, genres []string, c smartFilterCondition) bool {
+// matchCondition tests one rule. series is as the Library shows it (mergeSeries).
+func matchCondition(series store.Series, readCount int, genres []string, c smartFilterCondition) bool {
 	switch c.Field {
 	case "status":
 		status := computeStatus(series.IssueCount, readCount)
@@ -208,9 +212,9 @@ func matchCondition(series store.Series, extra seriesExtras, readCount int, genr
 	case "genre":
 		return matchGenre(genres, c.Op, c.Value)
 	case "writer":
-		return matchPeople(c.Op, c.Value, series.Writer, extra.Writer)
+		return matchPeople(c.Op, c.Value, series.Writer)
 	case "penciller":
-		return matchPeople(c.Op, c.Value, series.Penciller, extra.Penciller)
+		return matchPeople(c.Op, c.Value, series.Penciller)
 	case "year":
 		return matchInt(series.Year, c.Op, c.Value)
 	case "date_added":
@@ -285,23 +289,20 @@ func statusValue(typed string) string {
 	return v
 }
 
-// matchPeople tests a rule about writers or artists. Each of lines names some,
-// separated by commas: what the files say, and what the match says, which is
-// what the app shows. A rule is about each person on them. It can also hold a
-// whole line, because that was once the only way to find a series by several.
-func matchPeople(op, value string, lines ...string) bool {
+// matchPeople tests a rule about writers or artists: line names some, separated
+// by commas. A rule is about each person on it. It can also hold a whole line,
+// because that was once the only way to find a series by several.
+func matchPeople(op, value, line string) bool {
 	value = strings.TrimSpace(value)
 	if op == "neq" {
-		return !matchPeople("eq", value, lines...)
+		return !matchPeople("eq", value, line)
 	}
-	for _, line := range lines {
-		if matchString(line, op, value) {
+	if matchString(line, op, value) {
+		return true
+	}
+	for _, name := range splitCreators(line) {
+		if matchString(name, op, value) {
 			return true
-		}
-		for _, name := range splitCreators(line) {
-			if matchString(name, op, value) {
-				return true
-			}
 		}
 	}
 	return false

@@ -45,20 +45,13 @@ func RootOf(folderPath string) (string, bool) {
 	return best, ok
 }
 
-// NestedSeries reports whether folderPath sits below an intermediate folder
-// rather than directly under its library root.
-func NestedSeries(folderPath string) bool {
-	root, ok := RootOf(folderPath)
-	return ok && filepath.Dir(filepath.Clean(folderPath)) != root
-}
-
 // OfflineRefusal is the user-facing reason a change to a series' files is
 // refused while its folder is offline.
 const OfflineRefusal = "This series is in a folder that's offline. Connect it and try again."
 
-// NestedRefusal is the user-facing reason rename, template and organize
-// refuse a series that sits below an intermediate folder.
-const NestedRefusal = "This series is in a nested folder. Renaming and organizing nested series isn't supported yet."
+// LooseRefusal is the user-facing reason rename, template and organize refuse a
+// series whose comics lie in one folder with those of others.
+const LooseRefusal = "This series has no folder of its own: its comics are in one folder with others. Renaming and organizing it isn't supported yet."
 
 var offlineRoots = map[string]bool{} // guarded by rootsMu
 

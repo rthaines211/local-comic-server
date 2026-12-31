@@ -52,6 +52,21 @@ func (s *Store) SplitSeries(from string, parts []SeriesPart) error {
 		if !p.CreatedAt.IsZero() {
 			created = p.CreatedAt.UTC()
 		}
+		// One that the library had as part of from came with it.
+		for _, chunk := range chunkIDs(p.Comics) {
+			args := []any{from}
+			for _, id := range chunk {
+				args = append(args, id)
+			}
+			var had any
+			if err == nil {
+				err = tx.QueryRow(`SELECT (SELECT created_at FROM series WHERE id = ?1 AND EXISTS (
+					SELECT 1 FROM issues WHERE series_id = ?1 AND id IN (`+placeholders(len(chunk))+`)))`, args...).Scan(&had)
+			}
+			if had != nil {
+				created = had
+			}
+		}
 		exec(`INSERT INTO series (id, name, folder_path, issue_count, cover_path, writer, penciller, publisher, year, created_at)
 			VALUES (?, ?, ?, 0, '', '', '', '', 0, COALESCE(?, CURRENT_TIMESTAMP))
 			ON CONFLICT(id) DO NOTHING`, p.ID, p.Name, p.FolderPath, created)

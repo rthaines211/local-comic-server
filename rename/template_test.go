@@ -56,7 +56,7 @@ func TestSanitizeFilename(t *testing.T) {
 	}
 	// Team-up volume names keep their structure readable.
 	got, err = SanitizeFilename("Batman/Green Arrow/The Question: Arcadia")
-	if err != nil || got != "Batman-Green Arrow-The Question: Arcadia" {
+	if err != nil || got != "Batman-Green Arrow-The Question - Arcadia" {
 		t.Errorf("got %q err %v", got, err)
 	}
 
@@ -82,5 +82,32 @@ func TestSanitizeFilename(t *testing.T) {
 	}
 	if strings.ContainsRune(got, utf8.RuneError) {
 		t.Errorf("truncated string contains replacement character: %q", got)
+	}
+}
+
+func TestSanitizeForAnyDisk(t *testing.T) {
+	for in, want := range map[string]string{
+		"Batman: Year One":   "Batman - Year One",
+		"Who?":               "Who",
+		"What If...?":        "What If...",
+		`Say "Hi"`:           "Say 'Hi'",
+		"A*<B>|C":            "AB-C",
+		"12:00":              "12-00",
+		"CON":                "_CON",
+		"nul.cbz":            "_nul.cbz",
+		"Conan":              "Conan",
+		"a\tb\x00c":          "a b c",
+		"X-Men - ":           "X-Men -",
+		"Saga (2012) #1 - ?": "Saga (2012) #1",
+	} {
+		if got, err := SanitizeFilename(in); err != nil || got != want {
+			t.Errorf("%q: %q %v, want %q", in, got, err, want)
+		}
+	}
+	if got, err := SanitizeFolder("What If...?"); err != nil || got != "What If" {
+		t.Errorf("folder: %q %v", got, err)
+	}
+	if got, err := SanitizeFilename("???"); err == nil {
+		t.Errorf("nothing left: %q", got)
 	}
 }

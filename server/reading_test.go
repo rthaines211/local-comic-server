@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/rthaines211/gutter-server/cache"
 	"github.com/rthaines211/gutter-server/store"
@@ -220,5 +223,43 @@ func TestPutReadingAcceptsClientBookmarkID(t *testing.T) {
 	bms, err := srv.Store.ListBookmarks(id)
 	if err != nil || len(bms) != 1 || bms[0].PageNum != 3 {
 		t.Fatalf("expected bookmark on page 3, got %+v (err %v)", bms, err)
+	}
+}
+
+// What SpinRack sends for marks made while it was offline.
+func TestLateBatchMarksAreIgnored(t *testing.T) {
+	srv := newTestServer(t)
+	read := time.Now().Add(-time.Hour).UnixMilli()
+	late := time.Now().Add(-2 * time.Hour).UnixMilli()
+	for _, id := range []string{"a", "b", "c"} {
+		if err := srv.Store.UpsertProgress(store.Progress{ComicID: id, CurrentPage: 8, TotalPages: 20, ReadAt: &read}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	send := func(h http.HandlerFunc, method, body string) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		h(w, httptest.NewRequest(method, "/reading/batch", bytes.NewBufferString(body)))
+		if w.Code != 200 {
+			t.Fatalf("%s %s: %d %s", method, body, w.Code, w.Body)
+		}
+	}
+	page := func(id string) int {
+		p, err := srv.Store.GetProgress(id)
+		if err != nil {
+			return -1
+		}
+		return p.CurrentPage
+	}
+	send(srv.HandleBatchReading, "PUT", fmt.Sprintf(`{"read_at":%d,"items":[{"comic_id":"a","current_page":20,"total_pages":20}]}`, late))
+	send(srv.HandleBatchDeleteReading, "DELETE", fmt.Sprintf(`{"read_at":%d,"comic_ids":["b"]}`, late))
+	if page("a") != 8 || page("b") != 8 {
+		t.Errorf("late marks changed the places: %d, %d", page("a"), page("b"))
+	}
+	// Older versions of SpinRack send no time.
+	send(srv.HandleBatchReading, "PUT", `{"items":[{"comic_id":"a","current_page":20,"total_pages":20}]}`)
+	send(srv.HandleBatchDeleteReading, "DELETE", `{"comic_ids":["b"]}`)
+	if page("a") != 20 || page("b") != -1 {
+		t.Errorf("marks without a time: %d, %d", page("a"), page("b"))
 	}
 }

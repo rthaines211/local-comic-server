@@ -71,6 +71,15 @@ func (s *Store) MigrateComicIDFull(oldID, newID, newFilename string) error {
 		return err
 	}
 
+	if err := migrateComicTx(tx, oldID, newID, newFilename); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// migrateComicTx is MigrateComicIDFull within a transaction that defers foreign
+// keys.
+func migrateComicTx(tx *sql.Tx, oldID, newID, newFilename string) error {
 	// Update issues.id first so issue_enrichment FK (→ issues.id) stays valid.
 	if _, err := tx.Exec(`UPDATE issues SET id=?, filename=? WHERE id=?`,
 		newID, newFilename, oldID); err != nil {
@@ -97,10 +106,7 @@ func (s *Store) MigrateComicIDFull(oldID, newID, newFilename string) error {
 		WHERE id=(SELECT series_id FROM issues WHERE id=?)`, newID); err != nil {
 		return err
 	}
-	if err := reorderOf(tx, newID); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return reorderOf(tx, newID)
 }
 
 // MigrateSeriesFolder remaps a series ID (and all of its issues' IDs) after the

@@ -20,7 +20,7 @@ const looksSchema = `
 
 // lookRules is the version of the rules: with another, every file is looked into
 // again.
-const lookRules = 1
+const lookRules = 2
 
 // FileLook is what a scan found inside a file.
 type FileLook struct {
