@@ -72,19 +72,17 @@ func (s *Store) MovePages(comicID string, moves []PageMove, doneKeys ...string) 
 	if err := tx.QueryRow(`SELECT COUNT(*) FROM migrations WHERE name=?`, doneKeys[len(doneKeys)-1]).Scan(&done); err != nil || done > 0 {
 		return err
 	}
-	text := func(t time.Time) string { return t.UTC().Format("2006-01-02 15:04:05") }
-
 	for i, mv := range moves {
 		if mv.Map == nil {
 			continue
 		}
 		after := ""
 		if i > 0 {
-			after = text(moves[i-1].Before)
+			after = sqlTime(moves[i-1].Before)
 		}
 		var cur, total int
 		err = tx.QueryRow(`SELECT current_page, total_pages FROM reading_progress WHERE comic_id=? AND updated_at >= ? AND updated_at < ?`,
-			comicID, after, text(mv.Before)).Scan(&cur, &total)
+			comicID, after, sqlTime(mv.Before)).Scan(&cur, &total)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
@@ -100,6 +98,19 @@ func (s *Store) MovePages(comicID string, moves []PageMove, doneKeys ...string) 
 		break // it has one row, which now has a new time
 	}
 
+	if err := movePageRowsTx(tx, comicID, moves); err != nil {
+		return err
+	}
+	for _, key := range doneKeys {
+		if _, err := tx.Exec(`INSERT INTO migrations (name, done_at) VALUES (?, ?)`, key, time.Now().Unix()); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// movePageRowsTx does what MovePages says for everything but the reading place.
+func movePageRowsTx(tx *sql.Tx, comicID string, moves []PageMove) error {
 	for _, t := range pageTables {
 		type row struct{ id, v int64 }
 		var moved, gone []row
@@ -107,9 +118,9 @@ func (s *Store) MovePages(comicID string, moves []PageMove, doneKeys ...string) 
 			if mv.Map == nil {
 				continue
 			}
-			var before, after any = text(mv.Before), ""
+			var before, after any = sqlTime(mv.Before), ""
 			if i > 0 {
-				after = text(moves[i-1].Before)
+				after = sqlTime(moves[i-1].Before)
 			}
 			if t.unix {
 				before, after = mv.Before.Unix(), int64(0)
@@ -168,13 +179,11 @@ func (s *Store) MovePages(comicID string, moves []PageMove, doneKeys ...string) 
 			return err
 		}
 	}
-	for _, key := range doneKeys {
-		if _, err := tx.Exec(`INSERT INTO migrations (name, done_at) VALUES (?, ?)`, key, time.Now().Unix()); err != nil {
-			return err
-		}
-	}
-	return tx.Commit()
+	return nil
 }
+
+// sqlTime is t as CURRENT_TIMESTAMP writes it.
+func sqlTime(t time.Time) string { return t.UTC().Format("2006-01-02 15:04:05") }
 
 // remapProgress is where progress goes under m (see RemapPages).
 func remapProgress(m []int, cur, total int) (int, int) {

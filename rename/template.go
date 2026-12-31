@@ -188,7 +188,7 @@ func SanitizeFolder(name string) (string, error) {
 	return name, nil
 }
 
-var comicEnding = regexp.MustCompile(`(?i)\s*\.(?:cbz|cbr|cb7|cbt|pdf|epub)$`)
+var comicEnding = regexp.MustCompile(`(?i)\s*\.(?:cbz|cbr|cb7|cbt|zip|rar|pdf|epub)$`)
 
 // TypedFile is the file name, with ending ext, for a name someone typed. An
 // ending they typed too isn't part of the name, and doesn't change the file's

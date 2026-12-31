@@ -2,6 +2,7 @@ package archive
 
 import (
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log"
@@ -20,6 +21,13 @@ type ExtractedCBRReader struct {
 	comicXML []byte
 	cacheDir string
 	close    func()
+	state    extractState
+}
+
+// extractState is what was wrong with an archive when it was unpacked.
+type extractState struct {
+	Cut     bool  // its end is missing
+	Damaged []int // pages that are empty or have a flaw
 }
 
 type extractedPage struct {
@@ -166,45 +174,63 @@ func extractCBRToDisk(archivePath, extractDir, stamp string) error {
 		return err
 	}
 
-	type rawPage struct{ name, tmp string }
+	type rawPage struct {
+		name, tmp string
+		damaged   bool
+	}
 	var pages []rawPage
-	err := walkCBR(archivePath, func(name string, write func(io.Writer) error) error {
-		if isMacJunk(name) {
-			return nil
-		}
-		var dst string
-		switch {
-		case strings.EqualFold(filepath.Base(name), "ComicInfo.xml"):
-			dst = filepath.Join(extractDir, "comicinfo.xml")
-		case isImageName(name):
+	n, damaged, cut, err := walkPages(archivePath, func(name string, info bool, write func(io.Writer) error) error {
+		dst := filepath.Join(extractDir, "comicinfo.xml")
+		if !info {
 			dst = filepath.Join(extractDir, fmt.Sprintf(".raw_%06d%s", len(pages), strings.ToLower(filepath.Ext(name))))
 			pages = append(pages, rawPage{name: name, tmp: dst})
-		default:
-			return nil
 		}
 		f, err := os.Create(dst)
 		if err != nil {
 			return err
 		}
-		err = write(f)
-		if cerr := f.Close(); err == nil {
-			err = cerr
+		bad := write(f)
+		start := make([]byte, 512)
+		if bad != nil {
+			n, _ := f.ReadAt(start, 0)
+			start = start[:n]
 		}
-		if err != nil {
-			return fmt.Errorf("extracting %s: %w", name, err)
+		if bad != nil && (info || !showsStill(start, bad)) {
+			if err := f.Truncate(0); err != nil { // an empty page is a damaged one
+				bad = err
+			}
 		}
-		return nil
+		if err := f.Close(); err != nil && bad == nil {
+			return err
+		}
+		return bad
 	})
 	if err != nil {
 		return err
 	}
+	for i := range damaged {
+		pages[i].damaged = true
+	}
+	for _, p := range pages[n:] {
+		os.Remove(p.tmp)
+	}
+	pages = pages[:n]
 
-	sort.Slice(pages, func(i, j int) bool { return PageLess(pages[i].name, pages[j].name) })
+	state := extractState{Cut: cut}
+	sort.SliceStable(pages, func(i, j int) bool { return PageLess(pages[i].name, pages[j].name) })
 	for i, p := range pages {
 		final := filepath.Join(extractDir, fmt.Sprintf("page_%04d%s", i, strings.ToLower(filepath.Ext(p.name))))
 		if err := os.Rename(p.tmp, final); err != nil {
 			return fmt.Errorf("naming page %d: %w", i, err)
 		}
+		if p.damaged {
+			state.Damaged = append(state.Damaged, i)
+		}
+	}
+	if b, err := json.Marshal(state); err != nil {
+		return err
+	} else if err := os.WriteFile(filepath.Join(extractDir, ".state"), b, 0644); err != nil {
+		return err
 	}
 
 	// Write marker file to signal extraction is complete
@@ -224,6 +250,9 @@ func loadExtractedCBR(extractDir string) (*ExtractedCBRReader, error) {
 	}
 
 	r := &ExtractedCBRReader{cacheDir: extractDir, close: useExtraction(extractDir)}
+	if b, err := os.ReadFile(filepath.Join(extractDir, ".state")); err == nil {
+		json.Unmarshal(b, &r.state)
+	}
 
 	for _, e := range entries {
 		if e.IsDir() {
@@ -256,6 +285,10 @@ func loadExtractedCBR(extractDir string) (*ExtractedCBRReader, error) {
 	return r, nil
 }
 
+// Incomplete and DamagedPages are as those of CBRReader.
+func (r *ExtractedCBRReader) Incomplete() bool    { return r.state.Cut }
+func (r *ExtractedCBRReader) DamagedPages() []int { return r.state.Damaged }
+
 func (r *ExtractedCBRReader) PageCount() int { return len(r.pages) }
 
 func (r *ExtractedCBRReader) PageNames() []string {
@@ -276,6 +309,10 @@ func (r *ExtractedCBRReader) PageAt(index int) (io.ReadCloser, string, error) {
 	f, err := os.Open(page.path)
 	if err != nil {
 		return nil, "", fmt.Errorf("opening page %d: %w", index, err)
+	}
+	if fi, err := f.Stat(); err == nil && fi.Size() == 0 {
+		f.Close()
+		return nil, "", fmt.Errorf("page %d: %w", index, errDamagedPage)
 	}
 	return f, contentType, nil
 }
@@ -393,7 +430,7 @@ func dirSize(path string) int64 {
 // extractMarkerVersion starts the .extracted marker's content; the size and time
 // of the file follow. Bump it when the
 // extracted layout or page order changes so old extractions are redone.
-const extractMarkerVersion = "v6-cover-first"
+const extractMarkerVersion = "v7-damaged-pages"
 
 // extractionCurrent reports whether extractDir holds a finished extraction with
 // this stamp. Any other is removed so it can be redone cleanly.

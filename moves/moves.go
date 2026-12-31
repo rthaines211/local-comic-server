@@ -345,7 +345,7 @@ func Undo(st *store.Store, coverDir string, batch int64) (Report, error) {
 // write details into it): the names it has now and should have.
 func converted(r store.Rename) (was, now string, ok bool) {
 	ext := strings.ToLower(filepath.Ext(r.Now))
-	if r.IsFolder || !slices.Contains([]string{".cbr", ".cb7", ".cbt"}, ext) {
+	if r.IsFolder || !slices.Contains([]string{".cbr", ".cb7", ".cbt", ".rar"}, ext) {
 		return "", "", false
 	}
 	cbz := func(p string) string { return strings.TrimSuffix(p, filepath.Ext(p)) + ".cbz" }

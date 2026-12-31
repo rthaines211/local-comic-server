@@ -284,10 +284,15 @@ func TestProcessPreservesMonthDayWhenCoverDateEmpty(t *testing.T) {
 }
 
 func TestProcessOneConvertsCbr(t *testing.T) {
+	for _, filename := range []string{"issue.cbr", "issue.zip"} {
+		t.Run(filename, func(t *testing.T) { testConverts(t, filename) })
+	}
+}
+
+func testConverts(t *testing.T, filename string) {
 	st, libRoot := setupTestStore(t)
 
 	seriesFolder := "Test Series"
-	filename := "issue.cbr"
 	seriesDir := filepath.Join(libRoot, seriesFolder)
 	if err := os.MkdirAll(seriesDir, 0755); err != nil {
 		t.Fatal(err)

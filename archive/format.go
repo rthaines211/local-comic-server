@@ -27,9 +27,9 @@ const (
 func formatOf(path string) format {
 	f := signatureOf(path)
 	switch strings.ToLower(filepath.Ext(path)) {
-	case ".cbz":
+	case ".cbz", ".zip":
 		return f.or(isZip)
-	case ".cbr":
+	case ".cbr", ".rar":
 		return f.or(isRAR4)
 	case ".cb7":
 		return f.or(is7z)

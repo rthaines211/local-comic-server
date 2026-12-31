@@ -14,6 +14,23 @@
   name, file names from your pattern, and organizing, like any other. The series
   in folders inside it keep everything too. A folder you added to LCS yourself, or
   that has one inside it, is never renamed.
+- **Comics that were cut off open.** A CBZ, CBR or CBT whose download stopped
+  halfway shows the pages that arrived in full, and is listed as incomplete
+  instead of damaged. Put the complete file in its place and your reading place,
+  bookmarks and chapters stay with their pages. LCS never writes to such a file.
+- **One damaged page doesn't close a CBR.** The other pages open, and
+  `/comics/{id}/info` names the damaged one in `damaged_pages`. In a CBR that is
+  packed as one block ("solid") the pages after it are lost as well.
+- **A scan waits for files that are still being copied.** It leaves them for the
+  next scan, which comes by itself about a minute later, so a comic caught
+  halfway no longer shows up as damaged or without a cover.
+- **Smart lists find what they should.** "Genre contains Sci" found nothing,
+  whatever you had. "Date added" went by the last scan or new cover, so old
+  series came back as new; it now goes by the day the series was added. "Writer
+  is Tom King" finds the series he wrote with others too, and so does a rule
+  about an artist, also when only the match names them. Lists you saved keep
+  working, with one change: "Writer is not Tom King" now leaves those series out
+  as well. A status typed as "Read" or "In Progress" works.
 - **Details from Mylar's series.json.** A folder with one shows its name, year,
   publisher and description without a ComicVine key. What you typed and what a
   match says still come first, and so does the publisher in the comics' own
@@ -31,6 +48,14 @@
 - **Linked folders are followed.** A series folder that is a link (`ln -s`) is
   listed like any other. Links in a circle end, and a folder is listed once. When
   the drive a link leads to is away, its series stay.
+- **A comic is listed once.** With a CBR and a CBZ of the same issue side by side,
+  LCS lists the CBZ, and your reading place, match and typed details move on to
+  it. Both stay when the CBZ is damaged or misses pages.
+- **ZIP and RAR files with pages are comics.** They are listed without renaming
+  them. A ZIP of documents stays out.
+- **Bills and manuals stay out.** A PDF that is clearly a document isn't listed
+  any more, unless you read, matched or named it. When it isn't clear, it stays.
+  `list_all_pdfs: true` lists them all again.
 - **Folders inside a comic are its chapters.** A volume with its pages in folders
   such as `Chapter 1` and `Chapter 2` lists them by name in SpinRack's Chapters.
   Bookmarks in the comic's own details go first when it has some.

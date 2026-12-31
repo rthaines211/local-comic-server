@@ -189,6 +189,7 @@ func TestTypedEndingsAndSigns(t *testing.T) {
 		{"Saga 1.CBZ", "Saga 1.cbz"},
 		{"Saga 1.cbz.cbz", "Saga 1.cbz"},
 		{"Saga 1.cbr", "Saga 1.cbz"}, // the file is still a CBZ
+		{"Saga 1.zip", "Saga 1.cbz"},
 		{"Saga Vol.1", "Saga Vol.1.cbz"},
 		{" Saga... ", "Saga....cbz"},
 	} {

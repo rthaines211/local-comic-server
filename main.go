@@ -134,6 +134,7 @@ func main() {
 	}
 	archive.SetCBRCacheDir(cbrCacheDir)
 	archive.SetCBRCacheMaxGB(cfg.CBRCacheMaxGB)
+	server.SetListAllPDFs(cfg.ListAllPDFs)
 	server.SetScanFileDelay(time.Duration(cfg.ScanFileDelayMs) * time.Millisecond)
 	archive.StartCBRCacheEvictor(time.Hour)
 
@@ -315,6 +316,7 @@ func main() {
 	var scanMu sync.Mutex
 	details := server.StartDetailsReader(db, scanState.IsScanning)
 	covers := server.StartCoverKeeper(srv, scanState.IsScanning)
+	var again *server.FollowUp
 	scanFn := func() {
 		if !scanMu.TryLock() {
 			log.Printf("scan: already running, skipped")
@@ -334,6 +336,7 @@ func main() {
 			notifier.ScanFailed(err)
 			return // a failed scan (drive gone) must not drive the pipeline
 		}
+		again.After(scanState.Copying())
 		log.Println("scheduled scan complete")
 		if srv.Enrichment != nil {
 			srv.Enrichment.Kick() // look up what's new now, not at the next poll
@@ -348,6 +351,7 @@ func main() {
 			}
 		}
 	}
+	again = server.NewFollowUp(scanFn)
 	srv.Rescan = scanFn
 	scheduler := admin.NewScheduler(scanFn)
 	scheduler.Start(cfg.ScanInterval)

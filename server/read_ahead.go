@@ -73,7 +73,7 @@ var largeSlot = make(chan struct{}, 1)
 // after.
 func takeTurn(path string) (done func()) {
 	switch strings.ToLower(filepath.Ext(path)) {
-	case ".cbr", ".cb7":
+	case ".cbr", ".cb7", ".rar":
 		if fi, err := os.Stat(path); err == nil && fi.Size() >= largeComic {
 			largeSlot <- struct{}{}
 			return func() { <-largeSlot }

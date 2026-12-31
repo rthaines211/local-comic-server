@@ -104,6 +104,7 @@ func (s *Server) readComicInfo(id string) (*metadata.ComicInfo, error) {
 			return info, nil
 		}
 	}
+	stamp := statStamp(absPath)
 	cached, err := getArchive(absPath)
 	if err != nil {
 		return nil, err
@@ -113,6 +114,7 @@ func (s *Server) readComicInfo(id string) (*metadata.ComicInfo, error) {
 	info, err := metadata.ParseComicInfo(cached.reader.ComicInfoXML())
 	pageCount, pageNames := cached.reader.PageCount(), cached.reader.PageNames()
 	epub, _ := cached.reader.(*archive.EPUBReader)
+	incomplete, damaged := archive.Flaws(cached.reader)
 	cached.mu.RUnlock()
 	if err != nil {
 		// Its details can't be read, but the comic can: a reader needs only the
@@ -127,6 +129,10 @@ func (s *Server) readComicInfo(id string) (*metadata.ComicInfo, error) {
 	// Never the details' own count: a reader shows this many pages, and a wrong
 	// one would hide the last ones or add empty ones.
 	info.PageCount = pageCount
+	info.Incomplete, info.DamagedPages = incomplete, damaged
+	if s.Store != nil {
+		notePages(s.Store, id, absPath, stamp, incomplete) // the scan may not have seen this file yet
+	}
 	if epub != nil && epub.RightToLeft {
 		info.ReadingDirection = "rtl"
 	}
@@ -221,9 +227,9 @@ func (s *Server) HandleDownloadComic(w http.ResponseWriter, r *http.Request) {
 	ext := strings.ToLower(filepath.Ext(absPath))
 	contentType := "application/octet-stream"
 	switch ext {
-	case ".cbz":
+	case ".cbz", ".zip":
 		contentType = "application/x-cbz"
-	case ".cbr":
+	case ".cbr", ".rar":
 		contentType = "application/x-cbr"
 	case ".cb7":
 		contentType = "application/x-cb7"

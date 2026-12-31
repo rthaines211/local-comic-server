@@ -1,7 +1,6 @@
 package archive
 
 import (
-	"archive/zip"
 	"bytes"
 	"errors"
 	"fmt"
@@ -40,7 +39,7 @@ func isComicInfo(name string) bool {
 }
 
 func zipComicInfo(path string) ([]byte, error) {
-	zr, err := zip.OpenReader(path)
+	zr, err := openZip(path)
 	if err != nil {
 		return nil, fmt.Errorf("opening cbz: %w", err)
 	}
@@ -79,7 +78,7 @@ func cbrComicInfo(path string) ([]byte, error) {
 		}
 		return errFound
 	})
-	if err != nil && !errors.Is(err, errFound) {
+	if err := orIncomplete(err); err != nil && !errors.Is(err, errFound) {
 		return nil, err
 	}
 	return data.Bytes(), nil
