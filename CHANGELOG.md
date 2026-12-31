@@ -65,6 +65,9 @@
 
 ### Fixed
 
+- **A comic recovers after a page fails to load.** When a drive or share
+  dropped for a moment, an open comic's pages kept failing until LCS was
+  restarted. Now LCS opens the comic again for the next page.
 - **Loose comics are listed.** A comics folder with the files right in it gave
   an empty library. They are now grouped into series by their names. See
   [How folders become series](README.md#how-folders-become-series).
