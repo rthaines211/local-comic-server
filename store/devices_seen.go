@@ -12,10 +12,15 @@ type SeenDevice struct {
 	LastSeen  time.Time `json:"last_seen"`
 }
 
-// TouchDevice upserts a device, keeping its first_seen.
+// TouchDevice upserts a device, keeping its first_seen. SpinRack doesn't say
+// its name on every request, and one without it arrives with the user agent as
+// the name: that must not take the place of the name it gave before.
 func (s *Store) TouchDevice(d SeenDevice) error {
 	_, err := s.db.Exec(`INSERT INTO devices_seen(id, name, user_agent, ip, first_seen, last_seen) VALUES(?, ?, ?, ?, ?, ?)
-		ON CONFLICT(id) DO UPDATE SET name = excluded.name, user_agent = excluded.user_agent,
+		ON CONFLICT(id) DO UPDATE SET
+			name = CASE WHEN excluded.name = excluded.user_agent AND devices_seen.name <> devices_seen.user_agent
+				THEN devices_seen.name ELSE excluded.name END,
+			user_agent = excluded.user_agent,
 			ip = excluded.ip, last_seen = excluded.last_seen`,
 		d.ID, d.Name, d.UserAgent, d.IP, d.FirstSeen.UnixMilli(), d.LastSeen.UnixMilli())
 	return err
