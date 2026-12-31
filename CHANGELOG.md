@@ -4,6 +4,16 @@
 
 ### New
 
+- **A guest password.** Someone who signs in with it reads your comics and can't
+  change anything: no names, matches, deletions, reading lists or places. They
+  don't see your places or history either.
+- **Back up and restore.** `-backup <file>` saves the library anywhere, also while
+  LCS runs, and `-restore <file>` puts it back, on another computer too. The
+  library it replaces is always kept, and so are newer reading places.
+- **Smaller pages on request.** `?width=1200` on a page's address gives it that
+  wide, for a slow connection.
+- **After going back to a copy of the library** devices get all of it again.
+  Before, they kept showing what had changed since the copy.
 - **A better copy shows at once.** Swap a comic for another file of the same name
   and its new pages, previews, cover, page count and title show the next time
   you open it, without a scan and also when the new file has an older date. A

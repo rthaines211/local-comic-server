@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rthaines211/gutter-server/store"
 )
@@ -58,6 +59,24 @@ func TestSyncDelta(t *testing.T) {
 	}
 	if len(resp.SeriesIDs) != 2 {
 		t.Errorf("future since: expected series_ids anyway, got %d", len(resp.SeriesIDs))
+	}
+}
+
+// After the library went back to a copy, a device that synced since that copy
+// was made has things that aren't true any more, and is told everything.
+func TestSyncAfterARestoreSendsEverything(t *testing.T) {
+	srv, _ := setupLibraryTest(t)
+	back := time.Now().Add(time.Hour)
+	if err := srv.Store.CameBack(back); err != nil {
+		t.Fatal(err)
+	}
+	for after, want := range map[time.Duration]int{-time.Minute: 2, time.Minute: 0} {
+		w := httptest.NewRecorder()
+		srv.HandleSync(w, httptest.NewRequest("GET", fmt.Sprintf("/sync?since=%d", back.Add(after).UnixMilli()), nil))
+		var resp SyncResponse
+		if err := json.NewDecoder(w.Body).Decode(&resp); err != nil || len(resp.Series) != want {
+			t.Errorf("synced %v after: %d series, want %d (%v)", after, len(resp.Series), want, err)
+		}
 	}
 }
 

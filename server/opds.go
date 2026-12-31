@@ -263,7 +263,7 @@ func (s *Server) HandleOPDSSeries(w http.ResponseWriter, r *http.Request) {
 			opds.Link{Rel: opds.RelUp, Href: "/opds/series", Type: opds.TypeNavigation}),
 	}
 	for _, g := range s.issueGroups(sr) {
-		if err := s.addOPDSIssues(&f, g); err != nil {
+		if err := s.addOPDSIssues(&f, g, isGuest(r)); err != nil {
 			writeInternalError(w, err)
 			return
 		}
@@ -273,7 +273,7 @@ func (s *Server) HandleOPDSSeries(w http.ResponseWriter, r *http.Request) {
 
 // addOPDSIssues adds one group of a series' issues to its feed. An annual
 // from a folder of its own is titled by that folder ("Batman Annual #1").
-func (s *Server) addOPDSIssues(f *opds.Feed, g issueGroup) error {
+func (s *Server) addOPDSIssues(f *opds.Feed, g issueGroup, guest bool) error {
 	issues, err := s.Store.ListIssues(g.series.ID)
 	if err != nil {
 		return err
@@ -287,6 +287,9 @@ func (s *Server) addOPDSIssues(f *opds.Feed, g issueGroup) error {
 	progress, err := s.Store.GetProgressForComics(ids)
 	if err != nil {
 		progress = map[string]store.Progress{}
+	}
+	if guest {
+		clear(progress)
 	}
 	extras, err := s.Store.ListIssueDetails(g.series.ID)
 	if err != nil {
@@ -319,6 +322,9 @@ func (s *Server) HandleOPDSReading(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeInternalError(w, err)
 		return
+	}
+	if isGuest(r) {
+		list = nil
 	}
 	f := opds.Feed{
 		ID:    "urn:gutter:reading",

@@ -205,7 +205,12 @@ func (s *Server) HandleComicPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer cached.release()
-	if keepFor(w, r, pagesHow, id, numStr, cached.stamp) {
+	width := widthAsked(r)
+	is := []string{pagesHow, id, numStr, cached.stamp}
+	if width > 0 {
+		is = append(is, strconv.Itoa(width))
+	}
+	if keepFor(w, r, is...) {
 		return
 	}
 	rc, contentType, err := cached.pageAt(pageNum)
@@ -225,6 +230,11 @@ func (s *Server) HandleComicPage(w http.ResponseWriter, r *http.Request) {
 		w.Header().Del("Cache-Control")
 		writeJSONError(w, http.StatusInternalServerError, "failed to read page")
 		return
+	}
+	if width > 0 {
+		if small := smallerPage(r.Context(), data, width); small != nil {
+			data, contentType = small, "image/jpeg"
+		}
 	}
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Content-Length", strconv.Itoa(len(data)))

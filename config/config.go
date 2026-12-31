@@ -58,7 +58,9 @@ type Config struct {
 	// bearer token the app uses. AuthOff (GUTTER_AUTH=off) is env-only.
 	Password string `yaml:"password,omitempty"`
 	APIKey   string `yaml:"api_key,omitempty"`
-	AuthOff  bool   `yaml:"-"`
+	// GuestPassword (Basic, any username) reads and changes nothing.
+	GuestPassword string `yaml:"guest_password,omitempty"`
+	AuthOff       bool   `yaml:"-"`
 
 	mu   sync.RWMutex
 	path string
@@ -143,6 +145,7 @@ func Load(path string) (*Config, error) {
 	}
 	for env, field := range map[string]func(*Config) *string{
 		"GUTTER_PASSWORD":             func(c *Config) *string { return &c.Password },
+		"GUTTER_GUEST_PASSWORD":       func(c *Config) *string { return &c.GuestPassword },
 		"GUTTER_API_KEY":              func(c *Config) *string { return &c.APIKey },
 		"GUTTER_COMICVINE_KEY":        func(c *Config) *string { return &c.ComicVineAPIKey },
 		"GUTTER_METRON_USER":          func(c *Config) *string { return &c.MetronUser },

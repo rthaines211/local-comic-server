@@ -52,6 +52,9 @@ func main() {
 	var offline stringList
 	flag.Var(&offline, "offline", "absolute `path` of a comics folder that is offline: its series are kept and it is never opened (repeat for each folder)")
 	mcpMode := flag.Bool("mcp", false, "answer an AI app over standard input and output, reading the server in LCS_READING_URL")
+	backup := flag.String("backup", "", "write a copy of the library to this `file` and stop; the server may be running")
+	restore := flag.String("restore", "", "put this `file`, made with -backup, in the place of the library and stop; the server may not be running. The library it replaces is kept")
+	backupPlaces := flag.Bool("backup-places", false, "with -restore: go back to the backup's reading places too, also where newer ones are known")
 	flag.Parse()
 
 	if *mcpMode {
@@ -75,6 +78,15 @@ func main() {
 	cfg, err := config.Load(*configPath)
 	if err != nil {
 		log.Fatalf("failed to load config: %v", err)
+	}
+	if *backup != "" || *restore != "" {
+		said, err := runBackup(cfg.DBPath, *backup, *restore, *backupPlaces, time.Now())
+		if err != nil {
+			fmt.Println(err)
+			os.Exit(1)
+		}
+		fmt.Println(said)
+		return
 	}
 	if len(bookmarks)+len(offline) > 0 {
 		dirs, off, err := launchDirs(bookmarks, offline, macbridge.Open)
@@ -105,6 +117,10 @@ func main() {
 	}
 	if cfg.AuthOff {
 		log.Printf("WARNING: auth is OFF (GUTTER_AUTH=off) — anyone who can reach this port can read and change your library")
+	}
+
+	if cfg.GuestPassword != "" && cfg.GuestPassword == cfg.Password {
+		log.Printf("WARNING: the guest password is the same as the full one, so guests can change the library: use another")
 	}
 
 	// Skip directory validation — NAS may be slow/offline.
@@ -146,6 +162,7 @@ func main() {
 	srv.CoverDir = cfg.CoverDir
 	srv.BubblesDir = cfg.BubblesDir
 	srv.Password, srv.APIKey, srv.AuthOff = cfg.Password, cfg.APIKey, cfg.AuthOff
+	srv.GuestPassword = cfg.GuestPassword
 
 	// One shared client so enrichment and live matching draw on the same
 	// hourly budgets — two limiters would overrun ComicVine's real limit.
@@ -281,6 +298,7 @@ func main() {
 	}
 	scanState.Events = adm.Events
 	adm.Config = cfg
+	adm.InApp = os.Getenv("LCS_APP") == "1"
 	adm.ServerLog = serverLog
 	adm.Match = matchRunner
 	adm.Vine = srv.Enrichment

@@ -149,7 +149,7 @@ func (s *Server) HandleListLibrary(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 
-		readCount := s.countReadIssues(series)
+		readCount := s.readBy(r, series)
 
 		if statusFilter != "" && statusFilter != "all" {
 			match := false
@@ -205,7 +205,10 @@ func (s *Server) HandleListLibrary(w http.ResponseWriter, r *http.Request) {
 			coverURL = "/library/" + series.ID + "/cover"
 		}
 
-		lastRead := s.lastReadTime(series)
+		lastRead := ""
+		if !isGuest(r) {
+			lastRead = s.lastReadTime(series)
+		}
 
 		entry := LibrarySeriesResponse{
 			ID:         series.ID,
@@ -292,7 +295,7 @@ func (s *Server) HandleGetSeries(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	issues := s.buildIssueList(series)
+	issues := s.issuesFor(r, series)
 	readCount := 0
 	for _, iss := range issues {
 		if iss.Status == "completed" {

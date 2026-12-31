@@ -45,7 +45,9 @@ type Admin struct {
 	Scheduler  *Scheduler
 	// OnRun, when set, is called (in its own goroutine) with every recorded
 	// pipeline run — the push-notification hook.
-	OnRun      func(store.PipelineRun)
+	OnRun func(store.PipelineRun)
+	// InApp: the LCS app runs this server and has all of the console itself.
+	InApp      bool
 	RouteCount int
 	Routes     []EndpointInfo
 	templates  *template.Template
@@ -303,6 +305,10 @@ func New(st *store.Store, c *cache.LRU, comicDirs []string, coverDir string, dbP
 
 // Register mounts the admin routes onto the given mux.
 func (a *Admin) Register(root *http.ServeMux) {
+	if a.InApp {
+		root.HandleFunc("/_admin/", a.handleInApp)
+		return
+	}
 	mux := http.NewServeMux()
 	root.Handle("/_admin/", mux)
 	staticSub, _ := fs.Sub(staticFS, "static")
