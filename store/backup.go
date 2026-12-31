@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -21,7 +22,26 @@ import (
 const (
 	updateBackupDir  = "db-backups"
 	updateBackupKeep = 3
+	nightlyKeep      = 7
 )
+
+// copyKind is one sort of library copy. Each has its own names and prunes only
+// those, so updates can't push the nightly copies out, nor the other way round.
+type copyKind struct {
+	name   string // <library>-<name>-<stamp>.db
+	layout string // of the stamp; sorts by date
+	keep   int
+}
+
+var (
+	updateCopy  = copyKind{"before-update", "2006-01-02-150405", updateBackupKeep}
+	nightlyCopy = copyKind{"nightly", "2006-01-02", nightlyKeep}
+)
+
+func (k copyKind) prefix(dbPath string) string {
+	base := filepath.Base(dbPath)
+	return strings.TrimSuffix(base, filepath.Ext(base)) + "-" + k.name + "-"
+}
 
 // currentBuild identifies this build. It is the program's own checksum, not a
 // version number: the Mac app's builds carry none, and any build may change data.
@@ -65,7 +85,7 @@ func backupBeforeUpdate(db *sql.DB, dbPath, build string, now time.Time) (path s
 		}
 	}
 	if tables > 0 { // else a library made just now: nothing to keep
-		path, copyErr = copyLibrary(db, dbPath, now)
+		path, copyErr = copyLibrary(db, dbPath, updateCopy, now)
 	}
 
 	tx, err := db.Begin()
@@ -84,17 +104,51 @@ func backupBeforeUpdate(db *sql.DB, dbPath, build string, now time.Time) (path s
 	return path, copyErr, tx.Commit()
 }
 
-// copyLibrary writes a dated copy and drops the oldest ones. VACUUM INTO, not a
-// file copy: it includes what is still in the -wal file, and it fails on a
-// damaged library, which then can't push a good copy out.
-func copyLibrary(db *sql.DB, dbPath string, now time.Time) (string, error) {
+// nightlyHour is when a day's copy is due: 3 in the morning, or as soon after
+// that as LCS runs and the Mac is awake.
+const nightlyHour = 3
+
+// KeepNightlyCopies makes a copy of the library each night, for as long as the
+// program runs.
+func (s *Store) KeepNightlyCopies(dbPath string) {
+	for {
+		if path, err := s.copyTonight(dbPath, time.Now()); err != nil {
+			log.Printf("store: WARNING: tonight's copy of the library could not be made: %v", err)
+		} else if path != "" {
+			log.Printf("store: copied the library to %s", path)
+		}
+		time.Sleep(time.Hour) // a clock that stops while the Mac sleeps only makes it later
+	}
+}
+
+// copyTonight makes the day's copy if it's due and not there yet. A library
+// with nothing in it isn't copied: when the real one was lost and LCS started a
+// new one, a week of those would push the good copies out.
+func (s *Store) copyTonight(dbPath string, now time.Time) (string, error) {
+	if now.Hour() < nightlyHour {
+		return "", nil
+	}
+	name := nightlyCopy.prefix(dbPath) + now.Format(nightlyCopy.layout) + ".db"
+	if _, err := os.Stat(filepath.Join(filepath.Dir(dbPath), updateBackupDir, name)); err == nil {
+		return "", nil
+	}
+	var used bool
+	if err := s.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM series) OR EXISTS (SELECT 1 FROM reading_progress)`).Scan(&used); err != nil || !used {
+		return "", err
+	}
+	return copyLibrary(s.db, dbPath, nightlyCopy, now)
+}
+
+// copyLibrary writes a dated copy, checks it and drops the oldest ones of its
+// kind. VACUUM INTO, not a file copy: it includes what is still in the -wal
+// file. A damaged library fails here, and so can't push a good copy out.
+func copyLibrary(db *sql.DB, dbPath string, kind copyKind, now time.Time) (string, error) {
 	dir := filepath.Join(filepath.Dir(dbPath), updateBackupDir)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
-	base := filepath.Base(dbPath)
-	prefix := strings.TrimSuffix(base, filepath.Ext(base)) + "-before-update-"
-	final := filepath.Join(dir, prefix+now.Format("2006-01-02-150405")+".db")
+	prefix := kind.prefix(dbPath)
+	final := filepath.Join(dir, prefix+now.Format(kind.layout)+".db")
 	tmp := filepath.Join(dir, prefix+"unfinished")
 	if err := os.Remove(tmp); err != nil && !os.IsNotExist(err) { // a start cut short left it
 		return "", err
@@ -103,16 +157,36 @@ func copyLibrary(db *sql.DB, dbPath string, now time.Time) (string, error) {
 	if _, err := db.Exec(`VACUUM INTO ?`, tmp); err != nil {
 		return "", err
 	}
+	if err := checkCopy(tmp); err != nil {
+		return "", err
+	}
 	if err := finishCopy(tmp, dbPath); err != nil {
 		return "", err
 	}
 	if err := os.Rename(tmp, final); err != nil {
 		return "", err
 	}
-	if err := pruneCopies(dir, prefix, filepath.Base(final)); err != nil {
+	if err := pruneCopies(dir, kind, prefix, filepath.Base(final)); err != nil {
 		log.Printf("store: removing old library copies: %v", err)
 	}
 	return final, nil
+}
+
+// checkCopy opens a copy and has SQLite read all of it.
+func checkCopy(path string) error {
+	c, err := sql.Open("sqlite3", "file:"+(&url.URL{Path: path}).EscapedPath()+"?mode=ro")
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	var said string
+	if err := c.QueryRow(`PRAGMA integrity_check(1)`).Scan(&said); err != nil {
+		return fmt.Errorf("checking the copy: %w", err)
+	}
+	if said != "ok" {
+		return fmt.Errorf("checking the copy: %s", said)
+	}
+	return nil
 }
 
 // finishCopy gives the copy the library's own permissions and gets it to disk.
@@ -138,7 +212,7 @@ func finishCopy(tmp, dbPath string) error {
 // pruneCopies keeps the copy just made and the newest others, by the date in
 // their names. made is named because a clock that was set back would sort it
 // among the old ones. Copies with other names are the user's own.
-func pruneCopies(dir, prefix, made string) error {
+func pruneCopies(dir string, kind copyKind, prefix, made string) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return err
@@ -149,13 +223,13 @@ func pruneCopies(dir, prefix, made string) error {
 		if !ours || e.Name() == made || !e.Type().IsRegular() {
 			continue
 		}
-		if _, err := time.Parse("2006-01-02-150405.db", stamp); err == nil {
+		if _, err := time.Parse(kind.layout+".db", stamp); err == nil {
 			others = append(others, e.Name())
 		}
 	}
 	sort.Sort(sort.Reverse(sort.StringSlice(others)))
 	for i, name := range others {
-		if i < updateBackupKeep-1 {
+		if i < kind.keep-1 {
 			continue
 		}
 		if err := os.Remove(filepath.Join(dir, name)); err != nil {

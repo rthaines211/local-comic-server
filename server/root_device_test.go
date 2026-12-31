@@ -52,7 +52,7 @@ func TestDeviceOfReal(t *testing.T) {
 func TestScanEmptyFolderOnAnotherDeviceKeepsRows(t *testing.T) {
 	srv, a, b := twoFolders(t)
 	devs := fakeDevices(t)
-	RecordRootDevices([]string{a, b})
+	RecordRootDevices(srv.Store, []string{a, b})
 	emptyDir(t, b)
 	devs[b] = 2
 	os.RemoveAll(filepath.Join(a, "Gone"))
@@ -72,7 +72,7 @@ func TestScanEmptyFolderOnAnotherDeviceKeepsRows(t *testing.T) {
 func TestScanEmptyFolderOnSameDevicePrunes(t *testing.T) {
 	srv, a, b := twoFolders(t)
 	fakeDevices(t)
-	RecordRootDevices([]string{a, b})
+	RecordRootDevices(srv.Store, []string{a, b})
 	emptyDir(t, b)
 	scanAgain(t, srv, a, b)
 	wantGone(t, srv.Store, "beta")
@@ -85,7 +85,7 @@ func TestScanStrayFilesOnAnotherDeviceKeepRows(t *testing.T) {
 	scanAgain(t, srv, a, b)
 	addUserRows(t, srv.Store)
 	devs := fakeDevices(t)
-	RecordRootDevices([]string{a, b})
+	RecordRootDevices(srv.Store, []string{a, b})
 	emptyDir(t, b)
 	addComics(t, b, "Beta/Beta 003.cbz")
 	devs[b] = 2
@@ -104,7 +104,7 @@ func TestScanRemountedFolderScansNormally(t *testing.T) {
 	addComics(t, b, "Delta/Delta 001.cbz", "Echo/Echo 001.cbz")
 	scanAgain(t, srv, a, b)
 	devs := fakeDevices(t)
-	RecordRootDevices([]string{a, b})
+	RecordRootDevices(srv.Store, []string{a, b})
 	devs[b] = 2
 	os.RemoveAll(filepath.Join(b, "Echo"))
 	addComics(t, b, "Fox/Fox 001.cbz")
@@ -130,7 +130,7 @@ func TestScanFolderVanishingDuringWalkKeepsRows(t *testing.T) {
 		t.Run(after, func(t *testing.T) {
 			srv, a, b := twoFolders(t)
 			devs := fakeDevices(t)
-			RecordRootDevices([]string{a, b})
+			RecordRootDevices(srv.Store, []string{a, b})
 			readComicDir = func(dir string) ([]os.DirEntry, error) {
 				if dir != filepath.Join(b, "Beta") {
 					return os.ReadDir(dir)
@@ -166,7 +166,7 @@ func TestScanFolderVanishingBeforePruneKeepsRows(t *testing.T) {
 	scanAgain(t, srv, a, b)
 	addUserRows(t, srv.Store)
 	fakeDevices(t)
-	RecordRootDevices([]string{a, b})
+	RecordRootDevices(srv.Store, []string{a, b})
 	fake := deviceOf
 	deviceOf = func(p string) (uint64, bool) {
 		if _, err := srv.Store.GetSeries("new"); err == nil && p == b {

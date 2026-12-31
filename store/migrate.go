@@ -97,7 +97,15 @@ func (s *Store) MigrateSeriesFolder(oldSeriesID, newSeriesID, newFolderPath, new
 	if _, err := tx.Exec(`PRAGMA defer_foreign_keys=ON`); err != nil {
 		return err
 	}
+	if err := migrateSeriesFolderTx(tx, oldSeriesID, newSeriesID, newFolderPath, newName, issueIDs); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
 
+// migrateSeriesFolderTx is MigrateSeriesFolder within a transaction that defers
+// foreign keys.
+func migrateSeriesFolderTx(tx *sql.Tx, oldSeriesID, newSeriesID, newFolderPath, newName string, issueIDs []IDPair) error {
 	// 1. Update series.id, name, folder_path, and cover_path first — child tables reference it.
 	// cover_path is stored as "FolderName/filename.cbz" (relative). When the folder is renamed,
 	// replace the leading folder-name segment so cover_path stays accurate.
@@ -133,6 +141,8 @@ func (s *Store) MigrateSeriesFolder(oldSeriesID, newSeriesID, newFolderPath, new
 		{"series_annuals", "annual_id"},
 		{"series_annuals", "parent_id"},
 		{"series_annuals", "suggest_id"},
+		{"removed_annuals", "annual_id"}, // choices waiting for the other series
+		{"removed_annuals", "parent_id"},
 	} {
 		if _, err := tx.Exec(`UPDATE OR REPLACE `+tbl.table+` SET `+tbl.col+`=? WHERE `+tbl.col+`=?`,
 			newSeriesID, oldSeriesID); err != nil {
@@ -154,8 +164,101 @@ func (s *Store) MigrateSeriesFolder(oldSeriesID, newSeriesID, newFolderPath, new
 			return err
 		}
 	}
+	return nil
+}
 
+// SeriesMove is a series whose folder is somewhere else on disk now.
+type SeriesMove struct {
+	From, To string // series ids
+	Folder   string
+	Name     string
+	Cover    string   // cover_path in the new folder
+	Issues   []IDPair // the comics found again; the others are dropped
+}
+
+// MoveSeries gives each series the ids of its new folder, with everything kept
+// by id, in one transaction. They go by way of ids nobody has, because folders
+// can trade names ("Batman" is "Batman (2011)" now, and "Batman New" is
+// "Batman"). A series outside moves must not have one of the new ids.
+func (s *Store) MoveSeries(moves []SeriesMove) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`PRAGMA defer_foreign_keys=ON`); err != nil {
+		return err
+	}
+	const via = "moving:" // no series or comic id has a colon
+	for _, m := range moves {
+		// A client only re-reads a list whose updated_at moved.
+		for _, q := range []string{
+			`UPDATE queues SET updated_at = CURRENT_TIMESTAMP WHERE id IN (SELECT queue_id FROM queue_series WHERE series_id = ?)`,
+			`UPDATE collections SET updated_at = CURRENT_TIMESTAMP WHERE id IN (SELECT collection_id FROM collection_series WHERE series_id = ?)`,
+		} {
+			if _, err := tx.Exec(q, m.From); err != nil {
+				return err
+			}
+		}
+		found := map[string]bool{}
+		out := make([]IDPair, len(m.Issues))
+		for i, p := range m.Issues {
+			found[p.Old] = true
+			out[i] = IDPair{Old: p.Old, New: via + p.Old}
+		}
+		had, err := issueIDsTx(tx, m.From)
+		if err != nil {
+			return err
+		}
+		for _, id := range had {
+			if !found[id] {
+				if _, err := tx.Exec(`DELETE FROM issues WHERE id = ?`, id); err != nil {
+					return err
+				}
+			}
+		}
+		if err := migrateSeriesFolderTx(tx, m.From, via+m.From, via+m.From, m.Name, out); err != nil {
+			return err
+		}
+	}
+	for _, m := range moves {
+		in := make([]IDPair, len(m.Issues))
+		for i, p := range m.Issues {
+			in[i] = IDPair{Old: via + p.Old, New: p.New, Filename: p.Filename}
+			// The path held another comic of a series that lists this folder too.
+			if _, err := tx.Exec(`DELETE FROM issues WHERE id = ?`, p.New); err != nil {
+				return err
+			}
+		}
+		if err := migrateSeriesFolderTx(tx, via+m.From, m.To, m.Folder, m.Name, in); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`UPDATE series SET cover_path = ?, issue_count = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+			m.Cover, len(m.Issues), m.To); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`UPDATE OR REPLACE pipeline_pending SET series_id = ? WHERE series_id = ?`, m.To, m.From); err != nil {
+			return err
+		}
+	}
 	return tx.Commit()
+}
+
+func issueIDsTx(tx *sql.Tx, seriesID string) ([]string, error) {
+	rows, err := tx.Query(`SELECT id FROM issues WHERE series_id = ?`, seriesID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }
 
 // MigrateComicToSeries moves one comic to another series after its file moved
