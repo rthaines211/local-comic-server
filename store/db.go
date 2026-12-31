@@ -512,7 +512,7 @@ func migrate(db *sql.DB) error {
 		return err
 	}
 	if _, err := db.Exec(removedSchema + looksSchema + copiesSchema + leftOutSchema + aliasesSchema + matchBeforeSchema + pageChecksSchema + firstPagesSchema +
-		movedSchema + listsSchema + unreadSchema + syncClockSchema + kosyncSchema); err != nil {
+		movedSchema + listsSchema + unreadSchema + syncClockSchema + kosyncSchema + vineIssuesSchema); err != nil {
 		return err
 	}
 	if err := migrateAnnounced(db); err != nil {
@@ -727,6 +727,9 @@ func migrate(db *sql.DB) error {
 		return err
 	}
 	if err := once(db, "sessions_once", dropRepeatedSessions); err != nil {
+		return err
+	}
+	if err := once(db, "plain_credits", plainCredits); err != nil {
 		return err
 	}
 	if err := once(db, "lists_seen", seedListsSeen); err != nil {

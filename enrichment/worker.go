@@ -25,6 +25,7 @@ type VineClient interface {
 	ListVolumeIssues(volumeID int) ([]comicvine.Issue, error)
 	RefreshVolumeIssues(volumeID int) ([]comicvine.Issue, error)
 	IssueVolume(issueID int) (int, error)
+	GetIssue(issueID int) (*comicvine.IssueDetail, error)
 	// These two only look at what was asked for before.
 	SavedVolume(id int) *comicvine.Volume
 	SavedIssues(volumeID int) []comicvine.Issue
@@ -62,8 +63,13 @@ type Worker struct {
 	Pages func(s *store.Series, i store.Issue) int
 	// Rival, when set, is whether a matching data file takes the series for another
 	// volume: then a person is asked. Found is called once a series has its details.
-	Rival    func(seriesID string, volumeID int) bool
-	Found    func(seriesID string)
+	Rival func(seriesID string, volumeID int) bool
+	Found func(seriesID string)
+	// FromFile, when set, is whether a matching data file is in use. It says who made
+	// each issue, so then ComicVine isn't asked about the issues one by one. Stories
+	// is called when ComicVine said that comics are part of some.
+	FromFile func() bool
+	Stories  func()
 	writes   sync.Mutex // one match is saved at a time: the worker's or a person's
 	problem  atomic.Pointer[error]
 	wakes    atomic.Int64 // unix ms of the next look for work; 0 while working
@@ -206,7 +212,10 @@ func (w *Worker) processOne() (bool, error) {
 		if did, err := w.lookAgain(); did || err != nil {
 			return did, err
 		}
-		return w.refreshOne(now)
+		if did, err := w.refreshOne(now); did || err != nil {
+			return did, err
+		}
+		return w.askAboutIssues()
 	}
 	if state.ChosenVolumeID == 0 && w.room(comicvine.Searches) != nil {
 		return false, nil
@@ -533,6 +542,9 @@ func (w *Worker) save(seriesID string, vd *comicvine.VolumeDetail, vines []comic
 	}
 
 	if _, _, err := w.saveIssues(seriesID, vd.Name, vines, false); err != nil {
+		return err
+	}
+	if _, err := w.creditSeries(seriesID); err != nil {
 		return err
 	}
 

@@ -10,6 +10,7 @@ import (
 
 	"github.com/rthaines211/gutter-server/match/parse"
 	"github.com/rthaines211/gutter-server/metadata"
+	"github.com/rthaines211/gutter-server/store"
 )
 
 type FacetItem struct {
@@ -162,6 +163,7 @@ func (s *Server) HandleListFacets(w http.ResponseWriter, r *http.Request) {
 // creatorMatches checks if a specific creator name appears in a
 // comma-separated creator string. "Tom King" matches "Tom King, Scott Snyder".
 func creatorMatches(raw, name string) bool {
+	name = store.PlainNames(name) // an older app has it with its number
 	for _, c := range splitCreators(raw) {
 		if c == name {
 			return true

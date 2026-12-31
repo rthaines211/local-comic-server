@@ -27,20 +27,33 @@ func (s *Server) enrichmentExtras() map[string]seriesExtras {
 	}
 	out := make(map[string]seriesExtras, len(m))
 	for id, e := range m {
-		var creators []store.Creator
-		if err := json.Unmarshal([]byte(e.Creators), &creators); err != nil {
-			creators = nil
-		}
-		out[id] = seriesExtras{
-			StartYear: e.StartYear,
-			Creators:  creators,
-			Status:    e.Status,
-			Publisher: metadata.CanonicalPublisher(e.Publisher),
-			Writer:    creatorsByJob(creators, store.WriterJob),
-			Penciller: creatorsByJob(creators, store.PencillerJob),
-		}
+		out[id] = extrasOf(e)
 	}
 	return out
+}
+
+func extrasOf(e store.SeriesEnrichment) seriesExtras {
+	creators := readCreators(e.Creators)
+	return seriesExtras{
+		StartYear: e.StartYear,
+		Creators:  creators,
+		Status:    e.Status,
+		Publisher: metadata.CanonicalPublisher(e.Publisher),
+		Writer:    creatorsByJob(creators, store.WriterJob),
+		Penciller: creatorsByJob(creators, store.PencillerJob),
+	}
+}
+
+// readCreators is who a match or a person names, nil when that can't be read.
+func readCreators(raw string) []store.Creator {
+	var creators []store.Creator
+	if json.Unmarshal([]byte(raw), &creators) != nil {
+		return nil
+	}
+	for i := range creators {
+		creators[i].Name = store.PlainNames(creators[i].Name)
+	}
+	return creators
 }
 
 // creatorsByJob joins the names of whoever has a job.

@@ -349,10 +349,7 @@ func (s *Server) HandleGetSeries(w http.ResponseWriter, r *http.Request) {
 
 	// Overlay enrichment if available; ErrNotFound is silently ignored.
 	if enrichment, err := s.Store.GetSeriesEnrichment(id); err == nil {
-		var creators []store.Creator
-		if err2 := json.Unmarshal([]byte(enrichment.Creators), &creators); err2 != nil {
-			creators = nil
-		}
+		creators := readCreators(enrichment.Creators)
 		detail.StartYear = enrichment.StartYear
 		detail.Creators = creators
 		detail.EnrichmentStatus = enrichment.Status

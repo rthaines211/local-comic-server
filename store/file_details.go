@@ -44,7 +44,7 @@ func (s *Store) ListIssueDetails(seriesID string) (map[string]IssueEnrichment, e
 	rows, err := s.db.Query(`
 		SELECT i.id, COALESCE(e.comicvine_issue_id, 0), `+issueTitle+`, `+issueSummary+`,
 		       COALESCE(NULLIF(e.cover_date, ''), f.date, ''),
-		       COALESCE(e.page_count, 0), COALESCE(e.characters, '[]'), COALESCE(e.enriched_at, 0), COALESCE(f.pages, 0)
+		       COALESCE(e.page_count, 0), COALESCE(e.characters, '[]'), COALESCE(e.creators, ''), COALESCE(e.enriched_at, 0), COALESCE(f.pages, 0)
 		FROM issues i
 		LEFT JOIN issue_enrichment e ON e.issue_id = i.id
 		LEFT JOIN issue_file_dates f ON f.issue_id = i.id
@@ -56,7 +56,7 @@ func (s *Store) ListIssueDetails(seriesID string) (map[string]IssueEnrichment, e
 	m := map[string]IssueEnrichment{}
 	for rows.Next() {
 		var e IssueEnrichment
-		if err := rows.Scan(&e.IssueID, &e.VineID, &e.Title, &e.Summary, &e.CoverDate, &e.PageCount, &e.Characters, &e.EnrichedAt, &e.FilePages); err != nil {
+		if err := rows.Scan(&e.IssueID, &e.VineID, &e.Title, &e.Summary, &e.CoverDate, &e.PageCount, &e.Characters, &e.Creators, &e.EnrichedAt, &e.FilePages); err != nil {
 			return nil, err
 		}
 		m[e.IssueID] = e

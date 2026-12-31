@@ -108,11 +108,17 @@ func (w *Worker) saveIssues(seriesID, volumeName string, vines []comicvine.Issue
 		if !ok {
 			continue
 		}
-		title, summary, date := vi.Title, vi.Summary, vi.CoverDate
+		title, summary, date, creators := vi.Title, vi.Summary, vi.CoverDate, ""
 		if was.VineID == vi.ID {
 			title, summary, date = cmp.Or(title, was.Title), cmp.Or(summary, was.Summary), cmp.Or(date, was.CoverDate)
 			if title == was.Title && summary == was.Summary && date == was.CoverDate {
 				continue
+			}
+			creators = was.Creators
+		}
+		if creators == "" {
+			if creators, err = w.knownPeople(vi.ID); err != nil {
+				return filled, missing, err
 			}
 		}
 		if err := w.Store.UpsertIssueEnrichment(store.IssueEnrichment{
@@ -123,6 +129,7 @@ func (w *Worker) saveIssues(seriesID, volumeName string, vines []comicvine.Issue
 			CoverDate:  date,
 			PageCount:  was.PageCount,
 			Characters: was.Characters,
+			Creators:   creators,
 			EnrichedAt: now,
 		}); err != nil {
 			return filled, missing, err

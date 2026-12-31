@@ -66,6 +66,7 @@ func scanSeriesRow(row interface{ Scan(...any) error }) (Series, error) {
 	var s Series
 	err := row.Scan(&s.ID, &s.Name, &s.FolderPath, &s.IssueCount, &s.CoverPath, &s.Writer, &s.Penciller,
 		&s.Publisher, &s.Year, &s.CreatedAt, &s.UpdatedAt, &s.Description, &s.TaggedPublisher, &s.FolderName, &s.Cover, &s.CoverStamp)
+	s.Writer, s.Penciller = PlainNames(s.Writer), PlainNames(s.Penciller)
 	return s, err
 }
 
@@ -347,6 +348,7 @@ func (s *Store) ListIssues(seriesID string) ([]Issue, error) {
 		if added > 0 {
 			iss.AddedAt = time.Unix(added, 0).UTC()
 		}
+		iss.Writer, iss.Penciller = PlainNames(iss.Writer), PlainNames(iss.Penciller)
 		list = append(list, iss)
 	}
 	return list, rows.Err()

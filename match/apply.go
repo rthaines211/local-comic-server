@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -578,45 +577,13 @@ func modeGenre(tally map[string]int) string {
 	return best
 }
 
-// everyone puts the credits of a volume's issues together: each person once, with
-// all their jobs, whoever worked on the most issues first.
+// everyone puts the credits of a volume's issues together (store.Everyone).
 func everyone(issues []string) string {
-	type person struct {
-		store.Creator
-		issues int
-		jobs   []string
+	lists := make([][]store.Creator, len(issues))
+	for i, raw := range issues {
+		lists[i] = readCredits(raw)
 	}
-	byWho := map[string]*person{}
-	all := []*person{}
-	for _, raw := range issues {
-		here := map[*person]bool{}
-		for _, c := range readCredits(raw) {
-			who := strconv.FormatInt(c.ID, 10)
-			if c.ID == 0 {
-				who = strings.ToLower(c.Name)
-			}
-			p := byWho[who]
-			if p == nil {
-				p = &person{Creator: c}
-				byWho[who], all = p, append(all, p)
-			}
-			if !here[p] {
-				here[p] = true
-				p.issues++
-			}
-			for _, job := range strings.Split(c.Role, ",") {
-				if job = strings.TrimSpace(job); job != "" && !slices.Contains(p.jobs, job) {
-					p.jobs = append(p.jobs, job)
-				}
-			}
-		}
-	}
-	slices.SortStableFunc(all, func(a, b *person) int { return b.issues - a.issues })
-	out := make([]store.Creator, len(all))
-	for i, p := range all {
-		out[i] = store.Creator{ID: p.ID, Name: p.Name, Role: strings.Join(p.jobs, ", ")}
-	}
-	return creatorsJSON(out)
+	return creatorsJSON(store.Everyone(lists))
 }
 
 func creatorsJSON(list []store.Creator) string {

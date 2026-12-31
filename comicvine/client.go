@@ -127,8 +127,11 @@ func (c *Client) cachePath(path string, params url.Values) string {
 	return filepath.Join(c.cacheDir, hex.EncodeToString(key[:])+".json")
 }
 
+// unsaved is for an answer that isn't kept on disk.
+const unsaved = time.Duration(-1)
+
 // fetch is get for an answer no older than maxAge; 0 asks ComicVine. A new
-// answer takes the old one's place on disk.
+// answer takes the old one's place on disk, but for unsaved.
 func (c *Client) fetch(k Kind, path string, params url.Values, maxAge time.Duration) (*envelope, error) {
 	cachePath := c.cachePath(path, params)
 	var body []byte
@@ -193,7 +196,7 @@ func (c *Client) fetch(k Kind, path string, params url.Values, maxAge time.Durat
 	default:
 		return nil, fmt.Errorf("comicvine: API error %d: %s", env.StatusCode, env.Error)
 	}
-	if !cached {
+	if !cached && maxAge >= 0 {
 		save(cachePath, body)
 	}
 	return &env, nil
@@ -490,6 +493,45 @@ func (c *Client) IssueVolume(issueID int) (int, error) {
 		return 0, err
 	}
 	return raw.Volume.ID, nil
+}
+
+// IssueDetail is what ComicVine says about one issue and not in a volume's list.
+type IssueDetail struct {
+	ID       int
+	VolumeID int
+	Creators []Creator
+	Arcs     []Named // the stories it is part of
+}
+
+type Named struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
+// GetIssue asks for one issue by its number. The answer isn't kept on disk: who asks
+// keeps it.
+func (c *Client) GetIssue(id int) (*IssueDetail, error) {
+	params := url.Values{"format": {"json"}, "field_list": {"id,volume,person_credits,story_arc_credits"}}
+	env, err := c.fetch(Lookups, fmt.Sprintf("/issue/4000-%d/", id), params, unsaved)
+	if err != nil {
+		return nil, err
+	}
+	var raw struct {
+		ID      int       `json:"id"`
+		Volume  Named     `json:"volume"`
+		Persons []Creator `json:"person_credits"`
+		Arcs    []Named   `json:"story_arc_credits"`
+	}
+	if err := json.Unmarshal(env.Results, &raw); err != nil {
+		return nil, err
+	}
+	d := &IssueDetail{ID: id, VolumeID: int(raw.Volume.ID), Arcs: raw.Arcs}
+	for _, p := range raw.Persons {
+		if p.Name = strings.TrimSpace(html.UnescapeString(p.Name)); p.Name != "" {
+			d.Creators = append(d.Creators, p)
+		}
+	}
+	return d, nil
 }
 
 var (

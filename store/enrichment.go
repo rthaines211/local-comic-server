@@ -108,12 +108,13 @@ func (s *Store) GiveUpEnrichment(seriesID, why string) error {
 	return err
 }
 
-// NextQueuedEnrichment returns the oldest eligible queued row, honoring
+// NextQueuedEnrichment returns an eligible queued row, honoring
 // exponential backoff (60s << 2*attempts) and a 5-attempt cap, or else a series
 // that is to be asked about again. With onlyRead it passes over series with
 // comics whose files are still to be read, as they may say what the series is,
 // and ones without comics: a scan saves a series before its comics. What a person
-// chose goes first.
+// chose goes first, then what someone is reading, the last read before the others,
+// and then what came last: those are the comics they look at.
 // Returns nil, nil when nothing is eligible.
 func (s *Store) NextQueuedEnrichment(nowMs int64, onlyRead bool) (*EnrichmentState, error) {
 	var e EnrichmentState
@@ -126,7 +127,12 @@ func (s *Store) NextQueuedEnrichment(nowMs int64, onlyRead bool) (*EnrichmentSta
 		       SELECT 1 FROM issues WHERE series_id = enrichment_state.series_id) AND NOT EXISTS (
 		       SELECT 1 FROM issues i LEFT JOIN issue_file_dates f ON f.issue_id = i.id
 		       WHERE i.series_id = enrichment_state.series_id AND `+unreadFile+`))
-		ORDER BY status = 'unmatched', chosen_volume_id = 0, last_attempt_at ASC, series_id ASC
+		ORDER BY status = 'unmatched', chosen_volume_id = 0, attempts, (
+			SELECT MAX(COALESCE(p.read_at, CAST(strftime('%s', p.updated_at) AS INTEGER) * 1000))
+			FROM reading_progress p JOIN issues i ON i.id = p.comic_id
+			WHERE i.series_id = enrichment_state.series_id) DESC, (
+			SELECT created_at FROM series WHERE id = enrichment_state.series_id) DESC,
+			last_attempt_at, series_id
 		LIMIT 1
 	`, nowMs, onlyRead).Scan(&e.SeriesID, &e.Status, &e.Candidates, &e.ChosenVolumeID, &e.Attempts, &e.LastAttemptAt, &e.Failure)
 	if errors.Is(err, sql.ErrNoRows) {
