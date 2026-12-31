@@ -52,7 +52,7 @@ var RouteRegistry = []RouteInfo{
 	{"PUT", "/comics/{id}/read-after", "Comics", "Where an annual comes in reading order: a comic id, end, or empty for its date"},
 	{"PATCH", "/comics/{id}/metadata", "Comics", "Patch comic metadata fields"},
 	{"PATCH", "/series/{id}/metadata", "Library", "Patch series metadata fields"},
-	{"GET", "/series/{id}/details", "Library", "A series' match, missing issues and typed fields"},
+	{"GET", "/series/{id}/details", "Library", "A series' match, missing issues, typed fields and file sizes"},
 	{"POST", "/series/{id}/metadata/reset", "Library", "Hand typed series fields back to the match"},
 	{"POST", "/comics/{id}/metadata/reset", "Comics", "Hand typed comic fields back to the match"},
 	{"POST", "/series/{id}/apply-template", "Rename", "Apply a rename template to a series"},
