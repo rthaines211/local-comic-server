@@ -369,6 +369,10 @@ func (ss *ScanState) FailScan(why string) {
 	})
 }
 
+// DropScan ends a scan that stopped because another one starts right after it. It
+// says nothing of the library, so what the last one found stays known.
+func (ss *ScanState) DropScan() { ss.EndSeriesScan() }
+
 // SetLastScan tells of a scan from before this start.
 func (ss *ScanState) SetLastScan(at time.Time) {
 	ss.mu.Lock()

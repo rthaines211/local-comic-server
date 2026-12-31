@@ -23,6 +23,7 @@ var RouteRegistry = []RouteInfo{
 	{"DELETE", "/library/{id}/annual-of", "Library", "Let LCS decide which series an annual belongs to"},
 	{"POST", "/library/refresh", "Library", "Trigger full library rescan"},
 	{"POST", "/library/changed", "Library", "Say that something in a comics folder changed; LCS scans soon after"},
+	{"PUT", "/library/folders", "Library", "Serve other comics folders without a restart (only for the Mac app that started LCS)"},
 	{"POST", "/library/{id}/refresh", "Library", "Scan the folders of one series"},
 	{"GET", "/library/refresh/status", "Library", "Get library rescan status"},
 	{"GET", "/library/check", "Library", "How the check of every page goes"},

@@ -21,6 +21,10 @@ import (
 // TestMain runs the real server when a test starts this binary as one.
 func TestMain(m *testing.M) {
 	if os.Getenv("GUTTER_TEST_RUN_SERVER") == "1" {
+		openBookmark = func(file string) (string, error) { // here a file with the path in it
+			path, err := os.ReadFile(file)
+			return string(path), err
+		}
 		main()
 		return
 	}

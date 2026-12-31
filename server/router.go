@@ -29,15 +29,19 @@ type Server struct {
 	Rescan       func()         // scan + pipeline; HandleRefreshLibrary uses it when set
 	Reading      *ReadingCopies // nil: comics being read aren't copied
 	Changes      *ChangeWatch   // nil: nobody tells of changes in the comics folders
-	Enrichment   *enrichment.Worker
-	Details      *DetailsReader  // nil in tests
-	Creators     *creators.Index // nil when localcv isn't configured
-	ocrRunner    ocr.PageOCR
-	guesses      *guessGuard // wrong passwords, by device
-	detectOnce   sync.Once
-	detectReg    *detectRegistry
-	remoteOnce   sync.Once
-	remoteHubV   *remoteHub
+	// UseFolders serves other comics folders from now on; nil when the Mac app
+	// didn't start this. AppKey is what the app says to be let in.
+	UseFolders func(FolderChange) error
+	AppKey     string
+	Enrichment *enrichment.Worker
+	Details    *DetailsReader  // nil in tests
+	Creators   *creators.Index // nil when localcv isn't configured
+	ocrRunner  ocr.PageOCR
+	guesses    *guessGuard // wrong passwords, by device
+	detectOnce sync.Once
+	detectReg  *detectRegistry
+	remoteOnce sync.Once
+	remoteHubV *remoteHub
 
 	// PushSecret gates /devices; "" means push is off and they 404.
 	PushSecret string
@@ -169,6 +173,7 @@ func (s *Server) routes() []route {
 		{"GET /library", s.HandleListLibrary},
 		{"POST /library/refresh", s.HandleRefreshLibrary},
 		{"POST /library/changed", s.HandleLibraryChanged},
+		{"PUT /library/folders", s.HandleFolders},
 		{"POST /library/{id}/refresh", s.HandleRescanSeries},
 		{"GET /library/check", s.HandlePageCheck},
 		{"POST /library/check", s.HandleStartPageCheck},

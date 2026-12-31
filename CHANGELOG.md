@@ -10,6 +10,10 @@
   the share drops. Copies are deleted two hours after the last page, never take
   more than 4 GB together (`reading_copies_max_gb`, 0 turns them off), and are
   only made while 5 GB of the disk stays free.
+- **Adding or removing a comics folder doesn't interrupt anyone** (with LCS for Mac
+  that knows how): the server takes the new list while it runs. A folder that got
+  another name, or whose drive did, keeps its comics, places and matches without
+  being read again.
 - **Smart lists with several names in one rule**: publisher is DC Comics or Marvel
   (`any_of`, with a `|` between the names).
 - **How many series a smart list would have**, before it is saved
