@@ -37,6 +37,10 @@ const MethodVolumeNumber = "volume_number"
 // The issue rows under it carry MethodVolumeNumber as usual.
 const MethodNameYear = "name_year"
 
+// MethodFileTag is MethodNameYear for a volume that the ComicVine numbers which
+// tagging apps left in the comics are in, whatever the folder is called.
+const MethodFileTag = "file_tag"
+
 // MethodHumanVolume marks a series whose volume a human chose in the console
 // for a folder nothing had matched; its issues were then bound by number.
 const MethodHumanVolume = "human_volume"
@@ -481,7 +485,12 @@ func (r *Runner) matchSeries(ctx context.Context, s store.Series, forcedSource, 
 	case forced != "":
 		pinnedVolume, seriesMethod = forced, MethodHumanVolume
 	case pinnedVolume == "" && len(unmatched) > 0:
-		if pinnedVolume = r.pinByName(folder, unmatched, store.SourceComicVine); pinnedVolume != "" {
+		if pinnedVolume, err = r.pinByTags(s.ID, unmatched); err != nil {
+			return matched, "", err
+		}
+		if pinnedVolume != "" {
+			seriesMethod = MethodFileTag
+		} else if pinnedVolume = r.pinByName(folder, unmatched, store.SourceComicVine); pinnedVolume != "" {
 			seriesMethod = MethodNameYear
 		}
 	}
@@ -505,9 +514,9 @@ func (r *Runner) matchSeries(ctx context.Context, s store.Series, forcedSource, 
 			}
 			matched += bound
 
-			// A name pin that bound nothing offline is a guess we don't
+			// A name or tag pin that bound nothing offline is a guess we don't
 			// spend API budget on; the folder falls through to no_match.
-			if seriesMethod == MethodNameYear && bound == 0 {
+			if (seriesMethod == MethodNameYear || seriesMethod == MethodFileTag) && bound == 0 {
 				remaining = nil
 				seriesMethod = MethodFirstPageMD5 // the pin didn't stick; don't record it
 			}
@@ -916,6 +925,38 @@ func (r *Runner) LookupIssue(source, upstreamID string) (*localcv.Issue, error) 
 		return iss, err
 	}
 	return r.cv.IssueByID(id)
+}
+
+// pinByTags is the ComicVine volume that the numbers in the comics' own details
+// are in, "" when there are none in the dump or they are in more than one.
+func (r *Runner) pinByTags(seriesID string, items []unmatchedIssue) (string, error) {
+	tags, err := r.st.ListVineTags(seriesID)
+	if err != nil {
+		return "", err
+	}
+	volume := int64(0)
+	for _, u := range items {
+		tag := tags[u.iss.ID]
+		in := int64(tag.Volume)
+		if tag.Issue != 0 {
+			up, err := r.cv.IssueByID(int64(tag.Issue))
+			if errors.Is(err, localcv.ErrNotFound) {
+				continue // newer than the dump
+			}
+			if err != nil {
+				return "", err
+			}
+			in = up.VolumeID
+		}
+		if in != 0 && volume != 0 && in != volume {
+			return "", nil
+		}
+		volume = max(volume, in)
+	}
+	if volume == 0 {
+		return "", nil
+	}
+	return strconv.FormatInt(volume, 10), nil
 }
 
 // seriesTitle is what the series' folder says to parse.ParseFileIn.

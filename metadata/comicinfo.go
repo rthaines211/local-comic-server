@@ -47,6 +47,11 @@ type ComicInfo struct {
 	// RightToLeft is what a manga's details say. It isn't sent: SpinRack asks
 	// for ReadingDirection.
 	RightToLeft bool `xml:"-" json:"-"`
+
+	// VineIssue and VineVolume are ComicVine's numbers, when a tagging app left
+	// them (vineNumbers).
+	VineIssue  int `xml:"-" json:"-"`
+	VineVolume int `xml:"-" json:"-"`
 }
 
 // ParseComicInfo reads a ComicInfo.xml for showing. It takes what it can: a
@@ -69,6 +74,8 @@ func ParseComicInfo(data []byte) (*ComicInfo, error) {
 		Day       string `xml:"Day"`
 		PageCount string `xml:"PageCount"`
 		Manga     string `xml:"Manga"`
+		Notes     string `xml:"Notes"`
+		Web       string `xml:"Web"`
 		Pages     []struct {
 			Image    string `xml:"Image,attr"`
 			Bookmark string `xml:"Bookmark,attr"`
@@ -85,6 +92,7 @@ func ParseComicInfo(data []byte) (*ComicInfo, error) {
 	info.Year, info.Month, info.Day = number(doc.Year), number(doc.Month), number(doc.Day)
 	info.PageCount = number(doc.PageCount)
 	info.RightToLeft = strings.EqualFold(strings.TrimSpace(doc.Manga), "YesAndRightToLeft")
+	info.VineIssue, info.VineVolume = vineNumbers(doc.Notes, doc.Web)
 	for _, p := range doc.Pages {
 		if p.Bookmark == "" {
 			continue
