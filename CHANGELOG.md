@@ -11,6 +11,10 @@
 - **Rescan one series.** `POST /library/{id}/refresh` looks only through that
   series' own folders. When something in it was moved or deleted, LCS looks
   through the whole library, so that no reading place or match is lost.
+- **Check every page.** On request LCS reads all your comics to the end and names
+  the ones with damaged pages, and which pages. It changes nothing, makes way for
+  anyone who reads, and can be stopped and go on later. See
+  [Checking every page](docs/CONFIG.md#checking-every-page).
 - **What a scan found.** `/library/refresh/status` counts the series and comics
   that came and left in the last scan, and gives a reason for each folder that
   had to be skipped.

@@ -290,9 +290,13 @@ type UnreadableComic struct {
 
 // ListUnreadableComics lists the comics that can't be read, by series.
 func (s *Store) ListUnreadableComics() ([]UnreadableComic, error) {
-	rows, err := s.db.Query(`SELECT i.id, s.id, s.folder_path, i.filename, i.root, f.problem
+	return s.listComics(`SELECT i.id, s.id, s.folder_path, i.filename, i.root, f.problem
 		FROM issue_file_dates f JOIN issues i ON i.id = f.issue_id JOIN series s ON s.id = i.series_id
 		WHERE f.problem <> '' ORDER BY s.name COLLATE NOCASE, s.id, i.position`)
+}
+
+func (s *Store) listComics(query string) ([]UnreadableComic, error) {
+	rows, err := s.db.Query(query)
 	if err != nil {
 		return nil, err
 	}

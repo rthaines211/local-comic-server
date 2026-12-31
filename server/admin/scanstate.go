@@ -100,6 +100,9 @@ type UnreadableComic struct {
 	Path     string `json:"path"`
 	Code     string `json:"code"`
 	Text     string `json:"text"`
+	// The pages that are damaged, from 1, when every page was read
+	// (GET /library/check), 200 at most.
+	DamagedPages []int `json:"damaged_pages,omitempty"`
 }
 
 type ScanState struct {
