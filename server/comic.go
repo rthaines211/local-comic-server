@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/rthaines211/gutter-server/archive"
 	"github.com/rthaines211/gutter-server/metadata"
@@ -34,6 +36,9 @@ func (s *Server) resolveComicPath(id string) (string, error) {
 	cleaned := filepath.Clean(relPath)
 	if !staysInside(cleaned) {
 		return "", fmt.Errorf("invalid path")
+	}
+	if !s.canBeComic(id, cleaned) {
+		return "", fmt.Errorf("comic not found")
 	}
 	var places []string
 	for _, root := range s.comicDirs() {
@@ -62,7 +67,7 @@ func (s *Server) resolveComicPath(id string) (string, error) {
 			stuck = true
 			continue
 		}
-		if _, err := os.Stat(abs); err == nil {
+		if fi, err := os.Stat(abs); err == nil && !fi.IsDir() {
 			return abs, nil
 		}
 	}
@@ -70,6 +75,13 @@ func (s *Server) resolveComicPath(id string) (string, error) {
 		return "", errDriveStuck
 	}
 	return "", fmt.Errorf("comic not found")
+}
+
+// canBeComic keeps everything else in a comics folder from being asked for as a
+// comic: an id is only a path that anyone can make.
+func (s *Server) canBeComic(id, path string) bool {
+	ext := strings.ToLower(filepath.Ext(path))
+	return comicExts[ext] || packedExts[ext] && s.Store != nil && s.Store.ComicExists(id)
 }
 
 // listedPath is where the file of a listed comic is: in the library folder the
@@ -253,6 +265,31 @@ func (s *Server) HandleComicPage(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// saveAs is the Content-Disposition for a file of this name. filename* gives any
+// name whole (RFC 6266). filename comes first, with its letters as they are, for
+// apps that know only that one: KOReader saves the comic under what is between
+// the quotes, so there can be none inside.
+func saveAs(name string) string {
+	plain := strings.Map(func(r rune) rune {
+		switch {
+		case r == '"':
+			return '\''
+		case r == '\\' || r == utf8.RuneError || unicode.IsControl(r):
+			return '_'
+		}
+		return r
+	}, name)
+	var full strings.Builder
+	for _, b := range []byte(strings.ToValidUTF8(name, "_")) {
+		if b < utf8.RuneSelf && (unicode.IsLetter(rune(b)) || unicode.IsDigit(rune(b)) || strings.IndexByte("!#$&+-.^_`|~", b) >= 0) {
+			full.WriteByte(b)
+		} else {
+			fmt.Fprintf(&full, "%%%02X", b)
+		}
+	}
+	return fmt.Sprintf(`attachment; filename="%s"; filename*=UTF-8''%s`, plain, full.String())
+}
+
 func (s *Server) HandleDownloadComic(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	s.noteComicServed(id)
@@ -287,7 +324,7 @@ func (s *Server) HandleDownloadComic(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Content-Length", fmt.Sprintf("%d", info.Size()))
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filepath.Base(absPath)))
+	w.Header().Set("Content-Disposition", saveAs(filepath.Base(absPath)))
 
 	http.ServeFile(w, r, absPath)
 }

@@ -58,6 +58,9 @@ func TestPagePreviewsHaveALimit(t *testing.T) {
 	}
 
 	// Saving one more looks after the limit by itself.
+	for srv.previews.trimming.Load() { // for the first one
+		time.Sleep(time.Millisecond)
+	}
 	old := pagePreviewsMax
 	defer func() { pagePreviewsMax = old }()
 	pagePreviewsMax = 5000

@@ -11,6 +11,32 @@
 - **A deleted collection or smart list can come back as it was**, with its color,
   its place and its series: the delete answers what `POST /collections/restore` or
   `/smart-filters/restore` takes.
+- **It says when someone tries wrong passwords.** After three from one device, or
+  when an old iPad keeps using last year's, one line says from which address and
+  when, on the server's page and under Needs attention in LCS. Someone who only
+  mistypes isn't mentioned.
+- **Damage to the library is found the same night.** Before each nightly copy the
+  library file is checked, so a damaged one never pushes a good copy out. A
+  message then says to restart, which puts the good copy back. A search index that
+  is damaged is made again by itself, and no longer costs you the newest changes.
+- **Stopping finishes what is being saved.** Told to stop, the server saves what
+  devices just sent and leaves the whole library in its one file.
+- **A help page after a wrong password.** Close the browser's password box and it
+  says where to find the password, not just "unauthorized".
+- **Downloads are comics and nothing else.** With the password, the download
+  address gave any file in a comics folder: a note, a spreadsheet, a zip that was
+  never listed. Now those are not found.
+- **Downloads keep their name.** A name with quote marks was cut off, and other
+  apps can now read accents and Japanese in it for certain.
+- **The open health page keeps your folders to itself.** Without a password it
+  told where a comics folder was when its drive was missing. The log says which.
+- **Other websites can't read the server's answers.** A header let any site do so.
+  No part of LCS or SpinRack needs it. If you made a web page of your own that
+  reads LCS from another address, it stops working.
+- **A reading list that names a series twice is saved,** with that series once. It
+  failed with a server error.
+- **The Logs page shows what the server says,** with the reason a scan failed, and
+  not only what it was asked.
 - **An older LCS leaves a newer library alone.** Go back a version and it says
   which LCS used the library last, and stops without changing anything. How to go
   back is in [docs/GOING-BACK.md](docs/GOING-BACK.md).
