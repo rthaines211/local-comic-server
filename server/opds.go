@@ -117,9 +117,8 @@ func (s *Server) HandleOPDSSeriesList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
-	if page < 1 {
-		page = 1
-	}
+	// One past the last is empty, and so is every page after it.
+	page = max(1, min(page, len(all)/opdsPageSize+2))
 	start := min((page-1)*opdsPageSize, len(all))
 	end := min(start+opdsPageSize, len(all))
 

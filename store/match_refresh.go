@@ -29,8 +29,8 @@ func refreshMatchTx(tx *sql.Tx, seriesID string) error {
 
 // refreshOldMatches has the matched series that lack an issue's details looked
 // up, once each.
-func refreshOldMatches(db *sql.DB) error {
-	_, err := db.Exec(`UPDATE enrichment_state SET refresh_at = 1, refresh_tries = ?
+func refreshOldMatches(tx *sql.Tx) error {
+	_, err := tx.Exec(`UPDATE enrichment_state SET refresh_at = 1, refresh_tries = ?
 		WHERE status = 'enriched' AND EXISTS (
 			SELECT 1 FROM issues i LEFT JOIN issue_enrichment e ON e.issue_id = i.id
 			WHERE i.series_id = enrichment_state.series_id AND i.number <> ''

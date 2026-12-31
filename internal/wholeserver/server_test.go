@@ -172,13 +172,19 @@ func (s *server) scan(t *testing.T, limit time.Duration) scanStatus {
 	t.Helper()
 	var before, st scanStatus
 	s.settle(t, limit, func(st scanStatus) bool { before = st; return !st.IsScanning && !st.PipelineRunning })
-	res, err := http.Post(s.url+"/library/refresh", "", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	res.Body.Close()
+	// The first scan says it is done a moment before another can start, and the
+	// server passes over one asked for in that moment. So ask until one has begun.
+	var asked time.Time
 	s.settle(t, limit, func(now scanStatus) bool {
 		st = now
+		if !now.IsScanning && !now.LastScanAt.After(before.LastScanAt) && time.Since(asked) > 2*time.Second {
+			res, err := http.Post(s.url+"/library/refresh", "", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			res.Body.Close()
+			asked = time.Now()
+		}
 		return !now.IsScanning && !now.PipelineRunning && now.LastScanAt.After(before.LastScanAt)
 	})
 	if st.LastScanError != "" {

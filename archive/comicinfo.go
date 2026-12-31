@@ -43,6 +43,7 @@ func ReadDetails(path string) ([]byte, error) {
 // ReadBothDetails is ReadDetails for who writes a ComicInfo.xml, and must know
 // which of the two it is.
 func ReadBothDetails(path string) (comicInfo, metronInfo []byte, err error) {
+	defer caught(path, &err)
 	var d details
 	f := formatOf(path)
 	switch {

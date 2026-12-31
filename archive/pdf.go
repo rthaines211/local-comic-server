@@ -372,7 +372,10 @@ func (r *PDFReader) kept(index int) *os.File {
 		return nil
 	}
 	f, err := os.Open(filepath.Join(r.dir, pdfPageName(index)))
-	if err != nil {
+	if err != nil || !r.isKept(index) {
+		if err == nil {
+			f.Close()
+		}
 		return nil
 	}
 	now := time.Now()
@@ -384,8 +387,8 @@ func (r *PDFReader) isKept(index int) bool {
 	if r.dir == "" {
 		return false
 	}
-	_, err := os.Stat(filepath.Join(r.dir, pdfPageName(index)))
-	return err == nil
+	fi, err := os.Stat(filepath.Join(r.dir, pdfPageName(index)))
+	return err == nil && fi.Size() > 0 // a power cut can leave an empty one
 }
 
 // pdfAhead is how many pages after the one being read are drawn unasked.

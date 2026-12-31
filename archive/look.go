@@ -33,6 +33,7 @@ var besidesPages = map[string]bool{
 // ListContents counts the pages and other files in the zip, RAR, 7z or tar at
 // path, by their names. It unpacks nothing.
 func ListContents(path string) (c Contents, err error) {
+	defer caught(path, &err)
 	add := func(name string) {
 		switch base := strings.ToLower(filepath.Base(strings.ReplaceAll(name, `\`, "/"))); {
 		case isMacJunk(name) || strings.HasPrefix(base, "."):
@@ -105,13 +106,14 @@ const (
 
 // IsDocument reports whether the PDF at path is clearly a document and no comic.
 // When it isn't clear it is no document.
-func IsDocument(path string) (bool, error) {
+func IsDocument(path string) (_ bool, err error) {
+	defer caught(path, &err)
 	if !pdfJITAllowed() {
 		return false, ErrSlow // it would take minutes
 	}
 	text, art := 0, 0
 	document := false
-	err := withPDF(path, pdfRenderTimeout, func(p pdfium.Pdfium, doc references.FPDF_DOCUMENT) error {
+	err = withPDF(path, pdfRenderTimeout, func(p pdfium.Pdfium, doc references.FPDF_DOCUMENT) error {
 		n, err := p.FPDF_GetPageCount(&requests.FPDF_GetPageCount{Document: doc})
 		if err != nil {
 			return fmt.Errorf("%w: %v", ErrPDF, err)

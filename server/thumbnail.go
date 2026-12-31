@@ -26,16 +26,17 @@ func thumbnail(src io.Reader) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	img, err := archive.DecodePicture(data)
-	if err != nil {
-		return nil, err
-	}
-	img = upright(img)
-	b := img.Bounds()
-	if b.Empty() {
-		return nil, errors.New("an empty picture")
-	}
-	return scaledJPEG(img, thumbnailWidth, b.Dy()*thumbnailWidth/b.Dx(), draw.ApproxBiLinear, thumbnailQuality)
+	var small []byte
+	err = archive.WithPicture(data, func(img image.Image) (err error) {
+		img = upright(img)
+		b := img.Bounds()
+		if b.Empty() {
+			return errors.New("an empty picture")
+		}
+		small, err = scaledJPEG(img, thumbnailWidth, b.Dy()*thumbnailWidth/b.Dx(), draw.ApproxBiLinear, thumbnailQuality)
+		return err
+	})
+	return small, err
 }
 
 func scaledJPEG(img image.Image, w, h int, scaler draw.Scaler, quality int) ([]byte, error) {

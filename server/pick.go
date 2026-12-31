@@ -28,6 +28,7 @@ func SetListAllPDFs(all bool) { listAllPDFs = all }
 // always say: a ZIP can hold a comic or tax papers, and so can a PDF. Such files
 // are looked into, once until they change.
 type comicPicker struct {
+	pace   pace
 	st     *store.Store
 	ss     *admin.ScanState
 	looks  map[string]store.FileLook // by path
@@ -130,6 +131,10 @@ func (p *comicPicker) look(dir string, files []string) {
 		if was, ok := p.looks[path]; ok && was.Stamp == stamp {
 			continue
 		}
+		if someoneReads() {
+			wg.Wait() // one at a time, then
+			p.pace.next()
+		}
 		slots <- struct{}{}
 		mu.Lock()
 		delete(p.looks, path)
@@ -208,6 +213,7 @@ func lookInto(path string) (look store.FileLook, ok bool) {
 	}
 	ch := make(chan result, 1)
 	go func() {
+		defer caught("scanner: looking into "+path, func() { ch <- result{store.FileLook{Pages: -1}, true} })
 		if archive.IsPDF(path) {
 			document, err := archive.IsDocument(path)
 			// A damaged or locked one is listed, and says so.

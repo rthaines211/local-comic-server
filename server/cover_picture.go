@@ -36,18 +36,18 @@ type coverSource struct {
 	path        string
 	pages       int
 	page        func(i int) (io.ReadCloser, string, error)
-	size        func(i int) (w, h int) // nil: from the page itself
+	size        func(i int) (w, h int) // without WithPicture; nil: from the page itself
 	rightToLeft bool
 	marked      int           // the page its details say is the front cover, 0 for none
 	decoding    chan struct{} // nil, or takes one for each picture being decoded
 }
 
-func (c coverSource) decode(data []byte) (image.Image, error) {
+func (c coverSource) decode(data []byte, use func(image.Image) error) error {
 	if c.decoding != nil {
 		c.decoding <- struct{}{}
 		defer func() { <-c.decoding }()
 	}
-	return archive.DecodePicture(data)
+	return archive.WithPicture(data, use)
 }
 
 func coverSourceOf(path string, r archive.Reader) coverSource {
@@ -55,6 +55,10 @@ func coverSourceOf(path string, r archive.Reader) coverSource {
 	c.page = func(i int) (io.ReadCloser, string, error) { return archive.AnyPage(r, i) }
 	if s, ok := r.(interface{ PageSize(int) (w, h int) }); ok {
 		c.size = s.PageSize
+	} else if o, ok := r.(interface {
+		OpenPage(int) (io.ReadCloser, error)
+	}); ok {
+		c.size = func(i int) (w, h int) { return sizeIn(o.OpenPage(i)) }
 	}
 	if e, ok := r.(*archive.EPUBReader); ok {
 		c.rightToLeft = e.RightToLeft
@@ -102,7 +106,12 @@ func makeCover(c coverSource) (coverPicture, error) {
 			whole = coverPicture{data: data, contentType: contentType}
 			err = errNoCoverPage
 		}
-		img, derr := c.decode(data)
+		var small []byte
+		var serr error
+		derr := c.decode(data, func(img image.Image) error {
+			small, serr = smallCover(c.front(img, i))
+			return nil
+		})
 		if derr != nil {
 			log.Printf("cover of %s: page %d: %v", filepath.Base(c.path), i+1, derr)
 			var j jpeg.UnsupportedError
@@ -112,7 +121,6 @@ func makeCover(c coverSource) (coverPicture, error) {
 			}
 			continue
 		}
-		small, serr := smallCover(c.front(img, i))
 		if serr != nil {
 			return whole, serr
 		}
@@ -196,6 +204,10 @@ func (c coverSource) pageSize(i int) (w, h int) {
 		return c.size(i)
 	}
 	rc, _, err := c.page(i)
+	return sizeIn(rc, err)
+}
+
+func sizeIn(rc io.ReadCloser, err error) (w, h int) {
 	if err != nil {
 		return 0, 0
 	}
