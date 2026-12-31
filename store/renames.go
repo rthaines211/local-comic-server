@@ -192,6 +192,7 @@ var leftoverTables = []struct{ table, col string }{
 	{"kosync_aliases", "comic_id"},
 	{"kosync_progress", "comic_id"},
 	{"kosync_held", "comic_id"},
+	{"unread_marks", "comic_id"},
 }
 
 func clearLeftoversTx(tx *sql.Tx, id string) error {

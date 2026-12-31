@@ -93,9 +93,14 @@ func (c *Client) Queues(ctx context.Context) ([]server.QueueResponse, error) {
 	return out, err
 }
 
-// PutQueue replaces a whole queue, or makes it if the server has none with q's id.
-func (c *Client) PutQueue(ctx context.Context, q server.QueueResponse) error {
-	body, err := json.Marshal(q) // the server ignores the fields it doesn't take
+// PutQueue saves a queue that was as was, or makes it if the server has none with
+// q's id. The server does only what is different to its own; one from before 1.4
+// replaces the whole queue.
+func (c *Client) PutQueue(ctx context.Context, was, q server.QueueResponse) error {
+	body, err := json.Marshal(struct { // the server ignores the fields it doesn't take
+		server.QueueResponse
+		Base server.QueueResponse `json:"base"`
+	}{q, was})
 	if err != nil {
 		return UserError(msgRefused)
 	}

@@ -24,11 +24,21 @@ var rar5Pages = []string{ // sha-256 of page1, page2, page3, page10
 	"4c44766579cc9cf92cff8c5a690fb3009fae60c69238bf1e42acdaaaa3cc32f9",
 }
 
+// evicting are the tidyings that comics start in the background. One left from an
+// earlier test would look through the next one's folder at the same time.
+var evicting sync.WaitGroup
+
+func init() { evictSoon = func() { evicting.Go(EvictCBRCache) } }
+
 func useCBRCache(t *testing.T, dir string) {
 	t.Helper()
+	evicting.Wait()
 	old := cbrCacheDir
 	cbrCacheDir = dir
-	t.Cleanup(func() { cbrCacheDir = old })
+	t.Cleanup(func() {
+		evicting.Wait()
+		cbrCacheDir = old
+	})
 }
 
 func pageHashes(t *testing.T, r Reader) []string {
