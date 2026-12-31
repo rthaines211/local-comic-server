@@ -523,7 +523,7 @@ func StripHTML(s string) string {
 		s = lineRe.ReplaceAllString(s, "\n")
 		s = tagRe.ReplaceAllString(s, " ")
 	}
-	s = html.UnescapeString(s)
+	s = strings.ReplaceAll(html.UnescapeString(s), "\u00a0", " ")
 	s = strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
 	s = inLineRe.ReplaceAllString(besideRe.ReplaceAllString(s, "\n"), " ")
 	return strings.TrimSpace(emptyRe.ReplaceAllString(s, "\n\n"))
