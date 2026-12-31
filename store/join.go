@@ -21,7 +21,8 @@ func InSubfolder(seriesFolder, issueID, filename, root string) bool {
 }
 
 // JoinedSeries reports whether any issue of the series lives in a folder
-// inside the series' own.
+// inside the series' own, or in another library folder: a new name for its
+// folder would take the two apart.
 func (s *Store) JoinedSeries(seriesID string) (bool, error) {
 	series, err := s.GetSeries(seriesID)
 	if err != nil {
@@ -32,7 +33,7 @@ func (s *Store) JoinedSeries(seriesID string) (bool, error) {
 		return false, err
 	}
 	for _, iss := range issues {
-		if InSubfolder(series.FolderPath, iss.ID, iss.Filename, iss.Root) {
+		if iss.Root != "" || InSubfolder(series.FolderPath, iss.ID, iss.Filename, iss.Root) {
 			return true, nil
 		}
 	}

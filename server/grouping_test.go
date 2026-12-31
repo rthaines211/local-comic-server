@@ -273,6 +273,9 @@ func TestSeriesInTwoLibraryFolders(t *testing.T) {
 			t.Error("the match is gone")
 		}
 	}
+	if joined, err := srv.Store.JoinedSeries("saga"); err != nil || !joined {
+		t.Error("renaming the folder would take the series apart")
+	}
 	mustScan(t, srv, b, a) // the order of the folders doesn't matter
 	same()
 
