@@ -97,7 +97,7 @@ under their file names.
 
 | | |
 |---|---|
-| **Serves your library** | Scans one folder per series with CBZ, CBR, CB7, CBT, PDF or comic ePUB files inside, then serves pages and covers to your readers. It rescans every 30 minutes, or whenever you ask. |
+| **Serves your library** | Scans one folder per series with CBZ, CBR, CB7, CBT, PDF or comic ePUB files inside, then serves pages and covers to your readers. It rescans every 30 minutes, or whenever you ask. A `cover.jpg` in a series' folder becomes its cover, and Mylar's `series.json` gives its name, year, publisher and description. |
 | **Leaves your files alone** | The library is mounted read-only. Writing ComicInfo.xml back into your files is off unless you turn it on. |
 | **Knows your comics** | Reads ComicInfo.xml from your files. Looks series up with a free ComicVine API key, or in your own ComicVine dump with Metron and GCD as extras. You decide where it isn't sure. |
 | **Keeps your place** | Reading progress syncs between SpinRack and KOReader, in both directions. SpinRack also syncs bookmarks. |

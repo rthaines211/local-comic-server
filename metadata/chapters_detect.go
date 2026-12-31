@@ -4,7 +4,9 @@ package metadata
 import (
 	"path"
 	"regexp"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 type Candidate struct {
@@ -66,23 +68,80 @@ func HarvestStructural(pageNames []string) []Candidate {
 
 func folderCandidates(pageNames []string) []Candidate {
 	var out []Candidate
-	prevDir := "\x00"
-	for i, n := range pageNames {
-		dir := path.Dir(n)
-		if dir != prevDir {
-			title := CleanChapterTitle(path.Base(dir))
-			if title == "" {
-				title = path.Base(dir)
-			}
-			out = append(out, Candidate{Page: i, Title: title, Source: "folder", Confidence: "high"})
-			prevDir = dir
-		}
-	}
-	// One directory (or none) is not a multi-issue collection.
-	if len(out) < 2 {
-		return nil
+	for _, c := range FolderChapters(pageNames) {
+		out = append(out, Candidate{Page: c.Page, Title: c.Title, Source: "folder", Confidence: "high"})
 	}
 	return out
+}
+
+// A folder with only the cover in it is no chapter.
+var coverFolder = regexp.MustCompile(`(?i)^(?:(?:front|back)[ ._-]?)?covers?$`)
+
+// FolderChapters are the chapters a comic's folders make: each starts at the
+// first page of its folder and has the folder's name. pageNames are in reading
+// order. Pages beside the chapter folders belong to none, or to the one before
+// them. Nil when there are fewer than two such folders, or about as many as
+// pages, which isn't a division into chapters.
+func FolderChapters(pageNames []string) []Chapter {
+	dirs := make([]string, len(pageNames))
+	for i, n := range pageNames {
+		dirs[i] = path.Dir(strings.ReplaceAll(n, `\`, "/")) // some Windows programs
+	}
+	top := commonFolder(dirs)
+	seen := map[string]bool{top: true}
+	var starts []int
+	titles := map[string]int{}
+	for i, dir := range dirs {
+		if seen[dir] {
+			continue
+		}
+		seen[dir] = true
+		if coverFolder.MatchString(path.Base(dir)) {
+			continue
+		}
+		starts = append(starts, i)
+		titles[folderTitle(path.Base(dir))]++
+	}
+	if len(starts) < 2 || len(starts)*2 > len(pageNames) {
+		return nil
+	}
+	var out []Chapter
+	for n, i := range starts {
+		title := folderTitle(path.Base(dirs[i]))
+		if titles[title] > 1 { // "Volume 1/Chapter 1" and "Volume 2/Chapter 1"
+			rest := strings.TrimPrefix(dirs[i], top+"/")
+			title = folderTitle(strings.ReplaceAll(rest, "/", " - "))
+		}
+		if title == "" {
+			title = "Chapter " + strconv.Itoa(n+1)
+		}
+		out = append(out, Chapter{Page: i, Title: title})
+	}
+	return out
+}
+
+// commonFolder is the deepest folder that all of dirs are in, or "." for none.
+func commonFolder(dirs []string) string {
+	if len(dirs) == 0 {
+		return "."
+	}
+	top := dirs[0]
+	for _, dir := range dirs {
+		for top != "." && top != "/" && dir != top && !strings.HasPrefix(dir, top+"/") {
+			top = path.Dir(top)
+		}
+	}
+	return top
+}
+
+// folderTitle is a folder's name for showing, or "" when it can't be read (an
+// old zip in another alphabet). Unlike a page's, its number stays: "01 - Exit".
+func folderTitle(name string) string {
+	if !utf8.ValidString(name) {
+		return ""
+	}
+	name = strings.Join(strings.Fields(strings.ReplaceAll(name, "_", " ")), " ")
+	return strings.TrimSpace(truncRunes(name, 80))
 }
 
 func filenameCandidates(pageNames []string) []Candidate {

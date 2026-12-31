@@ -278,15 +278,16 @@ func splitCreators(raw string) []string {
 }
 
 func (s *Store) TopSessionPublishers(limit int) ([]NameCount, error) {
-	rows, err := s.db.Query(fmt.Sprintf(`
-		SELECT COALESCE(ser.publisher, 'Unknown') AS pub, COUNT(*) AS cnt
+	rows, err := s.db.Query(`
+		SELECT `+shownPublisher+` AS pub, COUNT(*) AS cnt
 		FROM reading_sessions rs
-		JOIN series ser ON rs.series_id = ser.id
-		WHERE ser.publisher IS NOT NULL AND ser.publisher != ''
+		JOIN series s ON rs.series_id = s.id
+		LEFT JOIN series_enrichment se ON se.series_id = s.id
+		WHERE pub <> ''
 		GROUP BY pub
 		ORDER BY cnt DESC
-		LIMIT %d
-	`, limit))
+		LIMIT ?
+	`, limit)
 	if err != nil {
 		return nil, err
 	}

@@ -1,6 +1,7 @@
 package archive
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -63,13 +64,18 @@ const (
 // big), as opposed to a file that couldn't be read.
 var ErrPDF = errors.New("can't show this PDF")
 
-// PDFReader serves a PDF's pages as JPEGs, drawn when asked for and kept in
-// the page cache (the CBR one: same folder, size limit and eviction). Its
+// PDFReader serves a PDF's pages as JPEGs, drawn when asked for, or a
+// little ahead (DrawAhead), and kept in the page cache (the CBR one: same folder, size limit and eviction). Its
 // methods can run side by side.
 type PDFReader struct {
 	path  string
 	sizes [][2]int // pixels, per page
 	dir   string   // "" without a cache
+
+	aheadMu sync.Mutex
+	ahead   int       // the page the drawing ahead starts from
+	aheadAt time.Time // when that page was read
+	drawing bool      // ahead
 }
 
 var pdfPool = sync.OnceValues(func() (pdfium.Pool, error) {
@@ -103,7 +109,7 @@ var pdfPool = sync.OnceValues(func() (pdfium.Pool, error) {
 func PreparePDF() { _, _ = pdfPool() } // an error comes back from every OpenPDF
 
 var (
-	pdfSlots = make(chan struct{}, pdfMaxRenders)
+	pdfSlots = newPDFQueue(pdfMaxRenders)
 	pdfStuck sync.Map // pdfKey of a PDF that ran out of time
 )
 
@@ -111,13 +117,61 @@ func pdfKey(path string, fi os.FileInfo) string {
 	return fmt.Sprintf("%s|%d|%d", path, fi.Size(), fi.ModTime().UnixNano())
 }
 
-// withPDF opens the PDF at path and calls fn with it. After timeout it gives
+// pdfQueue lets in a few at a time. Someone waits for what was asked for, so
+// drawing ahead gets its turn only when nothing else is in line.
+type pdfQueue struct {
+	mu    sync.Mutex
+	turn  sync.Cond
+	free  int
+	asked int // in line, without the ones drawing ahead
+}
+
+func newPDFQueue(slots int) *pdfQueue {
+	q := &pdfQueue{free: slots}
+	q.turn.L = &q.mu
+	return q
+}
+
+func (q *pdfQueue) enter(ahead bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if !ahead {
+		q.asked++
+	}
+	for q.free == 0 || ahead && q.asked > 0 {
+		q.turn.Wait()
+	}
+	if !ahead {
+		q.asked--
+	}
+	q.free--
+	q.turn.Broadcast() // with a slot left, one drawing ahead may go now
+}
+
+func (q *pdfQueue) leave() {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.free++
+	q.turn.Broadcast()
+}
+
+// withPDF opens the PDF at path and calls fn with it, when its turn comes.
+func withPDF(path string, timeout time.Duration, fn func(pdfium.Pdfium, references.FPDF_DOCUMENT) error) error {
+	return withPDFTurn(path, timeout, false, func() bool { return false }, fn)
+}
+
+// errPDFDone is withPDFTurn's answer when done said so.
+var errPDFDone = errors.New("done by someone else")
+
+// withPDFTurn is withPDF for a page: with ahead it lets everyone else go first,
+// and when its turn has come it asks done whether there is still something to do.
+// After timeout it gives
 // up on the file until it changes or the server restarts.
 //
 // ponytail: giving up doesn't stop the drawing, which keeps a core busy until
 // it's done. wazero can stop one (WithCloseOnContextDone), but that makes every
 // page 3-4 times slower. If PDFs built to hang turn up, draw in a child process.
-func withPDF(path string, timeout time.Duration, fn func(pdfium.Pdfium, references.FPDF_DOCUMENT) error) error {
+func withPDFTurn(path string, timeout time.Duration, ahead bool, done func() bool, fn func(pdfium.Pdfium, references.FPDF_DOCUMENT) error) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return err
@@ -139,8 +193,11 @@ func withPDF(path string, timeout time.Duration, fn func(pdfium.Pdfium, referenc
 	if err != nil {
 		return fmt.Errorf("%w: %w", errPDFEngine, err)
 	}
-	pdfSlots <- struct{}{}
-	defer func() { <-pdfSlots }()
+	pdfSlots.enter(ahead)
+	defer pdfSlots.leave()
+	if done() {
+		return errPDFDone
+	}
 	key := pdfKey(path, fi)
 	if _, stuck := pdfStuck.Load(key); stuck {
 		return fmt.Errorf("%w: %w before", ErrPDF, ErrSlow)
@@ -151,12 +208,12 @@ func withPDF(path string, timeout time.Duration, fn func(pdfium.Pdfium, referenc
 	}
 
 	in := &pdfFile{f: f}
-	done := make(chan error, 1)
+	ended := make(chan error, 1)
 	handedOver = true
 	go func() {
 		defer f.Close() // not before PDFium has stopped reading
 		defer inst.Close()
-		done <- func() (err error) {
+		ended <- func() (err error) {
 			defer func() { // PDFium crashed
 				if p := recover(); p != nil {
 					err = fmt.Errorf("%w: %v", ErrPDF, p)
@@ -175,7 +232,7 @@ func withPDF(path string, timeout time.Duration, fn func(pdfium.Pdfium, referenc
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 	select {
-	case err = <-done:
+	case err = <-ended:
 		// A drive that went away mid-read looks like a damaged PDF from inside.
 		if in.err != nil {
 			return in.err
@@ -185,7 +242,7 @@ func withPDF(path string, timeout time.Duration, fn func(pdfium.Pdfium, referenc
 		pdfStuck.Store(key, true)
 		log.Printf("pdf: %s took over %s, giving up on it", path, timeout)
 		go func() {
-			<-done
+			<-ended
 			if in.err != nil || in.waited > timeout/2 {
 				pdfStuck.Delete(key) // the drive was slow or away, not the page
 			}
@@ -294,33 +351,106 @@ func (r *PDFReader) PageAt(index int) (io.ReadCloser, string, error) {
 	if index < 0 || index >= len(r.sizes) {
 		return nil, "", fmt.Errorf("page index %d out of range (0-%d)", index, len(r.sizes)-1)
 	}
-	file := filepath.Join(r.dir, pdfPageName(index))
-	if r.dir != "" {
-		if f, err := os.Open(file); err == nil {
-			now := time.Now()
-			os.Chtimes(filepath.Join(r.dir, ".extracted"), now, now) // last used, for eviction
+	for {
+		if f := r.kept(index); f != nil {
 			return f, "image/jpeg", nil
 		}
-	}
-	data, err := r.render(index)
-	if err != nil {
-		return nil, "", fmt.Errorf("drawing page %d: %w", index, err)
-	}
-	if r.dir != "" {
-		if err := cachePDFPage(r.dir, file, data); err != nil {
-			log.Printf("pdf: caching %s: %v", file, err) // served all the same
+		data, err := r.render(index, false)
+		if errors.Is(err, errPDFDone) {
+			continue // it was being drawn already, and is kept now
 		}
+		if err != nil {
+			return nil, "", fmt.Errorf("drawing page %d: %w", index, err)
+		}
+		return io.NopCloser(bytes.NewReader(data)), "image/jpeg", nil
 	}
-	return io.NopCloser(strings.NewReader(string(data))), "image/jpeg", nil
 }
 
-func (r *PDFReader) render(index int) ([]byte, error) {
+// kept opens a page that was drawn before, or returns nil.
+func (r *PDFReader) kept(index int) *os.File {
+	if r.dir == "" {
+		return nil
+	}
+	f, err := os.Open(filepath.Join(r.dir, pdfPageName(index)))
+	if err != nil {
+		return nil
+	}
+	now := time.Now()
+	os.Chtimes(filepath.Join(r.dir, ".extracted"), now, now) // last used, for eviction
+	return f
+}
+
+func (r *PDFReader) isKept(index int) bool {
+	if r.dir == "" {
+		return false
+	}
+	_, err := os.Stat(filepath.Join(r.dir, pdfPageName(index)))
+	return err == nil
+}
+
+// pdfAhead is how many pages after the one being read are drawn unasked.
+const pdfAhead = 2
+
+// pdfAheadFor is how long after a page was read the ones after it are still
+// drawn. They can wait longer than that for their turn, in a scan of many PDFs.
+const pdfAheadFor = 30 * time.Second
+
+// DrawAhead says that someone reads page index, and draws the next pdfAhead
+// pages in the background, so that they are ready when that person turns to
+// them. Only those: nothing is read any more soon after the reading stops. After
+// a jump to elsewhere, the pages there are next.
+func (r *PDFReader) DrawAhead(index int) {
+	if r.dir == "" {
+		return // nowhere to keep them
+	}
+	r.aheadMu.Lock()
+	defer r.aheadMu.Unlock()
+	r.ahead, r.aheadAt = index, time.Now()
+	if r.drawing {
+		return // it goes on from here by itself
+	}
+	r.drawing = true
+	go func() {
+		from, next := -1, 0
+		for {
+			r.aheadMu.Lock()
+			if from != r.ahead {
+				from, next = r.ahead, r.ahead+1
+			}
+			for next <= from+pdfAhead && r.isKept(next) {
+				next++
+			}
+			if next > from+pdfAhead || next >= len(r.sizes) {
+				r.drawing = false
+				r.aheadMu.Unlock()
+				return
+			}
+			r.aheadMu.Unlock()
+			// An error is told to whoever turns to the page.
+			_, _ = r.render(next, true)
+			next++
+		}
+	}()
+}
+
+// render draws a page and keeps it. It answers errPDFDone when someone else kept
+// it while this one waited for its turn, or it is too late to draw it ahead.
+func (r *PDFReader) render(index int, ahead bool) ([]byte, error) {
 	size := r.sizes[index]
 	if size[0] == 0 {
 		return nil, fmt.Errorf("%w: page has no size", ErrPDF)
 	}
 	var data []byte
-	err := withPDF(r.path, pdfRenderTimeout, func(p pdfium.Pdfium, doc references.FPDF_DOCUMENT) error {
+	done := func() bool { return r.isKept(index) }
+	if ahead {
+		done = func() bool {
+			r.aheadMu.Lock()
+			late := time.Since(r.aheadAt) > pdfAheadFor
+			r.aheadMu.Unlock()
+			return late || r.isKept(index)
+		}
+	}
+	err := withPDFTurn(r.path, pdfRenderTimeout, ahead, done, func(p pdfium.Pdfium, doc references.FPDF_DOCUMENT) error {
 		res, err := p.RenderToFile(&requests.RenderToFile{
 			RenderPageInPixels: &requests.RenderPageInPixels{
 				Page:  requests.Page{ByIndex: &requests.PageByIndex{Document: doc, Index: index}},
@@ -337,6 +467,11 @@ func (r *PDFReader) render(index int) ([]byte, error) {
 			return fmt.Errorf("%w: no image", ErrPDF)
 		}
 		data = *res.ImageBytes
+		if r.dir != "" { // before the next one's turn, who may want this page
+			if err := cachePDFPage(r.dir, filepath.Join(r.dir, pdfPageName(index)), data); err != nil {
+				log.Printf("pdf: caching page %d of %s: %v", index, r.path, err) // served all the same
+			}
+		}
 		return nil
 	})
 	return data, err

@@ -23,19 +23,51 @@ type Series struct {
 	Year       int       `json:"year"`
 	CreatedAt  time.Time `json:"created_at"`
 	UpdatedAt  time.Time `json:"updated_at"`
+
+	// Description is shown for the series: what a person typed, else the
+	// match's, else its series.json's. It can have HTML in it.
+	Description string `json:"-"`
+	// TaggedPublisher is what its comics' own details say, or a person.
+	TaggedPublisher string `json:"-"`
+	// FolderName is what its series.json calls the series, as Name would have it.
+	FolderName string `json:"-"`
+	// Cover is the picture kept in its folder to be its cover, below FolderPath,
+	// and CoverStamp tells one from another. Both are "" without one.
+	Cover, CoverStamp string `json:"-"`
 }
 
-// seriesSelect is the shared projection for Series rows. publisher and year
-// prefer a confirmed match's series_enrichment values over the scanner's
-// file-tag ones, which are blank/zero whenever the files carry no ComicInfo.xml
-// <Publisher>/<Year>. Same precedence WritebackSource already uses; kept in one
-// place so the three call sites can't drift apart again.
-const seriesSelect = `
+// typedColumn is whether someone typed a column of series_enrichment (as se),
+// even as nothing.
+func typedColumn(col string) string {
+	return `COALESCE(se.manual_fields, '') LIKE '%"` + col + `"%'`
+}
+
+// What is shown of a series (as s, with series_enrichment as se): what a person
+// typed, else what its match says, else its comics and what is kept with them.
+// Its series.json knows when the series began, a comic only when that comic came
+// out. Kept in one place so that queries can't drift apart.
+var (
+	shownPublisher = `CASE WHEN ` + typedColumn("publisher") + ` THEN COALESCE(se.publisher, '')
+		ELSE COALESCE(NULLIF(se.publisher, ''), NULLIF(s.publisher, ''), NULLIF(s.folder_publisher, ''), s.above_publisher) END`
+	shownYear = `CASE WHEN ` + typedColumn("start_year") + ` THEN COALESCE(se.start_year, 0)
+		ELSE COALESCE(NULLIF(se.start_year, 0), NULLIF(s.folder_year, 0), s.year, 0) END`
+	shownDescription = `CASE WHEN ` + typedColumn("description") + ` THEN COALESCE(se.description, '')
+		ELSE COALESCE(NULLIF(se.description, ''), s.folder_description) END`
+)
+
+// seriesSelect is the shared projection for Series rows, read by scanSeriesRow.
+var seriesSelect = `
 		SELECT s.id, s.name, s.folder_path, s.issue_count, s.cover_path, s.writer, s.penciller,
-		       COALESCE(NULLIF(se.publisher, ''), s.publisher, ''),
-		       COALESCE(NULLIF(se.start_year, 0), s.year, 0),
-		       s.created_at, s.updated_at
+		       ` + shownPublisher + `, ` + shownYear + `, s.created_at, s.updated_at,
+		       ` + shownDescription + `, COALESCE(s.publisher, ''), s.folder_name, s.cover_file, s.cover_stamp
 		FROM series s LEFT JOIN series_enrichment se ON se.series_id = s.id`
+
+func scanSeriesRow(row interface{ Scan(...any) error }) (Series, error) {
+	var s Series
+	err := row.Scan(&s.ID, &s.Name, &s.FolderPath, &s.IssueCount, &s.CoverPath, &s.Writer, &s.Penciller,
+		&s.Publisher, &s.Year, &s.CreatedAt, &s.UpdatedAt, &s.Description, &s.TaggedPublisher, &s.FolderName, &s.Cover, &s.CoverStamp)
+	return s, err
+}
 
 // UpsertSeries inserts a new series row or, for an existing row, updates
 // structural fields (folder_path, issue_count, cover_path, updated_at) plus any
@@ -86,12 +118,9 @@ func (s *Store) UpsertSeries(series Series) error {
 }
 
 func (s *Store) GetSeries(id string) (*Series, error) {
-	var series Series
-	err := s.db.QueryRow(seriesSelect+`
+	series, err := scanSeriesRow(s.db.QueryRow(seriesSelect+`
 		WHERE s.id = ?
-	`, id).Scan(&series.ID, &series.Name, &series.FolderPath, &series.IssueCount,
-		&series.CoverPath, &series.Writer, &series.Penciller,
-		&series.Publisher, &series.Year, &series.CreatedAt, &series.UpdatedAt)
+	`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -130,17 +159,7 @@ func (s *Store) ListSeries() ([]Series, error) {
 	}
 	defer rows.Close()
 
-	var list []Series
-	for rows.Next() {
-		var series Series
-		if err := rows.Scan(&series.ID, &series.Name, &series.FolderPath, &series.IssueCount,
-			&series.CoverPath, &series.Writer, &series.Penciller,
-			&series.Publisher, &series.Year, &series.CreatedAt, &series.UpdatedAt); err != nil {
-			return nil, err
-		}
-		list = append(list, series)
-	}
-	return list, rows.Err()
+	return scanSeries(rows)
 }
 
 type Issue struct {
