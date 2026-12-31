@@ -160,6 +160,7 @@ func (s *Store) TakeOverComics(list []ComicTakeover) error {
 			AND o.current_page * MAX(reading_progress.total_pages, 1) > reading_progress.current_page * MAX(o.total_pages, 1))`, t.Old, t.New)
 		// What a file says and what is to be written into it are the file's own.
 		do(`DELETE FROM issue_file_dates WHERE issue_id = ?`, t.Old)
+		do(`DELETE FROM page_checks WHERE issue_id = ?`, t.Old)
 		do(`DELETE FROM metadata_writeback WHERE comic_id = ?`, t.Old)
 		for _, c := range comicIDTables {
 			do(`UPDATE OR IGNORE `+c.table+` SET `+c.col+` = ? WHERE `+c.col+` = ?`, t.New, t.Old)

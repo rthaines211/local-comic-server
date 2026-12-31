@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
+	"time"
 )
 
 // readsAtOnce is how many comics a scan reads side by side. Most of a scan is
@@ -12,7 +14,8 @@ const readsAtOnce = 6
 
 // readAhead reads the comics a loop is about to ask for, a few side by side, and
 // hands the results over in the loop's order. The loop decides and writes as if
-// it had read each itself, so nothing else has to know. Only the goroutine of
+// it had read each itself, so nothing else has to know. While someone reads it
+// gives way to them (give_way.go). Only the goroutine of
 // the loop may use it.
 type readAhead[T any] struct {
 	// plan returns what to read for turn i of the loop, or nil. It is a guess:
@@ -22,6 +25,7 @@ type readAhead[T any] struct {
 	atOnce  int // 0: nothing is read ahead
 	next    int // the first turn not planned yet
 	reading map[int]chan T
+	took    atomic.Int64 // how long the last one read took, in ns
 }
 
 func newReadAhead[T any](turns, atOnce int, plan func(i int) func() T) *readAhead[T] {
@@ -52,14 +56,23 @@ func (a *readAhead[T]) take(i int) (result T, ok bool) {
 }
 
 func (a *readAhead[T]) fill() {
-	for ; len(a.reading) < a.atOnce && a.next < a.turns; a.next++ {
+	for ; a.next < a.turns; a.next++ {
+		if n := len(a.reading); n >= a.atOnce || n > 0 && someoneReads() {
+			return
+		}
 		read := a.plan(a.next)
 		if read == nil {
 			continue
 		}
 		ch := make(chan T, 1) // never waits for a loop that ended
 		a.reading[a.next] = ch
-		go func() { ch <- read() }()
+		go func() {
+			giveWay(time.Duration(a.took.Load()))
+			start := time.Now()
+			result := read()
+			a.took.Store(int64(time.Since(start)))
+			ch <- result
+		}()
 	}
 }
 

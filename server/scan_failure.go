@@ -45,6 +45,8 @@ func scanFailure(err error) string {
 		return fmt.Sprintf("%s stopped answering. Check that its drive or share is connected, then scan again. Your comics stay listed.", root.root)
 	case errors.As(err, &root):
 		return fmt.Sprintf("LCS can't read %s. Check that its drive or share is connected, then scan again. Your comics stay listed.", root.root)
+	case errors.Is(err, errScanFault):
+		return "A fault in LCS stopped the scan. Your comics stay listed. Scan again, and if it keeps happening send the log with Report a Problem."
 	case store.IsDamage(err):
 		return "LCS's library file is damaged. Start LCS again and it goes back to its last good copy."
 	case store.IsDiskFull(err):

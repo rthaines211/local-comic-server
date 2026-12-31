@@ -26,6 +26,9 @@
   says when the library is an older copy. `POST /bookmarks` takes bookmarks that
   were added or removed. A queue or reading order can be sent with a `base`, what
   it was before the change.
+- **A faster first scan of a network drive.** With 10,000 comics on a slow drive it
+  takes about a third less time: LCS asked the drive for the date of each comic
+  more than once.
 - **It says why it can't start.** When the server stops by itself, the last line
   of its log is the reason in plain words and what to do: the disk is full, the
   port is taken, a folder can't be opened.
@@ -427,6 +430,12 @@
 
 ### Fixed
 
+- **A match run without a matching data file is refused.** `POST /admin/match/run`
+  with only a ComicVine key ended the whole server. LCS and SpinRack never ask for
+  it; a script could.
+- **A match isn't confirmed while the matching data file can't be read**, such as
+  when its drive is away. The series was marked as matched with no title, date or
+  writer. Now LCS says so and nothing changes.
 - **A folder added on the browser page works at once.** Its comics were listed, but
   no page opened until a restart.
 - **A scan's log keeps its newest lines.** With more than 100 series, the last line

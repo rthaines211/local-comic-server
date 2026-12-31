@@ -29,11 +29,29 @@ type ExtractedCBRReader struct {
 
 // extractState is what was wrong with an archive when it was unpacked.
 type extractState struct {
-	Cut     bool  // its end is missing
-	Damaged []int // pages that are empty or have a flaw
+	Cut     bool    // its end is missing
+	Damaged []int   // pages that are empty or have a flaw
+	Sizes   []int64 // of the pages' files; nil from an older version
 
 	TooLarge []int    `json:",omitempty"` // those of them that are empty for that
 	Names    []string `json:",omitempty"` // of a pack's pages, for the chapters
+}
+
+// extractedDir is the name of a folder made by openExtractedCBR or OpenPDF.
+// There are others beside them, with what the decoders keep.
+var extractedDir = regexp.MustCompile(`^(pdf_)?[0-9a-f]{12,16}_`)
+
+// abandoned reports whether an extraction folder was left half filled when the
+// server stopped. Nobody would ever clear it. The caller holds lockExtraction.
+func abandoned(extractDir string) bool {
+	if !extractedDir.MatchString(filepath.Base(extractDir)) || extractionInUse(extractDir) {
+		return false
+	}
+	if _, err := os.Stat(filepath.Join(extractDir, ".extracted")); !os.IsNotExist(err) {
+		return false
+	}
+	fi, err := os.Stat(extractDir)
+	return err == nil && time.Since(fi.ModTime()) > time.Hour // a PDF's has a page before its marker
 }
 
 type extractedPage struct {
@@ -67,6 +85,11 @@ func lockExtraction(extractDir string) (unlock func()) {
 	mu, _ := cbrExtracting.LoadOrStore(extractDir, new(sync.Mutex))
 	mu.(*sync.Mutex).Lock()
 	return mu.(*sync.Mutex).Unlock
+}
+
+func tryLockExtraction(extractDir string) (unlock func(), ok bool) {
+	mu, _ := cbrExtracting.LoadOrStore(extractDir, new(sync.Mutex))
+	return mu.(*sync.Mutex).Unlock, mu.(*sync.Mutex).TryLock()
 }
 
 // cbrInUse counts the open readers of each extraction folder. The evictor leaves
@@ -129,7 +152,13 @@ func openExtractedCBR(archivePath string) (*ExtractedCBRReader, error) {
 		// Touch marker to update access time for LRU tracking
 		now := time.Now()
 		os.Chtimes(markerFile, now, now)
-		return loadExtractedCBR(extractDir)
+		if r, err := loadExtractedCBR(extractDir); err == nil && r.whole() {
+			return r, nil
+		} else if err == nil {
+			r.Close()
+		}
+		log.Printf("unpacking %s again: pages of it were lost", filepath.Base(archivePath))
+		os.RemoveAll(extractDir)
 	}
 
 	// Extract to disk
@@ -244,13 +273,18 @@ func extractCBRToDisk(archivePath, extractDir, stamp string) error {
 	}
 	pages = pages[:n]
 
-	state := extractState{Cut: cut}
+	state := extractState{Cut: cut, Sizes: make([]int64, len(pages))}
 	sort.SliceStable(pages, func(i, j int) bool { return PageLess(pages[i].name, pages[j].name) })
 	for i, p := range pages {
 		final := filepath.Join(extractDir, fmt.Sprintf("page_%04d%s", i, filepath.Ext(p.tmp)))
 		if err := os.Rename(p.tmp, final); err != nil {
 			return fmt.Errorf("naming page %d: %w", i, err)
 		}
+		fi, err := os.Stat(final)
+		if err != nil {
+			return err
+		}
+		state.Sizes[i] = fi.Size()
 		if p.damaged {
 			state.Damaged = append(state.Damaged, i)
 		}
@@ -325,6 +359,24 @@ func loadExtractedCBR(extractDir string) (*ExtractedCBRReader, error) {
 	}
 
 	return r, nil
+}
+
+// whole reports whether every page is still as large as when it was unpacked. A
+// power cut can leave pages empty that seemed written, and someone clearing up
+// can take some away.
+func (r *ExtractedCBRReader) whole() bool {
+	if r.state.Sizes == nil {
+		return true
+	}
+	if len(r.pages) != len(r.state.Sizes) {
+		return false
+	}
+	for i, p := range r.pages {
+		if fi, err := os.Stat(p.path); err != nil || fi.Size() != r.state.Sizes[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // Incomplete and DamagedPages are as those of CBRReader.
@@ -415,7 +467,13 @@ func EvictCBRCache() {
 		markerPath := filepath.Join(dirPath, ".extracted")
 		markerInfo, err := os.Stat(markerPath)
 		if err != nil {
-			continue // not a valid cache entry
+			if unlock, ok := tryLockExtraction(dirPath); ok { // else it is being filled
+				if abandoned(dirPath) {
+					os.RemoveAll(dirPath)
+				}
+				unlock()
+			}
+			continue
 		}
 
 		dirSize := dirSize(dirPath)

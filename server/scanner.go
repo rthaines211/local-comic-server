@@ -180,7 +180,17 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 }
 
 // scanLibrary scans the library, or only one series of it: see seriesOnly.
-func scanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin.ScanState, only *seriesOnly) error {
+func scanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin.ScanState, only *seriesOnly) (err error) {
+	// The library is as the scan left it: each series is saved in one step.
+	defer caught("scanner", func() {
+		err = errScanFault
+		if ss != nil && only != nil {
+			ss.EndSeriesScan()
+		} else if ss != nil {
+			ss.AddLog("ERROR", err.Error())
+			ss.FailScan(scanFailure(err))
+		}
+	})
 	for turn := 1; ; turn++ {
 		if err := scanFolders(comicDirs, st, coverDir, ss, only, turn < aliasTurns); err != errScanAgain {
 			return err
@@ -293,7 +303,7 @@ func scanFolders(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		isRoot[filepath.Clean(r)] = true
 	}
 
-	news, err := newArrivals(st)
+	news, err := newArrivals(st, times)
 	if err != nil {
 		return abort("aborting: cannot read the database", err)
 	}
@@ -304,6 +314,7 @@ func scanFolders(comicDirs []string, st *store.Store, coverDir string, ss *admin
 	}
 	devices := map[string]uint64{} // folder -> its device
 	rootAt := map[string]int{}     // library folder -> its place in the list
+	var folders pace
 	leavesOut := func(dir string, inDir []fs.DirEntry) bool {
 		if !asksToBeLeftOut(inDir) {
 			return false
@@ -318,7 +329,11 @@ func scanFolders(comicDirs []string, st *store.Store, coverDir string, ss *admin
 	walk := &libraryWalk{seen: map[string][]string{}, failed: skip} // a failed read is not an empty folder
 	walk.enter = func(dir, name string) bool {
 		// A root inside this root is walked as its own.
-		return !leftOutFolder(name) && !isRoot[dir] && only.near(dir)
+		if leftOutFolder(name) || isRoot[dir] || !only.near(dir) {
+			return false
+		}
+		folders.next()
+		return true
 	}
 	walk.visit = func(dir string, inDir []fs.DirEntry) (goOn bool) {
 		if isRoot[dir] {
@@ -823,6 +838,7 @@ func scanFolders(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		firstPath := first.path()
 		read, _ := ahead.take(turn)
 		if !read.ok || read.path != firstPath {
+			giveWay(0)
 			read = readFirstComic(firstPath, coverFile(seriesID))
 		}
 		m, ok := read.details, read.ok
@@ -1030,6 +1046,7 @@ func scanFolders(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		if err := st.ForgetRemoved(time.Now()); err != nil {
 			log.Printf("scanner: forgetting old series: %v", err)
 		}
+		forgetGoneEPUBs(comicDirs)
 		trimPagePreviews(coverDir, pagePreviewsMax)
 		if n, err := cleanCovers(st, coverDir); err != nil {
 			log.Printf("scanner: removing old covers: %v", err)
@@ -1232,20 +1249,21 @@ func folderYear(e seriesEntry) int {
 }
 
 // oldestMtime returns the earliest file-modification time among a series'
-// comic files, or the zero Time when nothing is stat-able.
-func oldestMtime(e seriesEntry) time.Time {
+// comic files, or the zero Time when none is known. times has what the scan saw
+// of them already: asking a network drive again takes a while for each.
+func oldestMtime(e seriesEntry, times map[string]int64) time.Time {
 	var oldest time.Time
 	for _, name := range e.comics {
-		fi, err := os.Stat(filepath.Join(e.comicsDir(), name))
-		if err != nil {
+		at, ok := times[comicKey(filepath.Join(e.comicsDir(), name))]
+		if !ok {
 			continue
 		}
-		if oldest.IsZero() || fi.ModTime().Before(oldest) {
-			oldest = fi.ModTime()
+		if t := time.UnixMilli(at); oldest.IsZero() || t.Before(oldest) {
+			oldest = t
 		}
 	}
 	for _, p := range e.parts {
-		if t := oldestMtime(p.seriesEntry); !t.IsZero() && (oldest.IsZero() || t.Before(oldest)) {
+		if t := oldestMtime(p.seriesEntry, times); !t.IsZero() && (oldest.IsZero() || t.Before(oldest)) {
 			oldest = t
 		}
 	}
@@ -1322,7 +1340,9 @@ type epubSkip struct {
 
 var epubSkips sync.Map // path -> epubSkip
 
-// lockedEPUBs lists the copy-locked ePUBs left out of these folders, sorted.
+// lockedEPUBs lists the copy-locked ePUBs left out of these folders, sorted. The
+// app asks every few seconds, so it must not look at the drives: one would never
+// get to sleep.
 func lockedEPUBs(roots []string) []string {
 	out := []string{}
 	epubSkips.Range(func(p, v any) bool {
@@ -1331,12 +1351,8 @@ func lockedEPUBs(roots []string) []string {
 		}
 		path := p.(string)
 		for _, root := range roots {
-			if rel, err := filepath.Rel(root, path); err == nil && !strings.HasPrefix(rel, "..") && !store.RootOffline(root) {
-				if _, err := os.Stat(path); err == nil {
-					out = append(out, path)
-				} else {
-					epubSkips.Delete(path)
-				}
+			if inside(path, root) && !store.RootOffline(root) {
+				out = append(out, path)
 				break
 			}
 		}
@@ -1346,8 +1362,25 @@ func lockedEPUBs(roots []string) []string {
 	return out
 }
 
+// forgetGoneEPUBs is for a scan: it drops the skipped ePUBs that are no longer
+// in these folders.
+func forgetGoneEPUBs(roots []string) {
+	epubSkips.Range(func(p, _ any) bool {
+		for _, root := range roots {
+			if inside(p.(string), root) && !store.RootOffline(root) {
+				if _, err := os.Stat(p.(string)); errors.Is(err, fs.ErrNotExist) {
+					epubSkips.Delete(p)
+				}
+				break
+			}
+		}
+		return true
+	})
+}
+
 var (
 	errRootOffline = errors.New("folder is offline")
+	errScanFault   = errors.New("the scan stopped because of a fault in LCS")
 	errDriveLost   = errors.New("its drive looks disconnected (repeated read failures)")
 )
 
@@ -1541,6 +1574,7 @@ func readFirstComic(comicPath, coverPath string) comicRead {
 	go func() {
 		read := comicRead{path: comicPath}
 		defer func() { ch <- read }()
+		defer caught("scanner: reading "+comicPath, nil)
 		stamp := comicStamp(comicPath) // before it is read
 		ar, err := openFront(comicPath, coverPages+nextPages)
 		if errors.Is(err, archive.ErrPDF) {

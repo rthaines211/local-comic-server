@@ -93,5 +93,13 @@ func (r *CBRReader) PageAt(index int) (io.ReadCloser, string, error) {
 	return rc, contentType, nil
 }
 
+// OpenPage is PageAt for the page's file as it is.
+func (r *CBRReader) OpenPage(index int) (io.ReadCloser, error) {
+	if index < 0 || index >= len(r.pages) || len(r.pages[index].data) == 0 {
+		return nil, fmt.Errorf("page %d: %w", index, errDamagedPage)
+	}
+	return io.NopCloser(bytes.NewReader(r.pages[index].data)), nil
+}
+
 func (r *CBRReader) ComicInfoXML() []byte { return r.comicXML }
 func (r *CBRReader) Close() error         { return nil }
