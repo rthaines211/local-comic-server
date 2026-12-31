@@ -21,7 +21,7 @@ func (s *Server) relToComicDir(abs string) (string, bool) {
 	best := ""
 	roots := store.LibraryRoots() // without those inside another
 	if len(roots) == 0 {
-		roots = s.ComicDirs
+		roots = s.comicDirs()
 	}
 	for _, root := range roots {
 		if strings.HasPrefix(abs, root+string(filepath.Separator)) && len(root) > len(best) {

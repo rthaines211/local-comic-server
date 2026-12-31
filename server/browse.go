@@ -46,7 +46,7 @@ func (s *Server) HandleBrowse(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var items []BrowseItem
-	for _, root := range s.ComicDirs {
+	for _, root := range s.comicDirs() {
 		if store.RootOffline(root) {
 			continue
 		}

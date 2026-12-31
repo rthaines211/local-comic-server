@@ -80,7 +80,7 @@ func (s *Server) MigratePageOrder() {
 		return
 	}
 	if len(ids) > 0 {
-		for _, root := range s.ComicDirs {
+		for _, root := range s.comicDirs() {
 			if store.RootOffline(root) {
 				log.Printf("page order: library %s is offline, will retry next start", root)
 				return

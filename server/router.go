@@ -17,7 +17,7 @@ import (
 )
 
 type Server struct {
-	ComicDirs  []string
+	ComicDirs  []string // at the start; ask comicDirs
 	Store      *store.Store
 	Cache      *cache.LRU
 	CoverDir   string
@@ -87,6 +87,15 @@ func NewServer(comicDirs []string, store *store.Store, lru *cache.LRU) *Server {
 			return ocr.RunTesseract(img)
 		},
 	}
+}
+
+// comicDirs is the comics folders as they are now: one can be added or removed
+// while the server runs.
+func (s *Server) comicDirs() []string {
+	if s.Admin != nil && s.Admin.Config != nil {
+		return s.Admin.Config.Snapshot().ComicDirs
+	}
+	return s.ComicDirs
 }
 
 type route struct {
@@ -233,11 +242,25 @@ func (s *Server) NewRouter() http.Handler {
 		// With no password it's the only thing between a web page and the library.
 		handler = refuseCrossSite(handler)
 	}
-	handler = corsMiddleware(handler)
+	handler = protectPages(corsMiddleware(handler))
 	if s.Admin != nil && s.Admin.RequestLog != nil {
 		handler = s.Admin.RequestLog.Middleware(handler)
 	}
 	return handler
+}
+
+// protectPages keeps other websites from showing LCS inside a page of theirs,
+// where a hidden button could change the library, and browsers from taking a
+// file for another kind than it is or telling other sites of an address here.
+func protectPages(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", "frame-ancestors 'none'; base-uri 'self'; object-src 'none'")
+		h.Set("X-Frame-Options", "DENY") // the same for old browsers
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "same-origin")
+		next.ServeHTTP(w, r)
+	})
 }
 
 func corsMiddleware(next http.Handler) http.Handler {

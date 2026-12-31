@@ -56,12 +56,13 @@ const MethodLiveVolumeNumber = "live_volume_number"
 const MethodMetronVolumeNumber = "metron_volume_number"
 
 type Runner struct {
-	st     *store.Store
-	cv     *localcv.DB
-	live   *comicvine.Client // nil = offline only
-	metron *metron.Client    // nil = no fallback
-	roots  []string
-	nowMs  func() int64
+	st      *store.Store
+	cv      *localcv.DB
+	live    *comicvine.Client // nil = offline only
+	metron  *metron.Client    // nil = no fallback
+	rootsMu sync.RWMutex
+	roots   []string
+	nowMs   func() int64
 
 	gcd *gcd.DB // nil = GCD pass off
 
@@ -213,6 +214,13 @@ type unmatchedIssue struct {
 // drive from a renamed folder. See libraryGone.
 func NewRunner(st *store.Store, cv *localcv.DB, roots []string, nowMs func() int64) *Runner {
 	return &Runner{st: st, cv: cv, roots: roots, nowMs: nowMs}
+}
+
+// SetRoots tells it that a library folder was added or removed.
+func (r *Runner) SetRoots(roots []string) {
+	r.rootsMu.Lock()
+	r.roots = roots
+	r.rootsMu.Unlock()
 }
 
 type Result struct {
@@ -898,7 +906,10 @@ var ErrOffline = errors.New("the folder of this series is offline; connect it an
 // us no unmount signal to test, and silently stopping the batch would be worse
 // than carrying on.
 func (r *Runner) libraryGone() bool {
-	for _, root := range r.roots {
+	r.rootsMu.RLock()
+	roots := r.roots
+	r.rootsMu.RUnlock()
+	for _, root := range roots {
 		if store.RootOffline(root) {
 			continue // declared away; its series are skipped before they get here
 		}

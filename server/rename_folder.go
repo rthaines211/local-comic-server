@@ -87,7 +87,7 @@ func (s *Server) HandleRenameFolder(w http.ResponseWriter, r *http.Request) {
 
 // renames starts a batch of renames, which can be undone as one.
 func (s *Server) renames(what string) *moves.Batch {
-	return moves.Start(s.Store, s.ComicDirs, s.CoverDir, what)
+	return moves.Start(s.Store, s.comicDirs(), s.CoverDir, what)
 }
 
 // renamable answers the request when a series' folder and comics can't be
