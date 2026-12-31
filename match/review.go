@@ -199,7 +199,7 @@ func (r *Runner) VolumeCoverURL(source, volumeID string) string {
 	if err != nil {
 		return ""
 	}
-	issues, err := r.issuesFor(source, vid)
+	issues, err := r.cv.CoversByVolume(vid)
 	if err != nil {
 		return ""
 	}

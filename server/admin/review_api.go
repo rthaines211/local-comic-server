@@ -14,6 +14,7 @@ import (
 	"github.com/rthaines211/gutter-server/enrichment"
 	"github.com/rthaines211/gutter-server/match"
 	"github.com/rthaines211/gutter-server/match/localcv"
+	"github.com/rthaines211/gutter-server/match/parse"
 	"github.com/rthaines211/gutter-server/store"
 )
 
@@ -31,6 +32,8 @@ type ReviewItem struct {
 	GuessYear       string `json:"guess_year"`
 	GuessIssueCount int    `json:"guess_issue_count"`
 	GuessCoverURL   string `json:"guess_cover_url"`
+	GuessURL        string `json:"guess_url,omitempty"`        // its page, for a person
+	GuessAlsoNamed  string `json:"guess_also_named,omitempty"` // see VolumeHit.AlsoNamed
 	// Likely says the guess is nearly sure, so it can be accepted with others in
 	// one go (POST /review/accept).
 	Likely bool `json:"likely,omitempty"`
@@ -39,6 +42,7 @@ type ReviewItem struct {
 	// Candidates are the volumes it could be, likeliest first; only when
 	// matching works from a ComicVine key alone.
 	Candidates []VolumeHit `json:"candidates,omitempty"`
+	annual
 }
 
 // VolumeHit is one volume search result for pinning.
@@ -53,19 +57,33 @@ type VolumeHit struct {
 	// Likely marks the first of a series' choices when it's clearly ahead of the
 	// others, so an app can point it out.
 	Likely bool `json:"likely,omitempty"`
+	// URL is the volume's own page, for a person to look at.
+	URL string `json:"url,omitempty"`
+	// AlsoNamed is the other name it was found by, when it isn't its own.
+	AlsoNamed string `json:"also_named,omitempty"`
+	// Online says that it's from ComicVine and not in the matching data file.
+	Online bool `json:"online,omitempty"`
 
-	books bool // enrichment.Books
+	books   bool // enrichment.Books
+	aliases []string
 }
 
 func hitFacts(h VolumeHit) enrichment.Facts {
 	year, _ := strconv.Atoi(h.Year)
-	return enrichment.Facts{Name: h.Name, Year: year, Issues: h.IssueCount, Publisher: h.Publisher, Books: h.books}
+	return enrichment.Facts{Name: h.Name, Year: year, Issues: h.IssueCount, Publisher: h.Publisher, Books: h.books, Aliases: h.aliases}
 }
 
 // likeliestFirst orders a series' choices, and marks the first if it's clear.
 // A search can have two meanings: see enrichment.Typed.
 func likeliestFirst(want []enrichment.Wanted, hits []VolumeHit) {
 	enrichment.Likeliest(want, hits, hitFacts)
+	for i, h := range hits {
+		for _, w := range want {
+			if hits[i].AlsoNamed == "" {
+				hits[i].AlsoNamed = enrichment.Alias(w.Name, h.Name, h.aliases)
+			}
+		}
+	}
 	if len(hits) == 0 {
 		return
 	}
@@ -84,6 +102,7 @@ func likeliestFirst(want []enrichment.Wanted, hits []VolumeHit) {
 func (a *Admin) RegisterAPI(mux *http.ServeMux) {
 	mux.HandleFunc("GET /review", a.apiReviewList)
 	mux.HandleFunc("GET /review/search", a.apiReviewSearch)
+	mux.HandleFunc("GET /review/matched", a.apiMatched)
 	mux.HandleFunc("GET /review/{id}", a.apiReviewGet)
 	mux.HandleFunc("POST /review/{id}/confirm", a.deciding(a.apiReviewConfirm))
 	mux.HandleFunc("POST /review/{id}/volume", a.deciding(a.apiReviewVolume))
@@ -189,15 +208,21 @@ func (a *Admin) apiReviewList(w http.ResponseWriter, r *http.Request) {
 			firsts[k] = v
 		}
 	}
+	inside, err := a.annuals()
+	if err != nil {
+		apiFail(w, err)
+		return
+	}
 	items := make([]ReviewItem, 0, len(queue))
 	for _, m := range queue {
-		it := ReviewItem{SeriesID: m.SeriesID, State: m.State, LocalCoverURL: "/library/" + m.SeriesID + "/cover"}
+		it := ReviewItem{SeriesID: m.SeriesID, State: m.State, LocalCoverURL: "/library/" + m.SeriesID + "/cover", annual: inside(m.SeriesID)}
 		if s, err := a.Store.GetSeries(m.SeriesID); err == nil {
 			it.Name = s.Name
 		}
 		if m.State != store.MatchStateCollection {
 			a.fillGuess(&it, m, firsts[m.SeriesID])
 			it.Likely = a.dataLikely(it, m)
+			it.GuessURL = volumeURL(it.GuessSource, it.GuessVolumeID)
 		}
 		items = append(items, it)
 	}
@@ -216,6 +241,7 @@ func (a *Admin) fillGuess(it *ReviewItem, m store.SeriesMatch, fm store.FirstMat
 				it.GuessName, it.GuessPublisher = iss.VolumeName, iss.Publisher
 				it.GuessYear, it.GuessIssueCount = iss.VolumeStartYear, iss.VolumeIssueCount
 				it.GuessCoverURL = match.MediumCover(iss.ImageURL)
+				it.GuessAlsoNamed = enrichment.Alias(parse.ParseFolder(it.Name).Series, iss.VolumeName, iss.VolumeAliases)
 				return
 			}
 		}
@@ -230,6 +256,7 @@ func (a *Admin) fillGuess(it *ReviewItem, m store.SeriesMatch, fm store.FirstMat
 	it.GuessVolumeID, it.GuessSource = m.VolumeID, m.Source
 	it.GuessName, it.GuessPublisher, it.GuessYear = v.Name, v.Publisher, v.StartYear
 	it.GuessIssueCount = v.IssueCount
+	it.GuessAlsoNamed = enrichment.Alias(parse.ParseFolder(it.Name).Series, v.Name, v.Aliases)
 	it.GuessCoverURL = a.Match.VolumeCoverURL(m.Source, m.VolumeID)
 }
 
@@ -249,15 +276,41 @@ func (a *Admin) apiReviewSearch(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	if volume, issue, ok := comicvine.ParseAddress(q); ok {
+		h, err := a.addressed(volume, issue)
+		if err != nil {
+			apiFail(w, err)
+			return
+		}
+		if h != nil && r.URL.Query().Get("online") == "" {
+			hits = append(hits, *h)
+		}
+		apiJSON(w, hits)
+		return
+	}
+	if r.URL.Query().Get("online") == "only" {
+		more, err := a.onlineSearch(q, want)
+		if err != nil {
+			apiFail(w, err)
+			return
+		}
+		apiJSON(w, append(hits, more...))
+		return
+	}
 	if a.Match == nil {
-		a.vineSearch(w, q, want)
+		found, err := a.vineHits(q, want)
+		if err != nil {
+			apiFail(w, err)
+			return
+		}
+		apiJSON(w, append(hits, found...))
 		return
 	}
 	if q != "" {
 		var fit func(localcv.Volume) int
 		if want != nil {
 			fit = func(v localcv.Volume) int {
-				return want.Fit(hitFacts(VolumeHit{Name: v.Name, Year: v.StartYear, IssueCount: v.IssueCount, Publisher: v.Publisher}))
+				return want.Fit(hitFacts(VolumeHit{Name: v.Name, Year: v.StartYear, IssueCount: v.IssueCount, Publisher: v.Publisher, aliases: v.Aliases}))
 			}
 		}
 		found, err := a.Match.SearchVolumes(q, 25, fit)
@@ -266,12 +319,7 @@ func (a *Admin) apiReviewSearch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for _, h := range found {
-			vid := strconv.FormatInt(h.VolumeID, 10)
-			hits = append(hits, VolumeHit{
-				Source: h.Source, VolumeID: vid, Name: h.Name, Year: h.StartYear,
-				Publisher: h.Publisher, IssueCount: h.IssueCount,
-				CoverURL: a.Match.VolumeCoverURL(h.Source, vid),
-			})
+			hits = append(hits, a.dataHit(h.Source, h.Volume))
 		}
 		if want != nil {
 			likeliestFirst([]enrichment.Wanted{*want}, hits)

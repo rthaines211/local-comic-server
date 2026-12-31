@@ -1,15 +1,16 @@
-# What the stand-in ComicVine knows: name, year it began, issues, publisher, and "books" for collected editions.
+# What the stand-in ComicVine knows: name, year it began, issues, publisher, "books" for collected editions,
+# and other names. Those are made up: many volumes have one that is really another series'.
 # Real series, written from memory on 2026-12-31. Issue counts are about right, not looked up.
 Saga	2012	72	Image
 Saga	2013	11	Urban Comics
 Saga	2012	11	Image	books
 The Saga of Crystar, Crystal Warrior	1983	11	Marvel
 Batman	1940	716	DC Comics
-Batman	2011	53	DC Comics
-Batman	2012	59	Panini Verlag
-Batman	2016	163	DC Comics
+Batman	2011	53	DC Comics		Batman New 52|Batman: The New 52
+Batman	2012	59	Panini Verlag		Batman (German)
+Batman	2016	163	DC Comics		Batman: Rebirth
 Batman	2017	60	Panini Verlag
-Batman	2025	10	DC Comics
+Batman	2025	10	DC Comics		Batman (2025)
 Batman & Robin	2009	26	DC Comics
 Batman and Robin	2011	41	DC Comics
 Batman and Robin	2023	24	DC Comics
@@ -19,15 +20,15 @@ Batman: The Dark Knight Returns	1986	4	DC Comics
 Batman: Year One	2005	1	DC Comics
 Batman: The Killing Joke	1988	1	DC Comics
 Batman: The Long Halloween	1996	13	DC Comics
-Batman Beyond	2016	50	DC Comics
+Batman Beyond	2016	50	DC Comics		Batman of the Future|Batman
 Batman '66	2013	30	DC Comics
-Absolute Batman	2024	15	DC Comics
-Absolute Superman	2024	14	DC Comics
+Absolute Batman	2024	15	DC Comics		Batman|Batman Absolute
+Absolute Superman	2024	14	DC Comics		Superman
 Absolute Superman	2025	5	Panini Verlag
 Absolute Wonder Woman	2024	14	DC Comics
-Detective Comics	1937	881	DC Comics
+Detective Comics	1937	881	DC Comics		Batman|Batman in Detective Comics
 Detective Comics	2011	52	DC Comics
-Detective Comics	2016	160	DC Comics
+Detective Comics	2016	160	DC Comics		Batman|Detective Comics: Rebirth
 Superman	1939	423	DC Comics
 Superman	1987	226	DC Comics
 Superman	2011	52	DC Comics
@@ -35,9 +36,9 @@ Superman	2016	45	DC Comics
 Superman	2018	32	DC Comics
 Superman	2023	32	DC Comics
 All-Star Superman	2006	12	DC Comics
-Action Comics	1938	904	DC Comics
-Action Comics	2011	52	DC Comics
-Action Comics	2016	140	DC Comics
+Action Comics	1938	904	DC Comics		Superman|Action Comics Weekly
+Action Comics	2011	52	DC Comics		Superman|Superman: Action Comics
+Action Comics	2016	140	DC Comics		Superman
 Wonder Woman	1987	226	DC Comics
 Wonder Woman	2011	52	DC Comics
 Wonder Woman	2016	84	DC Comics
@@ -56,19 +57,19 @@ Aquaman	2016	66	DC Comics
 Justice League	2011	52	DC Comics
 Justice League	2018	75	DC Comics
 Harley Quinn	2013	30	DC Comics
-Harley Quinn	2016	75	DC Comics
+Harley Quinn	2016	75	DC Comics		Harley Quinn: Rebirth
 Harley Quinn	2021	50	DC Comics
 Mister Miracle	2017	12	DC Comics
 Watchmen	1986	12	DC Comics
 Watchmen	2008	1	Panini Comics
 The Sandman	1989	75	DC Comics
-Sandman Mystery Theatre	1993	70	DC Comics
+Sandman Mystery Theatre	1993	70	DC Comics		The Sandman|Sandman
 Swamp Thing	1982	171	DC Comics
 Swamp Thing	2011	40	DC Comics
 Y: The Last Man	2002	60	DC Comics
 Fables	2002	162	DC Comics
 Preacher	1995	66	DC Comics
-Hellblazer	1988	300	DC Comics
+Hellblazer	1988	300	DC Comics		John Constantine, Hellblazer
 100 Bullets	1999	100	DC Comics
 V for Vendetta	1988	10	DC Comics
 52	2006	52	DC Comics
@@ -85,18 +86,18 @@ Ultimate Spider-Man	2000	133	Marvel
 Ultimate Spider-Man	2024	20	Marvel
 Spider-Man	2016	21	Marvel
 Spider-Man	1990	98	Marvel
-Superior Spider-Man	2013	31	Marvel
+Superior Spider-Man	2013	31	Marvel		The Amazing Spider-Man|Amazing Spider-Man
 The Superior Spider-Man	2023	8	Marvel
 Spider-Gwen	2015	5	Marvel
-Miles Morales: Spider-Man	2018	42	Marvel
-Miles Morales: Spider-Man	2022	40	Marvel
+Miles Morales: Spider-Man	2018	42	Marvel		Spider-Man|Miles Morales
+Miles Morales: Spider-Man	2022	40	Marvel		Spider-Man
 X-Men	1991	113	Marvel
 X-Men	2019	21	Marvel
 X-Men	2021	35	Marvel
 X-Men	2024	22	Marvel
-Uncanny X-Men	1981	403	Marvel
+Uncanny X-Men	1981	403	Marvel		X-Men|The X-Men|The Uncanny X-Men
 Uncanny X-Men	2013	35	Marvel
-Uncanny X-Men	2018	22	Marvel
+Uncanny X-Men	2018	22	Marvel		X-Men
 House of X	2019	6	Marvel
 X-23	2005	6	Marvel
 X-23	2018	12	Marvel
@@ -104,7 +105,7 @@ Wolverine	1982	4	Marvel
 Wolverine	1988	189	Marvel
 Wolverine	2003	90	Marvel
 Wolverine	2020	50	Marvel
-Old Man Logan	2016	50	Marvel
+Old Man Logan	2016	50	Marvel		Wolverine|Wolverine: Old Man Logan
 Deadpool	1997	69	Marvel
 Deadpool	2012	45	Marvel
 Deadpool	2015	36	Marvel
@@ -117,8 +118,8 @@ Hawkeye	2016	16	Marvel
 Ms. Marvel	2006	50	Marvel
 Ms. Marvel	2014	19	Marvel
 Ms. Marvel	2015	38	Marvel
-The Vision	2015	12	Marvel
-The Immortal Hulk	2018	50	Marvel
+The Vision	2015	12	Marvel		Vision
+The Immortal Hulk	2018	50	Marvel		Hulk|Incredible Hulk
 Moon Knight	2014	17	Marvel
 Moon Knight	2016	14	Marvel
 Moon Knight	2021	30	Marvel
@@ -126,7 +127,7 @@ The Unbeatable Squirrel Girl	2015	50	Marvel
 Silver Surfer	2014	15	Marvel
 Black Panther	1998	62	Marvel
 Black Panther	2016	18	Marvel
-Thor: God of Thunder	2012	25	Marvel
+Thor: God of Thunder	2012	25	Marvel		Thor
 Thor	2014	8	Marvel
 Thor	2020	35	Marvel
 Captain America	2004	50	Marvel
@@ -137,12 +138,12 @@ Star Wars	2013	20	Dark Horse Comics
 Star Wars	2015	75	Marvel
 Star Wars	2015	68	Panini Verlag
 Star Wars	2020	50	Marvel
-Star Wars: Darth Vader	2015	25	Marvel
-Star Wars: Darth Vader	2020	50	Marvel
-Star Wars: Doctor Aphra	2016	40	Marvel
-Star Wars: Doctor Aphra	2020	40	Marvel
+Star Wars: Darth Vader	2015	25	Marvel		Darth Vader
+Star Wars: Darth Vader	2020	50	Marvel		Darth Vader
+Star Wars: Doctor Aphra	2016	40	Marvel		Doctor Aphra
+Star Wars: Doctor Aphra	2020	40	Marvel		Doctor Aphra
 The Walking Dead	2003	193	Image
-The Walking Dead Deluxe	2020	120	Image
+The Walking Dead Deluxe	2020	120	Image		The Walking Dead|Walking Dead
 The Walking Dead	2004	32	Image	books
 Walking Dead	2007	33	Delcourt
 Invincible	2003	144	Image
@@ -156,7 +157,7 @@ Ascender	2019	18	Image
 Black Science	2013	43	Image
 Deadly Class	2014	56	Image
 Low	2014	26	Image
-Outcast by Kirkman & Azaceta	2014	48	Image
+Outcast by Kirkman & Azaceta	2014	48	Image		Outcast
 Chew	2009	60	Image
 Sex Criminals	2013	31	Image
 The Wicked + The Divine	2014	45	Image

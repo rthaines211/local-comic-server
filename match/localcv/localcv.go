@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"strings"
 
 	"github.com/mattn/go-sqlite3"
 )
@@ -33,6 +34,7 @@ type Issue struct {
 	// VolumeIssueCount is cv_volume.count_of_issues; 0 when unknown. A
 	// one-issue volume is how ComicVine files a standalone trade.
 	VolumeIssueCount int
+	VolumeAliases    []string // see Volume.Aliases
 	// Genre, PageCount, CharacterNames are populated by the GCD reader
 	// (CV dump lacks genre/page_count); CharacterNames is also filled by the
 	// CV reader (Task 3) from character_credits so consumers read one field.
@@ -43,6 +45,8 @@ type Issue struct {
 
 type DB struct {
 	db *sql.DB
+	// aliases is where a volume's other names are, in SQL. Not every file has them.
+	aliases string
 }
 
 // Open opens the ComicVine dump read-only. Immutable mode is deliberately not
@@ -59,7 +63,12 @@ func Open(path string) (*DB, error) {
 		db.Close()
 		return nil, err
 	}
-	return &DB{db: db}, nil
+	d := &DB{db: db, aliases: "''"}
+	if rows, err := db.Query(`SELECT aliases FROM cv_volume LIMIT 1`); err == nil {
+		rows.Close()
+		d.aliases = "COALESCE(v.aliases, '')"
+	}
+	return d, nil
 }
 
 // Why a file can't be used, for errors.Is. Any other error from Open means that
@@ -89,7 +98,7 @@ func check(db *sql.DB, path string) error {
 	}
 	f.Close()
 	for _, q := range []string{
-		issueSelect + ` LIMIT 1`,
+		issueSelect("''") + ` LIMIT 1`,
 		`SELECT id, name, start_year, publisher_id, count_of_issues, description FROM cv_volume LIMIT 1`,
 		`SELECT cvid, first_page_md5 FROM comic_files LIMIT 1`,
 	} {
@@ -115,17 +124,34 @@ func check(db *sql.DB, path string) error {
 
 func (d *DB) Close() error { return d.db.Close() }
 
-const issueSelect = `
+func issueSelect(aliases string) string {
+	return `
 	SELECT i.id, i.volume_id,
 	       COALESCE(i.issue_number, ''), COALESCE(i.name, ''),
 	       COALESCE(i.cover_date, ''), COALESCE(i.image_url, ''),
 	       COALESCE(i.description, ''), COALESCE(i.person_credits, ''),
 	       COALESCE(i.character_credits, ''),
 	       COALESCE(v.name, ''), COALESCE(v.start_year, ''),
-	       COALESCE(p.name, ''), COALESCE(v.count_of_issues, 0)
+	       COALESCE(p.name, ''), COALESCE(v.count_of_issues, 0), ` + aliases + `
 	  FROM cv_issue i
 	  JOIN cv_volume v ON v.id = i.volume_id
 	  LEFT JOIN cv_publisher p ON p.id = v.publisher_id`
+}
+
+// splitAliases reads a volume's other names: one a line, as ComicVine gives them,
+// or a JSON list.
+func splitAliases(raw string) []string {
+	var out []string
+	if strings.HasPrefix(raw, "[") && json.Unmarshal([]byte(raw), &out) == nil {
+		return out
+	}
+	for _, a := range strings.Split(raw, "\n") {
+		if a = strings.TrimSpace(a); a != "" {
+			out = append(out, a)
+		}
+	}
+	return out
+}
 
 // characterNames extracts names from ComicVine's character_credits JSON
 // (`[{"id":…,"name":"…"}]`). A blank or malformed value yields nil.
@@ -150,17 +176,18 @@ func characterNames(raw string) []string {
 
 func (d *DB) scanIssue(row *sql.Row) (*Issue, error) {
 	var iss Issue
+	var aliases string
 	err := row.Scan(&iss.IssueID, &iss.VolumeID, &iss.IssueNumber, &iss.IssueName,
 		&iss.CoverDate, &iss.ImageURL, &iss.Description, &iss.PersonCredits,
 		&iss.CharacterCredits, &iss.VolumeName, &iss.VolumeStartYear, &iss.Publisher,
-		&iss.VolumeIssueCount)
+		&iss.VolumeIssueCount, &aliases)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, err
 	}
-	iss.CharacterNames = characterNames(iss.CharacterCredits)
+	iss.CharacterNames, iss.VolumeAliases = characterNames(iss.CharacterCredits), splitAliases(aliases)
 	return &iss, nil
 }
 
@@ -179,20 +206,20 @@ func (d *DB) IssueByFirstPageMD5(md5hex string) (*Issue, error) {
 		return nil, ErrNotFound
 	}
 	return d.scanIssue(d.db.QueryRow(
-		issueSelect+` WHERE i.id = (SELECT cvid FROM comic_files WHERE first_page_md5 = ? ORDER BY cvid LIMIT 1)`,
+		issueSelect(d.aliases)+` WHERE i.id = (SELECT cvid FROM comic_files WHERE first_page_md5 = ? ORDER BY cvid LIMIT 1)`,
 		md5hex))
 }
 
 // IssueByID resolves a known ComicVine issue id.
 func (d *DB) IssueByID(issueID int64) (*Issue, error) {
-	return d.scanIssue(d.db.QueryRow(issueSelect+` WHERE i.id = ?`, issueID))
+	return d.scanIssue(d.db.QueryRow(issueSelect(d.aliases)+` WHERE i.id = ?`, issueID))
 }
 
 // IssuesByVolume returns every issue in a volume, for number-based binding.
 // Fetch the whole volume once per series rather than querying per issue —
 // volumes hold tens to low hundreds of issues, so one query beats N.
 func (d *DB) IssuesByVolume(volumeID int64) ([]Issue, error) {
-	rows, err := d.db.Query(issueSelect+` WHERE i.volume_id = ?`, volumeID)
+	rows, err := d.db.Query(issueSelect(d.aliases)+` WHERE i.volume_id = ?`, volumeID)
 	if err != nil {
 		return nil, err
 	}
@@ -201,19 +228,60 @@ func (d *DB) IssuesByVolume(volumeID int64) ([]Issue, error) {
 	issues := make([]Issue, 0)
 	for rows.Next() {
 		var iss Issue
+		var aliases string
 		if err := rows.Scan(&iss.IssueID, &iss.VolumeID, &iss.IssueNumber, &iss.IssueName,
 			&iss.CoverDate, &iss.ImageURL, &iss.Description, &iss.PersonCredits,
 			&iss.CharacterCredits, &iss.VolumeName, &iss.VolumeStartYear, &iss.Publisher,
-			&iss.VolumeIssueCount); err != nil {
+			&iss.VolumeIssueCount, &aliases); err != nil {
 			return nil, err
 		}
-		iss.CharacterNames = characterNames(iss.CharacterCredits)
+		iss.CharacterNames, iss.VolumeAliases = characterNames(iss.CharacterCredits), splitAliases(aliases)
 		issues = append(issues, iss)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 	return issues, nil
+}
+
+// CoversByVolume is IssuesByVolume with only each issue's number and picture, for
+// lists of many volumes.
+func (d *DB) CoversByVolume(volumeID int64) ([]Issue, error) {
+	rows, err := d.db.Query(`SELECT id, COALESCE(issue_number, ''), COALESCE(image_url, '') FROM cv_issue WHERE volume_id = ?`, volumeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Issue
+	for rows.Next() {
+		i := Issue{VolumeID: volumeID}
+		if err := rows.Scan(&i.IssueID, &i.IssueNumber, &i.ImageURL); err != nil {
+			return nil, err
+		}
+		out = append(out, i)
+	}
+	return out, rows.Err()
+}
+
+// CreditsByVolume returns the person_credits of a volume's issues, in the order
+// they came out.
+func (d *DB) CreditsByVolume(volumeID int64) ([]string, error) {
+	rows, err := d.db.Query(`SELECT person_credits FROM cv_issue
+		WHERE volume_id = ? AND COALESCE(person_credits, '') NOT IN ('', '[]')
+		ORDER BY COALESCE(cover_date, ''), id`, volumeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		out = append(out, raw)
+	}
+	return out, rows.Err()
 }
 
 // Volume is a bare cv_volume row plus its publisher name.
@@ -223,8 +291,8 @@ type Volume struct {
 	StartYear   string
 	Publisher   string
 	Description string
-	// IssueCount is cv_volume.count_of_issues; 0 when unknown. Filled by
-	// AllVolumes, not VolumeByID.
+	Aliases     []string // the other names it goes by
+	// IssueCount is cv_volume.count_of_issues; 0 when unknown.
 	IssueCount int
 }
 
@@ -234,7 +302,7 @@ type Volume struct {
 func (d *DB) AllVolumes() ([]Volume, error) {
 	rows, err := d.db.Query(`
 		SELECT v.id, v.name, COALESCE(v.start_year, ''), COALESCE(p.name, ''),
-		       COALESCE(v.count_of_issues, 0)
+		       COALESCE(v.count_of_issues, 0), ` + d.aliases + `
 		  FROM cv_volume v
 		  LEFT JOIN cv_publisher p ON p.id = v.publisher_id`)
 	if err != nil {
@@ -244,9 +312,11 @@ func (d *DB) AllVolumes() ([]Volume, error) {
 	var out []Volume
 	for rows.Next() {
 		var v Volume
-		if err := rows.Scan(&v.VolumeID, &v.Name, &v.StartYear, &v.Publisher, &v.IssueCount); err != nil {
+		var aliases string
+		if err := rows.Scan(&v.VolumeID, &v.Name, &v.StartYear, &v.Publisher, &v.IssueCount, &aliases); err != nil {
 			return nil, err
 		}
+		v.Aliases = splitAliases(aliases)
 		out = append(out, v)
 	}
 	return out, rows.Err()
@@ -328,13 +398,15 @@ func (d *DB) ArcCredits(issueIDs []int64) ([]ArcCredit, error) {
 // VolumeByID resolves one volume; ErrNotFound when the dump lacks it.
 func (d *DB) VolumeByID(id int64) (*Volume, error) {
 	var v Volume
+	var aliases string
 	err := d.db.QueryRow(`
 		SELECT v.id, v.name, COALESCE(v.start_year, ''), COALESCE(p.name, ''),
-		       COALESCE(v.description, '')
+		       COALESCE(v.description, ''), COALESCE(v.count_of_issues, 0), `+d.aliases+`
 		  FROM cv_volume v
 		  LEFT JOIN cv_publisher p ON p.id = v.publisher_id
 		 WHERE v.id = ?`, id).
-		Scan(&v.VolumeID, &v.Name, &v.StartYear, &v.Publisher, &v.Description)
+		Scan(&v.VolumeID, &v.Name, &v.StartYear, &v.Publisher, &v.Description, &v.IssueCount, &aliases)
+	v.Aliases = splitAliases(aliases)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}

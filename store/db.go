@@ -531,6 +531,7 @@ func migrate(db *sql.DB) error {
 		// a "pre-tracking / unknown" sentinel — this keeps them out of the
 		// recently-added window so they never falsely show as new.
 		"ALTER TABLE series ADD COLUMN created_at DATETIME",
+		"ALTER TABLE issue_enrichment ADD COLUMN creators TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE series_enrichment ADD COLUMN genre TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE series_enrichment ADD COLUMN gcd_series_id INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE series_enrichment ADD COLUMN secondary_source TEXT NOT NULL DEFAULT ''",
@@ -726,6 +727,18 @@ func addColumn(db *sql.DB, stmt string, after func(*sql.Tx) error) error {
 		}
 	}
 	return tx.Commit()
+}
+
+// Done and MarkDone are once for what needs more than the library file.
+func (s *Store) Done(name string) (bool, error) {
+	var n int
+	err := s.db.QueryRow(`SELECT COUNT(*) FROM migrations WHERE name = ?`, name).Scan(&n)
+	return n > 0, err
+}
+
+func (s *Store) MarkDone(name string) error {
+	_, err := s.db.Exec(`INSERT OR REPLACE INTO migrations (name, done_at) VALUES (?, ?)`, name, time.Now().Unix())
+	return err
 }
 
 // once does something to a library the first time a version that has it starts.

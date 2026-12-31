@@ -24,6 +24,9 @@ type VineClient interface {
 	ListVolumeIssues(volumeID int) ([]comicvine.Issue, error)
 	RefreshVolumeIssues(volumeID int) ([]comicvine.Issue, error)
 	IssueVolume(issueID int) (int, error)
+	// These two only look at what was asked for before.
+	SavedVolume(id int) *comicvine.Volume
+	SavedIssues(volumeID int) []comicvine.Issue
 	Available(comicvine.Kind) int
 	FreeAt(k comicvine.Kind, n int) time.Time
 }
@@ -38,6 +41,8 @@ type Candidate struct {
 	IssueCount int    `json:"issue_count"`
 	CoverURL   string `json:"cover_url"`
 	Snippet    string `json:"description_snippet"`
+	// Aliases are the volume's other names.
+	Aliases []string `json:"aliases,omitempty"`
 }
 
 // Worker drains queued enrichment_state rows one at a time. All state
@@ -334,7 +339,9 @@ func (w *Worker) search(name string) ([]comicvine.Volume, error) {
 		return nil, err
 	}
 	others := parse.OtherSpellings(name)
-	if len(others) == 0 || slices.ContainsFunc(vols, func(v comicvine.Volume) bool { return nameScore(name, v.Name) == scoreExactName }) {
+	if len(others) == 0 || slices.ContainsFunc(vols, func(v comicvine.Volume) bool {
+		return nameScore(name, v.Name) == scoreExactName || volumeFacts(v).aliased(name)
+	}) {
 		return vols, nil
 	}
 	if err := w.room(comicvine.Searches); err != nil {
@@ -384,7 +391,7 @@ func (w *Worker) areSingles(s *store.Series, want Wanted, found []comicvine.Volu
 
 // rules goes up when Match got better at being sure, so that what waits in the
 // Inbox is looked up once more.
-const rules = 1
+const rules = 2
 
 func knownOf(w Wanted) string { return fmt.Sprintf("%d %+v", rules, w) }
 
@@ -437,6 +444,7 @@ func NewCandidate(v comicvine.Volume) Candidate {
 		IssueCount: v.CountOfIssues,
 		CoverURL:   v.CoverURL,
 		Snippet:    snippet(v.Description, 200),
+		Aliases:    v.Aliases,
 	}
 }
 
