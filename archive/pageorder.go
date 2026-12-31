@@ -3,15 +3,15 @@ package archive
 import (
 	"archive/zip"
 	"fmt"
+	"io"
 	"path/filepath"
 	"sort"
 	"strings"
-
-	"github.com/gen2brain/go-unarr"
 )
 
-// ImageEntryNames lists the archive's page entries (same filter as the
-// readers) in archive order, without reading or extracting page data.
+// ImageEntryNames lists the archive's entries named like pictures, in archive
+// order, without extracting them. The junk Macs add (isMacJunk) is among them:
+// it counted as pages once, and the maps below need to know where it was.
 func ImageEntryNames(path string) ([]string, error) {
 	var all []string
 	switch strings.ToLower(filepath.Ext(path)) {
@@ -25,12 +25,10 @@ func ImageEntryNames(path string) ([]string, error) {
 			all = append(all, f.Name)
 		}
 	case ".cbr":
-		a, err := unarr.NewArchive(path)
-		if err != nil {
-			return nil, err
-		}
-		defer a.Close()
-		if all, err = a.List(); err != nil {
+		if err := walkCBR(path, func(name string, _ func(io.Writer) error) error {
+			all = append(all, name)
+			return nil
+		}); err != nil {
 			return nil, err
 		}
 	case ".pdf", ".epub":
@@ -40,7 +38,7 @@ func ImageEntryNames(path string) ([]string, error) {
 	}
 	var names []string
 	for _, n := range all {
-		if _, ok := imageExts[filepath.Ext(strings.ToLower(filepath.Base(n)))]; ok {
+		if isImageName(n) {
 			names = append(names, n)
 		}
 	}
@@ -48,20 +46,42 @@ func ImageEntryNames(path string) ([]string, error) {
 }
 
 // PageOrderMap returns m with m[old] = new: old is a page's index in the
-// former byte-order sort, new its index in PageLess order. Entries are
-// tracked by position, so duplicate names still map one-to-one. Nil when the
-// two orders agree.
+// former byte-order sort, new its index now. Entries are tracked by position,
+// so duplicate names still map one-to-one. A Mac's junk file that counted as a
+// page has -1-new, where new is the page that follows it (the last page when
+// none does). Nil when nothing moved.
 func PageOrderMap(names []string) []int {
-	byteOrder := sortedIndices(names, func(a, b string) bool { return a < b })
-	newOrder := sortedIndices(names, PageLess)
+	return pageMap(names, func(a, b string) bool { return a < b })
+}
+
+// JunkPageMap is PageOrderMap from the later numbering: already in PageLess
+// order, but with a Mac's junk files counted as pages.
+func JunkPageMap(names []string) []int { return pageMap(names, PageLess) }
+
+func pageMap(names []string, oldLess func(a, b string) bool) []int {
 	newPos := make([]int, len(names)) // entry index -> new page index
-	for p, e := range newOrder {
-		newPos[e] = p
+	pages := 0
+	for _, e := range sortedIndices(names, PageLess) {
+		if !isMacJunk(names[e]) {
+			newPos[e] = pages
+			pages++
+		}
+	}
+	if pages == 0 {
+		return nil
 	}
 	m := make([]int, len(names))
 	same := true
-	for old, e := range byteOrder {
-		m[old] = newPos[e]
+	oldOrder := sortedIndices(names, oldLess)
+	next := pages - 1 // the page after the one looked at, so go backwards
+	for old := len(oldOrder) - 1; old >= 0; old-- {
+		e := oldOrder[old]
+		if isMacJunk(names[e]) {
+			m[old] = -1 - next
+		} else {
+			next = newPos[e]
+			m[old] = next
+		}
 		same = same && m[old] == old
 	}
 	if same {

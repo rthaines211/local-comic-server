@@ -9,9 +9,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
-
-	"github.com/gen2brain/go-unarr"
 )
 
 // ExtractedCBRReader serves CBR pages from a pre-extracted cache directory.
@@ -45,6 +44,8 @@ func SetCBRCacheMaxGB(gb float64) {
 	cbrCacheMaxBytes = int64(gb * 1024 * 1024 * 1024)
 }
 
+var cbrExtracting sync.Map // extraction folder -> *sync.Mutex
+
 // openExtractedCBR extracts a CBR archive to a cache directory and returns
 // a reader that serves pages from disk. If already extracted, reuses the cache.
 func openExtractedCBR(archivePath string) (*ExtractedCBRReader, error) {
@@ -56,6 +57,12 @@ func openExtractedCBR(archivePath string) (*ExtractedCBRReader, error) {
 	cacheKey := cbrCacheKey(archivePath)
 	extractDir := filepath.Join(cbrCacheDir, cacheKey)
 	markerFile := filepath.Join(extractDir, ".extracted")
+
+	// A reader asks for several pages of a new comic at once. Two extractions
+	// into one folder would spoil each other, so the later ones wait.
+	mu, _ := cbrExtracting.LoadOrStore(extractDir, new(sync.Mutex))
+	mu.(*sync.Mutex).Lock()
+	defer mu.(*sync.Mutex).Unlock()
 
 	// Check if already extracted (in the current page order)
 	if extractionCurrent(extractDir) {
@@ -113,42 +120,37 @@ func extractCBRToDisk(archivePath, extractDir string) error {
 		return err
 	}
 
-	a, err := unarr.NewArchive(archivePath)
-	if err != nil {
-		return fmt.Errorf("opening cbr: %w", err)
-	}
-	defer a.Close()
-
 	type rawPage struct{ name, tmp string }
 	var pages []rawPage
-	for i := 0; a.Entry() == nil; i++ {
-		name := a.Name()
-		lower := strings.ToLower(filepath.Base(name))
-		ext := filepath.Ext(lower)
+	err := walkCBR(archivePath, func(name string, write func(io.Writer) error) error {
+		if isMacJunk(name) {
+			return nil
+		}
 		var dst string
 		switch {
-		case lower == "comicinfo.xml":
+		case strings.EqualFold(filepath.Base(name), "ComicInfo.xml"):
 			dst = filepath.Join(extractDir, "comicinfo.xml")
-		case imageExts[ext] != "":
-			dst = filepath.Join(extractDir, fmt.Sprintf(".raw_%06d%s", i, ext))
+		case isImageName(name):
+			dst = filepath.Join(extractDir, fmt.Sprintf(".raw_%06d%s", len(pages), strings.ToLower(filepath.Ext(name))))
 			pages = append(pages, rawPage{name: name, tmp: dst})
 		default:
-			continue
+			return nil
 		}
 		f, err := os.Create(dst)
 		if err != nil {
 			return err
 		}
-		// go-unarr's Read always reports len(b) bytes and only signals EOF on a
-		// decoder failure, so an unbounded io.Copy over-reads past the entry.
-		// Copy exactly the declared size, like unarr's own ReadAll does.
-		_, err = io.CopyN(f, a, int64(a.Size()))
+		err = write(f)
 		if cerr := f.Close(); err == nil {
 			err = cerr
 		}
 		if err != nil {
 			return fmt.Errorf("extracting %s: %w", name, err)
 		}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 
 	sort.Slice(pages, func(i, j int) bool { return PageLess(pages[i].name, pages[j].name) })
@@ -332,7 +334,7 @@ func dirSize(path string) int64 {
 
 // extractMarkerVersion is the .extracted marker's content. Bump it when the
 // extracted layout or page order changes so old extractions are redone.
-const extractMarkerVersion = "v2-natural"
+const extractMarkerVersion = "v3-no-mac-junk"
 
 // extractionCurrent reports whether extractDir holds a finished extraction of
 // the current version. An older one is removed so it can be redone cleanly.

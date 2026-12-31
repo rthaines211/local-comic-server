@@ -29,7 +29,7 @@ var comicExts = map[string]bool{
 func (s *Server) HandleBrowse(w http.ResponseWriter, r *http.Request) {
 	relPath := r.URL.Query().Get("path")
 	cleaned := filepath.Clean(relPath)
-	if strings.Contains(cleaned, "..") {
+	if !staysInside(cleaned) {
 		writeJSONError(w, http.StatusBadRequest, "invalid path")
 		return
 	}

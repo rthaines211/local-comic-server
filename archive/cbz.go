@@ -26,6 +26,24 @@ var imageExts = map[string]string{
 	".webp": "image/webp",
 }
 
+func isImageName(name string) bool {
+	return imageExts[strings.ToLower(filepath.Ext(name))] != ""
+}
+
+// isMacJunk reports whether an archive entry is one of the hidden files a Mac
+// adds beside the real ones: "__MACOSX/Saga 001/._01.jpg" for each page when
+// Finder zips a folder, or "._01.jpg" next to 01.jpg. They have a picture's
+// name but hold no picture.
+func isMacJunk(name string) bool {
+	parts := strings.FieldsFunc(name, func(r rune) bool { return r == '/' || r == '\\' })
+	for _, p := range parts {
+		if strings.EqualFold(p, "__MACOSX") {
+			return true
+		}
+	}
+	return len(parts) > 0 && strings.HasPrefix(parts[len(parts)-1], "._")
+}
+
 // OpenCBZ opens a CBZ file and returns a CBZReader.
 func OpenCBZ(path string) (*CBZReader, error) {
 	zr, err := zip.OpenReader(path)
@@ -34,8 +52,10 @@ func OpenCBZ(path string) (*CBZReader, error) {
 	}
 	r := &CBZReader{zr: zr}
 	for _, f := range zr.File {
+		if isMacJunk(f.Name) {
+			continue
+		}
 		name := strings.ToLower(filepath.Base(f.Name))
-		ext := filepath.Ext(name)
 		if name == "comicinfo.xml" {
 			rc, err := f.Open()
 			if err == nil {
@@ -44,7 +64,7 @@ func OpenCBZ(path string) (*CBZReader, error) {
 			}
 			continue
 		}
-		if _, ok := imageExts[ext]; ok {
+		if isImageName(name) {
 			r.pages = append(r.pages, f)
 		}
 	}

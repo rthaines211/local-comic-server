@@ -3,24 +3,45 @@ package server
 import (
 	"log"
 	"os"
+	"slices"
 
 	"github.com/rthaines211/gutter-server/archive"
 	"github.com/rthaines211/gutter-server/store"
 )
 
-// pageOrderMigration names the one-time pass that moved stored page numbers
-// when pages switched from byte order to natural order.
-const pageOrderMigration = "natural_page_order"
+// The one-time passes that move stored page numbers: when pages switched from
+// byte order to natural order, and when a Mac's junk files stopped counting as
+// pages.
+const (
+	pageOrderMigration = "natural_page_order"
+	junkPageMigration  = "mac_junk_pages"
+)
 
 // MigratePageOrder moves stored page numbers (progress, bookmarks, chapters,
-// page flags) to each page's new natural-order index, once per database. It
-// opens only comics with stored page numbers and reads entry names only.
-// Comics whose file is gone are skipped; if the library is unavailable, or a
-// comic can't be read or written, the pass stays unfinished and the next
-// start retries it with the first start's cutover (finished comics carry
-// their own marker and are not redone).
+// page flags) to each page's index now, once per database.
 func (s *Server) MigratePageOrder() {
-	if done, err := s.Store.MigrationDone(pageOrderMigration); err != nil || done {
+	// Pages are served in the new numbering from this start on, whether or not
+	// the passes can finish today.
+	for _, name := range []string{pageOrderMigration, junkPageMigration} {
+		if _, err := s.Store.MigrationStart(name); err != nil {
+			log.Printf("page order: %v", err)
+			return
+		}
+	}
+	// The first pass goes straight to the numbering without junk, and marks the
+	// comics it did so that the second leaves them alone.
+	s.movePages(pageOrderMigration, archive.PageOrderMap)
+	s.movePages(junkPageMigration, archive.JunkPageMap)
+}
+
+// movePages runs one pass. It opens only
+// comics with stored page numbers and reads entry names only. Comics whose
+// file is gone are skipped; if the library is unavailable, or a comic can't be
+// read or written, the pass stays unfinished and the next start retries it
+// with the first start's cutover (finished comics carry their own marker and
+// are not redone).
+func (s *Server) movePages(migration string, pageMap func([]string) []int) {
+	if done, err := s.Store.MigrationDone(migration); err != nil || done {
 		if err != nil {
 			log.Printf("page order: %v", err)
 		}
@@ -43,7 +64,7 @@ func (s *Server) MigratePageOrder() {
 			}
 		}
 	}
-	cutover, err := s.Store.MigrationStart(pageOrderMigration)
+	cutover, err := s.Store.MigrationStart(migration)
 	if err != nil {
 		log.Printf("page order: %v", err)
 		return
@@ -62,22 +83,29 @@ func (s *Server) MigratePageOrder() {
 			failed++
 			continue
 		}
-		m := archive.PageOrderMap(names)
+		m := pageMap(names)
 		if m == nil {
 			continue
 		}
-		if err := s.Store.RemapPages(id, m, cutover, pageOrderMigration+":"+id); err != nil {
+		keys := []string{migration + ":" + id}
+		if slices.ContainsFunc(m, func(i int) bool { return i < 0 }) { // it had junk
+			if migration != junkPageMigration {
+				keys = append(keys, junkPageMigration+":"+id)
+			}
+			os.RemoveAll(s.pageThumbDir(id)) // kept by page number
+		}
+		if err := s.Store.RemapPages(id, m, cutover, keys...); err != nil {
 			log.Printf("page order: %s: %v (will retry next start)", path, err)
 			failed++
 			continue
 		}
 		remapped++
 	}
-	log.Printf("page order: remapped %d comics (%d gone, %d failed)", remapped, skipped, failed)
+	log.Printf("page order: %s: remapped %d comics (%d gone, %d failed)", migration, remapped, skipped, failed)
 	if failed > 0 {
 		return
 	}
-	if err := s.Store.MarkMigrationDone(pageOrderMigration); err != nil {
+	if err := s.Store.MarkMigrationDone(migration); err != nil {
 		log.Printf("page order: %v", err)
 	}
 }

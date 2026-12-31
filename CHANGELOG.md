@@ -62,6 +62,15 @@
 
 ### Fixed
 
+- **RAR 5 comics open.** CBR files made by today's WinRAR were listed without a
+  cover and couldn't be read. Password-protected ones and ones split over
+  several files still can't be; the log says why.
+- **Comics with two dots in a row in the name open**, such as
+  `What If... 001.cbz`.
+- **The junk files Macs hide in a zip are no longer pages.** A comic zipped in
+  Finder showed twice as many pages, half of them broken. Reading progress,
+  bookmarks and chapter marks in those comics move to the right page at the
+  next start.
 - **A series isn't matched to another of the same name without asking.** With a
   ComicVine key, LCS could take the 1988 Wolverine for the 2003 one, or a
   foreign edition for the original, because the right one was an issue short.
