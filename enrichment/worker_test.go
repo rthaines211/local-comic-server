@@ -16,6 +16,8 @@ type fakeVine struct {
 	issues        map[int][]comicvine.Issue
 	searchErr     error
 	volumeErr     error
+	refreshErr    error
+	refreshed     int
 }
 
 func (f *fakeVine) SearchVolumes(name string) ([]comicvine.Volume, error) {
@@ -38,7 +40,14 @@ func (f *fakeVine) GetVolume(id int) (*comicvine.VolumeDetail, error) {
 	return v, nil
 }
 func (f *fakeVine) ListVolumeIssues(id int) ([]comicvine.Issue, error) { return f.issues[id], nil }
-func (f *fakeVine) Available() int                                     { return 999 }
+func (f *fakeVine) RefreshVolumeIssues(id int) ([]comicvine.Issue, error) {
+	f.refreshed++
+	if f.refreshErr != nil {
+		return nil, f.refreshErr
+	}
+	return f.issues[id], nil
+}
+func (f *fakeVine) Available() int { return 999 }
 
 func newWorkerTest(t *testing.T) (*store.Store, *fakeVine, *Worker) {
 	t.Helper()

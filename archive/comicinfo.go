@@ -1,0 +1,88 @@
+package archive
+
+import (
+	"archive/zip"
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"path/filepath"
+	"strings"
+)
+
+// maxComicInfo is the most of a ComicInfo.xml that is read.
+const maxComicInfo = 16 << 20
+
+// ReadComicInfo returns a comic's ComicInfo.xml, nil when it has none. It
+// doesn't unpack the pages, as Open does for a CBR, so it can be asked of
+// every comic in a library.
+func ReadComicInfo(path string) ([]byte, error) {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".cbz":
+		return zipComicInfo(path)
+	case ".cbr":
+		return cbrComicInfo(path)
+	case ".pdf":
+		return nil, nil
+	}
+	r, err := Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer r.Close()
+	return r.ComicInfoXML(), nil
+}
+
+func isComicInfo(name string) bool {
+	return !isMacJunk(name) && strings.EqualFold(filepath.Base(name), "ComicInfo.xml")
+}
+
+func zipComicInfo(path string) ([]byte, error) {
+	zr, err := zip.OpenReader(path)
+	if err != nil {
+		return nil, fmt.Errorf("opening cbz: %w", err)
+	}
+	defer zr.Close()
+	var data []byte
+	for _, f := range zr.File {
+		if !isComicInfo(f.Name) {
+			continue
+		}
+		rc, err := f.Open()
+		if err != nil {
+			continue
+		}
+		// The last one, as OpenCBZ has it.
+		data, _ = io.ReadAll(io.LimitReader(rc, maxComicInfo))
+		rc.Close()
+	}
+	return data, nil
+}
+
+var errFound = errors.New("found")
+
+func cbrComicInfo(path string) ([]byte, error) {
+	var data bytes.Buffer
+	err := walkCBR(path, func(name string, write func(io.Writer) error) error {
+		if !isComicInfo(name) {
+			return nil
+		}
+		if err := write(&limitedBuffer{&data}); err != nil {
+			return fmt.Errorf("reading %s: %w", name, err)
+		}
+		return errFound
+	})
+	if err != nil && !errors.Is(err, errFound) {
+		return nil, err
+	}
+	return data.Bytes(), nil
+}
+
+type limitedBuffer struct{ b *bytes.Buffer }
+
+func (l *limitedBuffer) Write(p []byte) (int, error) {
+	if l.b.Len()+len(p) > maxComicInfo {
+		return 0, errors.New("ComicInfo.xml is too large")
+	}
+	return l.b.Write(p)
+}

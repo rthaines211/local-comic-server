@@ -4,6 +4,17 @@
 
 ### New
 
+- **Titles, summaries and dates from your files.** What the ComicInfo.xml in
+  each comic says shows right after the first scan, with no key and no
+  look-up. A match wins over the file, and what you typed wins over both. A
+  file you tag later is read again on the next scan. A library you already
+  have is read in the background when this version starts. Files are only
+  read, never changed.
+- **New issues of a matched series get their details.** With a ComicVine key,
+  a series is looked up again when a comic lands in it. When ComicVine doesn't
+  have the issue yet, LCS asks again after 1, 2, 4 and 8 days. The match, the
+  other issues and what you typed stay as they are. Issues added before this
+  version are looked up once.
 - **A device keeps the name it gave.** `/devices/seen` showed SpinRack's user
   agent instead of its name after any request that didn't carry
   `X-Device-Name`. LCS uses the list to show which iPads have connected.
@@ -68,6 +79,8 @@
 
 ### Fixed
 
+- An annual in the folder of a regular series no longer gets the title and
+  date of the regular issue with its number from ComicVine.
 - **A comic recovers after a page fails to load.** When a drive or share
   dropped for a moment, an open comic's pages kept failing until LCS was
   restarted. Now LCS opens the comic again for the next page.

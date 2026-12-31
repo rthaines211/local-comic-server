@@ -110,13 +110,18 @@ reading order, and SpinRack turns them right to left when the book says so.
 
 ## Metadata
 
-LCS reads ComicInfo.xml from your files. To look up what each series is, it
-needs one of these:
+LCS reads ComicInfo.xml from your files: writers, publisher and genre from the
+first comic of a series, and the title, summary and date of every comic. What a
+match says wins over the file, and what you typed wins over both. In a very
+large library, or on a slow share, the titles can keep coming in for a while
+after the scan. To look up what each series is, LCS needs one of these:
 
 - **A ComicVine API key** (free, from your ComicVine account). LCS looks each
   series up on ComicVine, matches the clear ones, and lists the ones it isn't
   sure of for you to decide. ComicVine allows about 200 lookups an hour, so a
-  large library takes a while.
+  large library takes a while. A comic that lands in a matched series is looked
+  up after the next scan, and again over two weeks if ComicVine doesn't have it
+  yet.
 - **Your own ComicVine dump** (`localcv_db_path`). It also knows many files by
   their contents. Metron, GCD and a key only add to it. LCS does not ship one.
 

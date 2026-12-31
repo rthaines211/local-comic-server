@@ -170,7 +170,8 @@ func migrate(db *sql.DB) error {
 	);
 	CREATE INDEX IF NOT EXISTS idx_series_annuals_parent ON series_annuals(parent_id);
 
-	-- When an issue came out, read from its file, for issues matching gave no date.
+	-- What an issue's own file says about it (store/file_details.go). It had
+	-- only the date at first, hence the name; more columns are added below.
 	CREATE TABLE IF NOT EXISTS issue_file_dates (
 		issue_id TEXT PRIMARY KEY REFERENCES issues(id) ON DELETE CASCADE,
 		date     TEXT NOT NULL DEFAULT ''
@@ -470,9 +471,21 @@ func migrate(db *sql.DB) error {
 		// The file's size in bytes, 0 = not noted yet. With the name it tells a
 		// comic again after its folder was renamed or moved.
 		"ALTER TABLE issues ADD COLUMN size INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE issue_file_dates ADD COLUMN title TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE issue_file_dates ADD COLUMN summary TEXT NOT NULL DEFAULT ''",
+		// issues.size when the file was read; -1 = only its date was.
+		"ALTER TABLE issue_file_dates ADD COLUMN size INTEGER NOT NULL DEFAULT -1",
+		"ALTER TABLE enrichment_state ADD COLUMN refresh_tries INTEGER NOT NULL DEFAULT 0",
 	}
 	for _, stmt := range alters {
 		db.Exec(stmt) // ignore "duplicate column" errors
+	}
+	// Issues that landed in a matched series before this column existed were
+	// never looked up. Added once, so this runs once.
+	if _, err := db.Exec("ALTER TABLE enrichment_state ADD COLUMN refresh_at INTEGER NOT NULL DEFAULT 0"); err == nil {
+		if err := refreshOldMatches(db); err != nil {
+			return err
+		}
 	}
 	db.Exec("UPDATE series SET created_at = '1970-01-01 00:00:00' WHERE created_at IS NULL")
 	db.Exec("UPDATE series_match SET confirmed_by = 'human' WHERE state = 'confirmed' AND confirmed_by = ''")
