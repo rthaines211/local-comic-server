@@ -56,7 +56,7 @@ func zipComicInfo(path string) ([]byte, error) {
 		}
 		// The last one, as OpenCBZ has it.
 		var b bytes.Buffer
-		_, err = io.Copy(&limitedBuffer{b: &b, max: maxComicInfo}, rc)
+		_, err = io.Copy(&limitedBuffer{&b}, rc)
 		rc.Close()
 		if err != nil {
 			return nil, fmt.Errorf("reading %s: %w", f.Name, err)
@@ -74,7 +74,7 @@ func cbrComicInfo(path string) ([]byte, error) {
 		if !isComicInfo(name) {
 			return nil
 		}
-		if err := write(&limitedBuffer{b: &data, max: maxComicInfo}); err != nil {
+		if err := write(&limitedBuffer{&data}); err != nil {
 			return fmt.Errorf("reading %s: %w", name, err)
 		}
 		return errFound
@@ -85,17 +85,11 @@ func cbrComicInfo(path string) ([]byte, error) {
 	return data.Bytes(), nil
 }
 
-// limitedBuffer fails once it would hold more than max.
-type limitedBuffer struct {
-	b    *bytes.Buffer
-	max  int
-	full bool
-}
+type limitedBuffer struct{ b *bytes.Buffer }
 
 func (l *limitedBuffer) Write(p []byte) (int, error) {
-	if l.b.Len()+len(p) > l.max {
-		l.full = true
-		return 0, errors.New("too large")
+	if l.b.Len()+len(p) > maxComicInfo {
+		return 0, errors.New("ComicInfo.xml is too large")
 	}
 	return l.b.Write(p)
 }

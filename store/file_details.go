@@ -132,6 +132,7 @@ func (s *Store) SaveFileDetails(seriesID, first string, details map[string]FileD
 	}
 	defer tx.Rollback()
 	changed, renumbered := false, false
+	rest := map[string]FileDetails{} // of the comics after the first
 	for id, d := range details {
 		genre := strings.Join(d.Genres, ", ")
 		var was FileDetails
@@ -162,6 +163,8 @@ func (s *Store) SaveFileDetails(seriesID, first string, details map[string]FileD
 				return err
 			}
 			changed = changed || fresh
+		} else if d.Writer != "" || d.Penciller != "" || d.Publisher != "" {
+			rest[id] = d
 		}
 		if _, err := tx.Exec(`INSERT INTO issue_file_dates (issue_id, title, summary, date, number, genre, problem, size, mtime)
 			SELECT id, ?, ?, ?, ?, ?, ?, size, mtime FROM issues WHERE id = ?
@@ -171,7 +174,11 @@ func (s *Store) SaveFileDetails(seriesID, first string, details map[string]FileD
 			return err
 		}
 	}
-	if changed {
+	filled, err := fillFromNextTx(tx, seriesID, rest)
+	if err != nil {
+		return err
+	}
+	if changed || filled {
 		if err := touchTx(tx, seriesID); err != nil {
 			return err
 		}
@@ -182,6 +189,55 @@ func (s *Store) SaveFileDetails(seriesID, first string, details map[string]FileD
 		}
 	}
 	return tx.Commit()
+}
+
+// fillFromNextTx gives a series the writer, artist and publisher that its first
+// comic doesn't have (or can't tell: it is damaged), each from the first of the
+// others that does. What someone typed stays, also when it is nothing.
+func fillFromNextTx(tx *sql.Tx, seriesID string, details map[string]FileDetails) (changed bool, err error) {
+	if len(details) == 0 {
+		return false, nil
+	}
+	var writer, penciller, publisher string
+	err = tx.QueryRow(`SELECT COALESCE(writer, ''), COALESCE(penciller, ''), COALESCE(publisher, '') FROM series WHERE id = ?`,
+		seriesID).Scan(&writer, &penciller, &publisher)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	typed, err := typedInTx(tx, seriesID)
+	if err != nil {
+		return false, err
+	}
+	rows, err := tx.Query(`SELECT id FROM issues WHERE series_id = ? ORDER BY position`, seriesID)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	fill := func(is *string, says, typedAs string) {
+		if *is == "" && says != "" && !typed(typedAs) {
+			*is, changed = says, true
+		}
+	}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return false, err
+		}
+		if d, ok := details[id]; ok {
+			fill(&writer, d.Writer, "creators")
+			fill(&penciller, d.Penciller, "creators")
+			fill(&publisher, d.Publisher, "publisher")
+		}
+	}
+	if err := rows.Err(); err != nil || !changed {
+		return false, err
+	}
+	rows.Close()
+	_, err = tx.Exec(`UPDATE series SET writer = ?, penciller = ?, publisher = ? WHERE id = ?`, writer, penciller, publisher, seriesID)
+	return true, err
 }
 
 // takeFileDetailsTx gives a series what its first comic says now. What someone

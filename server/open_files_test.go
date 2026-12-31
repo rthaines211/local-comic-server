@@ -100,7 +100,7 @@ func TestFirstCoverIsSmall(t *testing.T) {
 			if !bytes.Equal(first.Body.Bytes(), second.Body.Bytes()) {
 				t.Errorf("%s: %d bytes, then %d", path, first.Body.Len(), second.Body.Len())
 			}
-			if c, err := jpeg.DecodeConfig(first.Body); err != nil || c.Width != thumbnailWidth || c.Height != 400 {
+			if c, err := jpeg.DecodeConfig(first.Body); err != nil || c.Width != coverWidth || c.Height != 933 {
 				t.Errorf("%s: %v %v", path, c, err)
 			}
 		}

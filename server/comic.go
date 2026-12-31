@@ -119,6 +119,7 @@ func (s *Server) readComicInfo(id string) (*metadata.ComicInfo, error) {
 		log.Printf("comic info: %s: %v", filepath.Base(absPath), err)
 		info = &metadata.ComicInfo{}
 	}
+	ownBookmarks(absPath, info)
 	// Never the details' own count: a reader shows this many pages, and a wrong
 	// one would hide the last ones or add empty ones.
 	info.PageCount = pageCount
@@ -236,7 +237,12 @@ func (s *Server) HandleDownloadComic(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) HandleComicCover(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	if s.serveSavedCover(w, r, "comic_"+id) {
+	stamp := ""
+	if s.Store != nil {
+		f := s.Store.IssueStamp(id)
+		stamp = noteStamp(f.Size, f.MTime)
+	}
+	if s.serveSavedCover(w, r, "comic_"+id, stamp, func() { s.Covers.ask(id) }) {
 		return
 	}
 	absPath, err := s.resolveComicPath(id)
@@ -244,7 +250,7 @@ func (s *Server) HandleComicCover(w http.ResponseWriter, r *http.Request) {
 		s.writeNotFound(w, id, err)
 		return
 	}
-	s.serveNewCover(w, r, "comic_"+id, absPath)
+	s.serveNewCover(w, r, "comic_"+id, absPath, func() (coverPicture, error) { return comicCover(absPath) })
 }
 
 func (s *Server) HandleRenameComic(w http.ResponseWriter, r *http.Request) {

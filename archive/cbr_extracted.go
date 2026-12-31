@@ -393,7 +393,7 @@ func dirSize(path string) int64 {
 // extractMarkerVersion starts the .extracted marker's content; the size and time
 // of the file follow. Bump it when the
 // extracted layout or page order changes so old extractions are redone.
-const extractMarkerVersion = "v5-avif"
+const extractMarkerVersion = "v6-cover-first"
 
 // extractionCurrent reports whether extractDir holds a finished extraction with
 // this stamp. Any other is removed so it can be redone cleanly.

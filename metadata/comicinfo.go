@@ -38,6 +38,10 @@ type ComicInfo struct {
 
 	// ReadingDirection is "rtl" when the book itself says so (an ePUB can).
 	ReadingDirection string `xml:"-" json:"reading_direction,omitempty"`
+
+	// RightToLeft is what a manga's details say. It isn't sent: SpinRack asks
+	// for ReadingDirection.
+	RightToLeft bool `xml:"-" json:"-"`
 }
 
 // ParseComicInfo reads a ComicInfo.xml for showing. It takes what it can: a
@@ -59,6 +63,7 @@ func ParseComicInfo(data []byte) (*ComicInfo, error) {
 		Month     string `xml:"Month"`
 		Day       string `xml:"Day"`
 		PageCount string `xml:"PageCount"`
+		Manga     string `xml:"Manga"`
 		Pages     []struct {
 			Image    string `xml:"Image,attr"`
 			Bookmark string `xml:"Bookmark,attr"`
@@ -74,6 +79,7 @@ func ParseComicInfo(data []byte) (*ComicInfo, error) {
 	info := doc.ComicInfo
 	info.Year, info.Month, info.Day = number(doc.Year), number(doc.Month), number(doc.Day)
 	info.PageCount = number(doc.PageCount)
+	info.RightToLeft = strings.EqualFold(strings.TrimSpace(doc.Manga), "YesAndRightToLeft")
 	for _, p := range doc.Pages {
 		if p.Bookmark == "" {
 			continue

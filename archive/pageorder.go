@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -57,9 +58,48 @@ func PageOrderMap(names []string) []int {
 	return pageMap(names, func(a, b string) bool { return a < b })
 }
 
-// JunkPageMap is PageOrderMap from the later numbering: already in PageLess
-// order, but with a Mac's junk files counted as pages.
-func JunkPageMap(names []string) []int { return pageMap(names, PageLess) }
+// JunkPageMap is PageOrderMap from the later numbering: in natural order, but
+// with a Mac's junk files counted as pages.
+func JunkPageMap(names []string) []int { return pageMap(names, pageLessByName) }
+
+// CoverPageMap is PageOrderMap from the numbering after that: without the junk,
+// but with a page named cover where its name put it.
+func CoverPageMap(names []string) []int {
+	return pageMap(slices.DeleteFunc(slices.Clone(names), isMacJunk), pageLessByName)
+}
+
+// OldPageMap is CoverPageMap for the comic at path, of any format. It is for
+// page numbers from outside, such as the bookmarks in a ComicInfo.xml, which
+// were written by programs that go by the name.
+func OldPageMap(path string) ([]int, error) {
+	var names []string
+	add := func(n string) {
+		if isImageName(n) {
+			names = append(names, n)
+		}
+	}
+	switch formatOf(path) {
+	case isPDF, isEPUB, unknown:
+		return nil, nil
+	case isZip:
+		zr, err := zip.OpenReader(path)
+		if err != nil {
+			return nil, err
+		}
+		defer zr.Close()
+		for _, f := range zr.File {
+			add(f.Name)
+		}
+	default:
+		if err := walkCBR(path, func(name string, _ func(io.Writer) error) error {
+			add(name)
+			return nil
+		}); err != nil {
+			return nil, err
+		}
+	}
+	return CoverPageMap(names), nil
+}
 
 func pageMap(names []string, oldLess func(a, b string) bool) []int {
 	newPos := make([]int, len(names)) // entry index -> new page index

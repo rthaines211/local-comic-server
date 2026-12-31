@@ -60,6 +60,7 @@ func (s *Server) detectCandidates(id string, exemplarPage *int) []metadata.Candi
 	info, _ := metadata.ParseComicInfo(cached.reader.ComicInfoXML())
 	names := cached.reader.PageNames()
 	cached.mu.RUnlock()
+	ownBookmarks(absPath, info)
 
 	var primary []metadata.Candidate
 	if info != nil && len(info.Chapters) > 0 {
@@ -128,6 +129,7 @@ func (s *Server) HandleDetectChapters(w http.ResponseWriter, r *http.Request) {
 	pageNames := cached.reader.PageNames()
 	pageCount := cached.reader.PageCount()
 	cached.mu.RUnlock()
+	ownBookmarks(absPath, info)
 
 	var structuralCands []metadata.Candidate
 	if info != nil && len(info.Chapters) > 0 {

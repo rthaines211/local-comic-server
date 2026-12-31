@@ -260,7 +260,7 @@ func inspectUnpacked(path string) ([]byte, error) {
 		case isComicInfo(name) && !hasInfo:
 			var b bytes.Buffer
 			hasInfo = true
-			if write(&limitedBuffer{b: &b, max: maxComicInfo}) == nil {
+			if write(&limitedBuffer{&b}) == nil {
 				info = b.Bytes()
 			}
 		case isImageName(name) && !isMacJunk(name):

@@ -435,7 +435,7 @@ func TestReadFirstComic(t *testing.T) {
 	comic := filepath.Join(dir, "Batman 001.cbz")
 	createTestCBZ(t, comic, "Tom King", "David Finch", "001")
 
-	r := readFirstComic(comic)
+	r := readFirstComic(comic, "")
 	if !r.ok {
 		t.Fatal("expected ok=true for a valid archive")
 	}
@@ -449,7 +449,7 @@ func TestReadFirstComic(t *testing.T) {
 	// A non-archive file must report ok=false (drive/corruption signal).
 	bad := filepath.Join(dir, "bad.cbz")
 	os.WriteFile(bad, []byte("not a zip"), 0644)
-	if readFirstComic(bad).ok {
+	if readFirstComic(bad, "").ok {
 		t.Error("expected ok=false for an unreadable archive")
 	}
 }

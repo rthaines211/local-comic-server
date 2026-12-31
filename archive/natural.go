@@ -1,5 +1,11 @@
 package archive
 
+import (
+	"path"
+	"regexp"
+	"strings"
+)
+
 // NaturalLess compares two strings with embedded digit runs treated as
 // numbers (case-insensitive), so "2.cbz" sorts before "10.cbz".
 func NaturalLess(a, b string) bool {
@@ -61,10 +67,34 @@ func trimLeadingZeros(s string) string {
 }
 
 // PageLess is the page order: NaturalLess, with byte order breaking ties
-// (names equal ignoring case) so the order is total and stable.
+// (names equal ignoring case) so the order is total and stable. A page named
+// cover goes before the ones beside it: by its letter it would be the last.
 func PageLess(a, b string) bool {
+	return pageLessByName(pageKey(a), pageKey(b))
+}
+
+// pageLessByName is PageLess as it was when a page named cover went by its name.
+func pageLessByName(a, b string) bool {
 	if NaturalLess(a, b) {
 		return true
 	}
 	return !NaturalLess(b, a) && a < b
+}
+
+// "cover", "Saga 001 - Cover", "front_cover", but not "back cover" (which keeps
+// its place, by the "back") and not "discover".
+var coverNameRe = regexp.MustCompile(`(?i)(?:^|[^\pL])((?:front[ ._-]?)?cover)$`)
+
+// pageKey is what a page is sorted by: its name, with a mark that sorts before
+// everything else in front of a "cover" at the end. So it only goes before pages
+// in its own folder whose names start the same way.
+func pageKey(name string) string {
+	stem := strings.TrimSuffix(name, path.Ext(name))
+	base := strings.LastIndexAny(stem, `/\`) + 1
+	m := coverNameRe.FindStringSubmatchIndex(stem[base:])
+	if m == nil {
+		return name
+	}
+	at := base + m[2]
+	return name[:at] + "\x00" + name[at:]
 }

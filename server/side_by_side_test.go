@@ -169,11 +169,11 @@ func TestLargeComicsTakeTurns(t *testing.T) {
 // slowDisk makes the first comic of each series take a while.
 func slowDisk(t *testing.T, wait time.Duration) {
 	t.Helper()
-	old := readFront
-	t.Cleanup(func() { readFront = old })
-	readFront = func(path string) (archive.Front, error) {
+	old := openFront
+	t.Cleanup(func() { openFront = old })
+	openFront = func(path string, n int) (archive.Reader, error) {
 		time.Sleep(wait)
-		return old(path)
+		return old(path, n)
 	}
 }
 
@@ -260,14 +260,14 @@ func TestScanReadsAgainWhatFailedAhead(t *testing.T) {
 	for i := range 12 {
 		tagged(t, root, fmt.Sprintf("Series %02d/x 001.cbz", i), "")
 	}
-	old := readFront
-	defer func() { readFront = old }()
+	old := openFront
+	defer func() { openFront = old }()
 	var failed sync.Map
-	readFront = func(path string) (archive.Front, error) {
+	openFront = func(path string, n int) (archive.Reader, error) {
 		if _, again := failed.LoadOrStore(path, true); !again {
-			return archive.Front{}, errors.New("away")
+			return nil, errors.New("away")
 		}
-		return old(path)
+		return old(path, n)
 	}
 	srv := newTestServer(t)
 	if snap := mustScan(t, srv, root); snap.WarningCount > 0 {

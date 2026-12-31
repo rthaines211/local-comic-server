@@ -1,53 +1,80 @@
 package archive
 
 import (
+	"archive/tar"
 	"bytes"
-	"errors"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
-// ReadFront gives what Open does, and unpacks nothing.
-func TestReadFront(t *testing.T) {
-	unpacked, odd := t.TempDir(), filepath.Join(t.TempDir(), "odd.cbr")
-	os.WriteFile(odd, rar4([2]string{"B/3.jpg", "three"}, [2]string{"B/2.jpg", "two"},
-		[2]string{"__MACOSX/B/._1.jpg", "junk"}, [2]string{"B/ComicInfo.xml", "<ComicInfo/>"},
-		[2]string{"B/1.jpg", "one"}, [2]string{"B/10.jpg", "ten"}), 0o644)
-	for _, path := range []string{odd, "testdata/test.cbz", "testdata/rar5.cbr", "testdata/rar5-solid.cbr",
-		"testdata/solid.cb7", "testdata/ustar.cbt", "testdata/v7.cbt", "testdata/epub/kcc.epub"} {
-		useCBRCache(t, unpacked)
-		front, err := ReadFront(path)
-		if err != nil || front.PageErr != nil {
-			t.Fatalf("%s: %v, %v", path, err, front.PageErr)
-		}
-		if left, _ := os.ReadDir(unpacked); len(left) > 0 {
-			t.Fatalf("%s left %v", path, left)
-		}
-		useCBRCache(t, "")
-		r, err := Open(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		rc, _, err := r.PageAt(0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		page, _ := io.ReadAll(rc)
-		rc.Close()
-		if !bytes.Equal(front.Page, page) || !bytes.Equal(front.ComicInfo, r.ComicInfoXML()) {
-			t.Errorf("%s: %d bytes, details %q; Open has %d and %q", path, len(front.Page), front.ComicInfo, len(page), r.ComicInfoXML())
-		}
-		r.Close()
+func TestOpenFront(t *testing.T) {
+	cache := t.TempDir()
+	SetCBRCacheDir(cache)
+	defer SetCBRCacheDir("")
+	p := filepath.Join(t.TempDir(), "a.cbt")
+	f, _ := os.Create(p)
+	tw := tar.NewWriter(f)
+	for _, n := range []string{"3.jpg", "2.jpg", "ComicInfo.xml", "4.jpg", "cover.jpg", "._1.jpg", "1.png"} {
+		tw.WriteHeader(&tar.Header{Name: n, Size: int64(len(n)), Mode: 0o644, Typeflag: tar.TypeReg})
+		tw.Write([]byte(n))
+	}
+	tw.Close()
+	f.Close()
+
+	r, err := OpenFront(p, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := r.PageNames(); !slices.Equal(got, []string{"cover.jpg", "1.png", "2.jpg"}) || r.PageCount() != 3 {
+		t.Errorf("pages %v", got)
+	}
+	rc, kind, err := r.PageAt(1)
+	if err != nil || kind != "image/png" {
+		t.Fatalf("%s, %v", kind, err)
+	}
+	if b, _ := io.ReadAll(rc); string(b) != "1.png" || string(r.ComicInfoXML()) != "ComicInfo.xml" {
+		t.Errorf("page %q, info %q", b, r.ComicInfoXML())
+	}
+	if _, _, err := r.PageAt(3); err == nil {
+		t.Error("a page past the front")
+	}
+	if left, _ := os.ReadDir(cache); len(left) > 0 {
+		t.Error("unpacked to disk")
+	}
+	if _, err := OpenFront(filepath.Join(t.TempDir(), "none.cbr"), 3); err == nil {
+		t.Error("opened nothing")
 	}
 }
 
-func TestReadFrontRefused(t *testing.T) {
-	useCBRCache(t, t.TempDir())
-	for _, name := range []string{"rar5-locked.cbr", "rar5-locked-files.cbr", "locked.cb7"} {
-		if f, err := ReadFront("testdata/" + name); err == nil && f.PageErr == nil {
-			t.Errorf("%s: %d bytes", name, len(f.Page))
+// The front of every kind of comic is what Open gives, and nothing is unpacked.
+func TestOpenFrontIsLikeOpen(t *testing.T) {
+	unpacked := t.TempDir()
+	for _, name := range []string{"test.cbz", "rar5.cbr", "rar5-solid.cbr", "solid.cb7", "ustar.cbt", "v7.cbt", "epub/kcc.epub"} {
+		first := func(open func(string) (Reader, error)) (page, info []byte) {
+			r, err := open("testdata/" + name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer r.Close()
+			rc, _, err := r.PageAt(0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer rc.Close()
+			page, _ = io.ReadAll(rc)
+			return page, r.ComicInfoXML()
+		}
+		useCBRCache(t, unpacked)
+		page, info := first(func(p string) (Reader, error) { return OpenFront(p, 2) })
+		if left, _ := os.ReadDir(unpacked); len(left) > 0 {
+			t.Fatalf("%s left %v", name, left)
+		}
+		useCBRCache(t, "")
+		if p, i := first(Open); !bytes.Equal(page, p) || !bytes.Equal(info, i) {
+			t.Errorf("%s: %d bytes, details %q; Open has %d and %q", name, len(page), info, len(p), i)
 		}
 	}
 	b, err := os.ReadFile("testdata/rar5.cbr")
@@ -56,13 +83,7 @@ func TestReadFrontRefused(t *testing.T) {
 	}
 	cut := filepath.Join(t.TempDir(), "cut.cbr")
 	os.WriteFile(cut, b[:len(b)/2], 0o644)
-	if _, err := ReadFront(cut); err == nil {
+	if _, err := OpenFront(cut, 2); err == nil {
 		t.Error("half a RAR 5 opened")
-	}
-	old := maxFrontPage
-	defer func() { maxFrontPage = old }()
-	maxFrontPage = 10
-	if f, err := ReadFront("testdata/rar5.cbr"); err != nil || !errors.Is(f.PageErr, ErrTooLarge) || f.Page != nil {
-		t.Errorf("a page that is too large: %v, %v", err, f.PageErr)
 	}
 }

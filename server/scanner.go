@@ -1,7 +1,6 @@
 package server
 
 import (
-	"bytes"
 	"cmp"
 	"errors"
 	"fmt"
@@ -520,6 +519,7 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		return best
 	}
 
+	coverFile := func(seriesID string) string { return filepath.Join(coverDir, "series_"+seriesID+".jpg") }
 	isLost := func(e seriesEntry) bool { return lost[e.root] || lost[placeOf(e.comicsDir())] }
 	// unread reports whether the first comic of a series without details has to
 	// be read (again). When it was read and is the same file, it has none.
@@ -568,7 +568,7 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		}
 		return func() comicRead {
 			defer takeTurn(first)()
-			r := readFirstComic(first)
+			r := readFirstComic(first, coverFile(id))
 			if !r.ok {
 				return r
 			}
@@ -671,7 +671,7 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		firstPath := first.path()
 		read, _ := ahead.take(turn)
 		if !read.ok || read.path != firstPath {
-			read = readFirstComic(firstPath)
+			read = readFirstComic(firstPath, coverFile(seriesID))
 		}
 		m, ok := read.details, read.ok
 		if !ok && fileReads(firstPath) {
@@ -712,7 +712,7 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		}
 
 		if len(read.cover) > 0 && coverDir != "" {
-			if err := saveWhole(filepath.Join(coverDir, "series_"+seriesID+".jpg"), read.cover); err != nil {
+			if err := saveWhole(coverFile(seriesID), read.cover); err != nil {
 				log.Printf("scanner: saving the cover of %s: %v", seriesID, err)
 			}
 		}
@@ -836,6 +836,11 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		}
 		if err := st.ForgetRemoved(time.Now()); err != nil {
 			log.Printf("scanner: forgetting old series: %v", err)
+		}
+		if n, err := cleanCovers(st, coverDir); err != nil {
+			log.Printf("scanner: removing old covers: %v", err)
+		} else if n > 0 {
+			log.Printf("scanner: removed %d pictures of comics that left", n)
 		}
 	}
 
@@ -1226,76 +1231,75 @@ type comicRead struct {
 	ok      bool // false when it couldn't be opened: it is damaged, or its drive is gone
 	details issueMetadata
 	number  string            // by its details
-	cover   []byte            // small, nil when it has no page that can be shown
+	cover   []byte            // for the series, nil when it has one or this comic gives none
 	numbers map[string]string // of the series' other new comics whose names don't say, by path
 }
 
-// readFront is archive.ReadFront; a var so a test can be a slow disk.
-var readFront = archive.ReadFront
+// openFront is archive.OpenFront; a var so a test can be a slow disk.
+var openFront = archive.OpenFront
 
-// readFirstComic opens a comic once for its details and its cover. It keeps
-// nothing on disk. Bounded by scanTimeoutFor.
-func readFirstComic(comicPath string) comicRead {
+// readFirstComic opens a comic once for its details and, unless there is a file
+// at coverPath, for the series' cover. It keeps nothing on disk. Bounded by
+// scanTimeoutFor.
+func readFirstComic(comicPath, coverPath string) comicRead {
 	if archive.IsPDF(comicPath) {
 		archive.PreparePDF() // slow once; not this file's fault, so not on its clock
 	}
-	type result struct {
-		archive.Front
-		err error
-	}
-	ch := make(chan result, 1)
+	ch := make(chan comicRead, 1)
 	go func() {
-		front, err := readFront(comicPath)
-		ch <- result{front, err}
+		read := comicRead{path: comicPath}
+		defer func() { ch <- read }()
+		stamp := comicStamp(comicPath) // before it is read
+		ar, err := openFront(comicPath, coverPages+nextPages)
+		if errors.Is(err, archive.ErrPDF) {
+			// The drive is fine, this PDF isn't: a folder of locked PDFs
+			// must not look like an unplugged drive and abort the scan.
+			log.Printf("scanner: %s: %v", comicPath, err)
+			read.ok = true
+			return
+		}
+		if err != nil {
+			return
+		}
+		defer ar.Close()
+		read.ok = true
+		if info, err := metadata.ParseComicInfo(ar.ComicInfoXML()); err == nil {
+			read.number = info.Number
+			read.details = issueMetadata{
+				Writer:    info.Writer,
+				Penciller: info.Penciller,
+				Publisher: metadata.CanonicalPublisher(info.Publisher),
+				Genre:     info.Genre,
+				Year:      info.Year,
+			}
+		}
+		// CoverKeeper sees to the rest after the scan: a cover from another file
+		// than this one, and a series whose first comic gives none.
+		if _, have := noteOf(coverPath); have {
+			return
+		}
+		src := coverSourceOf(comicPath, ar)
+		src.decoding = scanDecoding
+		cover, err := makeCover(src)
+		if !cover.made {
+			log.Printf("scanner: no cover from %s: %v", comicPath, err)
+			return
+		}
+		read.cover = withNote(cover.data, coverNote(stamp))
 	}()
-	read := comicRead{path: comicPath}
 	timeout := scanTimeoutFor(comicPath)
-	var front result
 	select {
-	case front = <-ch:
+	case read := <-ch:
+		return read
 	case <-time.After(timeout):
 		log.Printf("scanner: timeout reading %s (>%s), skipping", comicPath, timeout)
-		return read
+		return comicRead{path: comicPath}
 	}
-	if errors.Is(front.err, archive.ErrPDF) {
-		// The drive is fine, this PDF isn't: a folder of locked PDFs
-		// must not look like an unplugged drive and abort the scan.
-		log.Printf("scanner: %s: %v", comicPath, front.err)
-		read.ok = true
-		return read
-	}
-	if front.err != nil {
-		return read
-	}
-	read.ok = true
-	if info, err := metadata.ParseComicInfo(front.ComicInfo); err == nil {
-		read.number = info.Number
-		read.details = issueMetadata{
-			Writer:    info.Writer,
-			Penciller: info.Penciller,
-			Publisher: metadata.CanonicalPublisher(info.Publisher),
-			Genre:     info.Genre,
-			Year:      info.Year,
-		}
-	}
-	if front.PageErr != nil {
-		log.Printf("scanner: failed to read page 0 from %s: %v", comicPath, front.PageErr)
-		return read
-	}
-	thumbnailSlots <- struct{}{}
-	defer func() { <-thumbnailSlots }()
-	cover, err := thumbnail(bytes.NewReader(front.Page))
-	if err != nil {
-		log.Printf("scanner: failed to generate thumbnail for %s: %v", comicPath, err)
-		return read
-	}
-	read.cover = cover
-	return read
 }
 
-// thumbnailSlots leaves half the processor to who is reading while a scan makes
+// scanDecoding leaves half the processor to who is reading while a scan makes
 // covers, and bounds the memory for whole pages.
-var thumbnailSlots = make(chan struct{}, min(4, max(1, runtime.NumCPU()/2)))
+var scanDecoding = make(chan struct{}, min(4, max(1, runtime.NumCPU()/2)))
 
 type issueMetadata struct {
 	Writer    string
