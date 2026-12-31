@@ -288,6 +288,10 @@
 - **More volume folders join their series.** Band 2, Tomo 1, Libro 2, T01,
   Book 3 and Chapter 5 do what Volume 1 did. One you matched to another book, or
   named yourself, stays apart.
+- **Who is reading what.** `GET /now` tells LCS's menu bar which comic and page
+  each device is on, how many series each folder has, the newest ones, and the
+  pages read on each of the last seven days. It goes by the pages a device
+  saves, so a comic read in SpinRack's private reading isn't in it.
 
 ### Fixed
 

@@ -143,6 +143,7 @@ func (s *Server) HandlePutReading(w http.ResponseWriter, r *http.Request) {
 		writeInternalError(w, err)
 		return
 	}
+	s.noteDeviceReading(r, id, req)
 	for _, bm := range req.Bookmarks {
 		if err := s.Store.AddBookmark(store.Bookmark{ComicID: id, PageNum: bm.PageNum, Note: bm.Note}); err != nil {
 			writeInternalError(w, err)
