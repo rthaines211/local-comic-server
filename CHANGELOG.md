@@ -4,6 +4,16 @@
 
 ### New
 
+- **Undo a rename.** The last batch of new names (one comic, a folder, a file
+  name pattern, or organizing the library) can be put back in one go: on the
+  admin console's Organize page, or by an app with `POST /renames/undo`. Reading
+  places, bookmarks, matches and typed names go along. A name that something else
+  has by now is left alone, and you can try that one again. LCS keeps the last 20
+  batches.
+- **Series in publisher folders can be renamed.** "Marvel/Saga" gets a new folder
+  name, file names from your pattern, and organizing, like any other. The series
+  in folders inside it keep everything too. A folder you added to LCS yourself, or
+  that has one inside it, is never renamed.
 - **Details from Mylar's series.json.** A folder with one shows its name, year,
   publisher and description without a ComicVine key. What you typed and what a
   match says still come first, and so does the publisher in the comics' own
@@ -169,6 +179,20 @@
 
 ### Fixed
 
+- **A rename that is cut off is made good.** When LCS or the computer stopped
+  between the disk and the library, the comic came back as a new one without its
+  reading place. LCS now writes down each rename first, and finishes it at the
+  next start.
+- **A typed ending is understood.** "Saga 001.cbz" became "Saga 001.cbz.cbz".
+- **No names a network drive can't store.** File name patterns and organizing
+  replace signs such as `:` and `?` ("Batman: Year One" is "Batman - Year One").
+  A name you type with one is refused, with the reason. So are names Windows keeps
+  for itself, and folders that end with a dot.
+- **A comic is checked before it replaces the old one.** With writing on, LCS
+  reads the comic with its new details back and compares every page. When
+  something is off, or another app changed the comic meanwhile, the original stays
+  as it was. A comment in the file is kept too.
+- **A full disk or a read-only folder is named** when a rename can't be done.
 - **Series with common names can be matched.** ComicVine knows 72 series named
   just "Batman", and LCS looked at 30 of what it found, so DC's of 2016 was
   never offered. It now looks at 100, for the same one lookup. When you search

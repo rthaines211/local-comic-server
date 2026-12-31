@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/rthaines211/gutter-server/rename"
@@ -36,6 +37,23 @@ const (
 	listed      Refusal = "LCS still lists another comic under that name. Scan your comics and try again."
 	addedFolder Refusal = "You added this folder, or one inside it, to LCS as a comics folder, so LCS doesn't rename it."
 )
+
+const (
+	diskFull   Refusal = "The disk is full, so nothing was renamed. Make some room and try again."
+	notAllowed Refusal = "LCS isn't allowed to change names in that folder. Check who can write to it."
+)
+
+// plain gives the errors a person can do something about in their words. The
+// name on disk and the library are as they were.
+func plain(err error) error {
+	switch {
+	case errors.Is(err, syscall.ENOSPC), errors.Is(err, syscall.EDQUOT), store.DiskFull(err):
+		return diskFull
+	case errors.Is(err, fs.ErrPermission), errors.Is(err, syscall.EROFS):
+		return notAllowed
+	}
+	return err
+}
 
 var osRename = os.Rename // tests make it fail
 
@@ -174,12 +192,12 @@ func (b *Batch) file(id string, f store.ComicFile, seriesID, filename string) (s
 	}
 	n, err := b.begin(store.Rename{Root: root, Was: was, Now: now})
 	if err != nil {
-		return "", err
+		return "", plain(err)
 	}
 	if err := do(b.st, n, was, now, "", func() error {
 		return b.st.FinishComicRename(store.ComicRename{Rename: n, Old: id, New: newID, Filename: filename, Series: seriesID})
 	}); err != nil {
-		return "", err
+		return "", plain(err)
 	}
 	forgetPictures(b.coverDir, id, newID)
 	log.Printf("moves: %s is %s now", was, now)
@@ -219,10 +237,10 @@ func (b *Batch) Folder(seriesID, name string) (newID, newName string, err error)
 	}
 	n, err := b.begin(store.Rename{IsFolder: true, Root: root, Was: was, Now: now})
 	if err != nil {
-		return "", "", err
+		return "", "", plain(err)
 	}
 	if err := do(b.st, n, was, now, "", func() error { return b.st.FinishFolderRename(n, false, plan) }); err != nil {
-		return "", "", err
+		return "", "", plain(err)
 	}
 	movePictures(b.coverDir, plan)
 	log.Printf("moves: %s is %s now", was, now)
@@ -308,7 +326,7 @@ func Undo(st *store.Store, coverDir string, batch int64) (Report, error) {
 		}
 	}
 	for _, r := range list {
-		err := undo(st, coverDir, r)
+		err := plain(undo(st, coverDir, r))
 		var no Refusal
 		switch {
 		case err == nil:

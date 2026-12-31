@@ -7,12 +7,20 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/mattn/go-sqlite3"
 )
 
 // A rename changes the disk first and the rows after, and a crash can come in
 // between. So each is written down before it starts (RenameDoing) and struck off
 // in the transaction that moves the rows. What stays is what an undo needs. The
 // moves package does the disk's half.
+
+// DiskFull reports whether err says that the library file's disk is full.
+func DiskFull(err error) bool {
+	var e sqlite3.Error
+	return errors.As(err, &e) && e.Code == sqlite3.ErrFull
+}
 
 const renamesSchema = `
 	-- One press of a button: a comic, a folder, a pattern or an organize run.
@@ -284,6 +292,7 @@ type FolderRename struct {
 type SeriesInFolder struct {
 	RenamedSeries
 	Folder string // series.folder_path
+	was    string // before
 	Cover  string // series.cover_path, "" keeps it
 }
 
@@ -312,7 +321,7 @@ func (s *Store) PlanFolderRename(root, was, now string, record []RenamedSeries) 
 	own := "" // the id of the series whose folder it is
 	for i := range inside {
 		sr := &inside[i]
-		in := SeriesInFolder{Folder: moved(sr.FolderPath)}
+		in := SeriesInFolder{Folder: moved(sr.FolderPath), was: sr.FolderPath}
 		in.WasID, in.WasName = sr.ID, sr.Name
 		in.NowID, in.NowName = sr.ID, sr.Name
 		// Capitals or signs alone don't change it, and it can have an older id.
@@ -383,7 +392,7 @@ func (s *Store) PlanFolderRename(root, was, now string, record []RenamedSeries) 
 
 // seriesBelow lists the series whose folder is dir or inside it.
 func (s *Store) seriesBelow(dir string) ([]Series, error) {
-	rows, err := s.db.Query(`SELECT id, name, folder_path, COALESCE(cover_path, '') FROM series
+	rows, err := s.db.Query(`SELECT id, name, folder_name, folder_path, COALESCE(cover_path, '') FROM series
 		WHERE folder_path = ?1 OR substr(folder_path, 1, length(?1) + 1) = ?1 || ?2`, dir, string(filepath.Separator))
 	if err != nil {
 		return nil, err
@@ -392,7 +401,7 @@ func (s *Store) seriesBelow(dir string) ([]Series, error) {
 	var out []Series
 	for rows.Next() {
 		var sr Series
-		if err := rows.Scan(&sr.ID, &sr.Name, &sr.FolderPath, &sr.CoverPath); err != nil {
+		if err := rows.Scan(&sr.ID, &sr.Name, &sr.FolderName, &sr.FolderPath, &sr.CoverPath); err != nil {
 			return nil, err
 		}
 		out = append(out, sr)
@@ -479,6 +488,13 @@ func (s *Store) FinishFolderRename(rename int64, undo bool, plan FolderRename) e
 			return err
 		}
 		if _, err := tx.Exec(`UPDATE series SET updated_at = CURRENT_TIMESTAMP WHERE id = (SELECT series_id FROM issues WHERE id = ?)`, p.New); err != nil {
+			return err
+		}
+	}
+	// A drive on a folder inside it is known by that folder's path.
+	for _, sr := range plan.Series {
+		if _, err := tx.Exec(`UPDATE OR REPLACE inner_mounts SET path = ?2 || substr(path, length(?1) + 1)
+			WHERE path = ?1 OR substr(path, 1, length(?1) + 1) = ?1 || ?3`, sr.was, sr.Folder, string(filepath.Separator)); err != nil {
 			return err
 		}
 	}

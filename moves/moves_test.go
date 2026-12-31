@@ -236,6 +236,26 @@ func TestTypedNamesStayThroughRenameAndUndo(t *testing.T) {
 	}
 }
 
+// A name from a series.json isn't the folder's, and a drive on a folder inside is
+// known by its path.
+func TestWhatIsKeptWithAFolderFollows(t *testing.T) {
+	l := newLib(t, "Marvel/Saga/Saga 001.cbz")
+	l.exec(`UPDATE series SET name = 'Saga!', folder_name = 'Saga!'`)
+	must(t, l.st.AddInnerMount(filepath.Join(l.root, "Marvel/Saga/Drive"), true))
+	mounts := func(want string) {
+		t.Helper()
+		if m, err := l.st.InnerMounts(); err != nil || len(m) != 1 || m[0] != filepath.Join(l.root, want) {
+			t.Errorf("%v %v", m, err)
+		}
+	}
+	if _, name, err := l.start("x").Folder("marvel--saga", "Saga 2"); err != nil || name != "Saga!" {
+		t.Fatal(name, err)
+	}
+	mounts("Marvel/Saga 2/Drive")
+	l.undoAll()
+	mounts("Marvel/Saga/Drive")
+}
+
 // A run that renames a folder, moves a comic into it and renames that one.
 func bigBatch(t *testing.T, l *lib) {
 	t.Helper()
@@ -547,7 +567,7 @@ func TestFullDiskChangesNothing(t *testing.T) {
 		s.do(l)
 		done := l.state()
 		osRename = func(a, b string) error { return syscall.ENOSPC }
-		if rep := l.undoAll(); rep.Undone != 0 || len(rep.Errors) != 1 {
+		if rep := l.undoAll(); rep.Undone != 0 || len(rep.Errors) != 1 || !strings.Contains(rep.Errors[0], "disk is full") {
 			t.Errorf("%s: %+v", s.name, rep)
 		}
 		osRename = os.Rename
@@ -586,6 +606,19 @@ func TestLibraryThatCannotBeWritten(t *testing.T) {
 		l.want(strings.ReplaceAll(whole.state(), whole.root, l.root), s.name+", not put back")
 		l.undoAll()
 		l.want(before, s.name+", undone")
+	}
+}
+
+func TestErrorsAPersonCanDoSomethingAbout(t *testing.T) {
+	l := newLib(t, "A/One.cbz")
+	for _, c := range []struct{ err, want error }{{syscall.ENOSPC, diskFull}, {syscall.EACCES, notAllowed}, {syscall.EROFS, notAllowed}} {
+		osRename = func(a, b string) error { return &os.LinkError{Op: "rename", Old: a, New: b, Err: c.err} }
+		if _, err := l.start("x").Comic(store.PathToID("A/One.cbz"), "1.cbz"); err != c.want {
+			t.Errorf("comic, %v: %v", c.err, err)
+		}
+		if _, _, err := l.start("x").Folder("a", "B"); err != c.want {
+			t.Errorf("folder, %v: %v", c.err, err)
+		}
 	}
 }
 
