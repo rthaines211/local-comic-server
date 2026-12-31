@@ -203,3 +203,24 @@ func TestTypedDetailsGoBackToTheFile(t *testing.T) {
 		t.Errorf("not as it was:\n%+v\n%+v", now, before)
 	}
 }
+
+// Task 693: the Mac's file list shows how big each comic is.
+func TestDetailsSayHowBigTheFilesAre(t *testing.T) {
+	srv, root := annualLibrary(t)
+	mustScan(t, srv, root)
+	var d struct{ Sizes map[string]int64 }
+	call(t, srv, "GET", "/series/batman-2016/details", "", &d)
+	shown := detail(t, srv, "batman-2016")
+	annuals := 0
+	for _, i := range shown.Issues {
+		if d.Sizes[i.ID] <= 0 {
+			t.Errorf("%s has no size", i.Name)
+		}
+		if i.AnnualSeriesID != "" {
+			annuals++
+		}
+	}
+	if annuals == 0 || len(d.Sizes) != len(shown.Issues) {
+		t.Errorf("%d sizes for %d comics, %d of them annuals", len(d.Sizes), len(shown.Issues), annuals)
+	}
+}

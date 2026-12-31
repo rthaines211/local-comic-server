@@ -430,3 +430,24 @@ func (s *Store) ComicPaths() ([]string, error) {
 	}
 	return out, rows.Err()
 }
+
+// FileSizes maps the comics shown in a series, annuals kept in folders of their
+// own too, to the size of their file in bytes. One not noted yet is left out.
+func (s *Store) FileSizes(seriesID string) (map[string]int64, error) {
+	rows, err := s.db.Query(`SELECT id, size FROM issues WHERE size > 0 AND (series_id = ?1
+		OR series_id IN (SELECT annual_id FROM series_annuals WHERE parent_id = ?1))`, seriesID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int64{}
+	for rows.Next() {
+		var id string
+		var size int64
+		if err := rows.Scan(&id, &size); err != nil {
+			return nil, err
+		}
+		out[id] = size
+	}
+	return out, rows.Err()
+}
