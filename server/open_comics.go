@@ -117,6 +117,9 @@ func fileStamp(path string) string {
 	return fmt.Sprintf("%d:%d", fi.Size(), fi.ModTime().UnixNano())
 }
 
+// ocrTextKey is the cache's key for the text read on a comic's pages.
+func ocrTextKey(id, path string) string { return "ocrtext:" + id + ":" + fileStamp(path) }
+
 // getArchive opens a comic, or returns it when it is open, and keeps it open
 // for the next page.
 func getArchive(absPath string) (*cachedArchive, error) { return openComic(absPath, true) }

@@ -19,17 +19,34 @@ import (
 // Annuals in their series. "Batman Annual (2016)" beside "Batman (2016)" is a
 // folder, a Comic Vine volume and a series row of its own, and stays one;
 // LinkAnnuals works out which series it belongs to and the reader's lists
-// show it there (store/annuals.go), after the regular issues.
+// show it there (store/annuals.go), after the regular issues. Specials that are
+// named after a series go the same way: "Giant-Size X-Men", "Batman 80-Page
+// Giant", "Superman Special".
 
-var annualsRe = regexp.MustCompile(`(?i)\bannuals?\b`)
+var (
+	annualsRe = regexp.MustCompile(`(?i)\bannuals?\b`)
+	// Only as the last word: "Special Forces" is a title.
+	specialRe = regexp.MustCompile(`(?i)\bspecials?\s*$`)
+)
 
-// annualFolder reports whether a series folder holds annuals, and the names
+// withoutKind is a title without what makes it one of annuals or specials, and
+// whether it is.
+func withoutKind(title string) (rest string, annual, special bool) {
+	rest = annualsRe.ReplaceAllString(title, " ")
+	annual = rest != title
+	was := rest
+	rest = specialRe.ReplaceAllString(parse.Giant.ReplaceAllString(rest, " "), " ")
+	return rest, annual, rest != was
+}
+
+// annualFolder reports whether a series folder holds annuals or specials, and the names
 // the series they belong to can have, likeliest first. A bare "Annuals" is
 // named by the folder above it.
 func annualFolder(dir string) (keys []string, year int, ok bool) {
 	name := filepath.Base(dir)
 	f := parse.ParseFolder(name)
-	if !annualsRe.MatchString(f.Series) || parse.ParseFile(name+".cbz").IsCollection {
+	title, annual, special := withoutKind(f.Series)
+	if !annual && !special || parse.ParseFile(name+".cbz").IsCollection {
 		return nil, 0, false
 	}
 	year = f.Year
@@ -38,7 +55,6 @@ func annualFolder(dir string) (keys []string, year int, ok bool) {
 			keys = append(keys, k)
 		}
 	}
-	title := annualsRe.ReplaceAllString(f.Series, " ")
 	// "Absolute Batman 2025 Annual": the year is the annual's, unless the
 	// series is really called that ("Spider-Man 2099"), so both are tried.
 	noYear := bareYearRe.ReplaceAllString(title, " ")
@@ -46,6 +62,9 @@ func annualFolder(dir string) (keys []string, year int, ok bool) {
 		year, _ = strconv.Atoi(m)
 	}
 	if parse.CanonicalKey(noYear) == "" { // "Annuals", "2016 Annual"
+		if !annual { // "Specials" is a folder of any series', see classifyFolder
+			return nil, 0, false
+		}
 		add(parse.ParseFolder(store.FolderTitle(filepath.Dir(dir))).Series)
 		return keys, year, true
 	}
@@ -203,11 +222,23 @@ func askFile(st *store.Store, sr store.Series, iss store.Issue, dates map[string
 	return d != ""
 }
 
-func isAnnualIssue(iss store.Issue) bool {
-	if iss.Format != "" {
-		return iss.Format == "annual"
+// isAnnualIssue reports whether an issue of the series called series is an
+// annual or a special among its regular ones.
+func isAnnualIssue(iss store.Issue, series string) bool {
+	if iss.Format == "annual" {
+		return true
 	}
-	return parse.ParseFile(iss.Filename).Format == "annual"
+	f := parse.ParseFileIn(iss.Filename, series)
+	if iss.Format == "" && f.Format == "annual" {
+		return true
+	}
+	if iss.Format != "" || f.IsCollection {
+		return false
+	}
+	title := parse.ParseFolder(series).Series
+	rest, _, special := withoutKind(f.Series)
+	_, _, all := withoutKind(title)
+	return special && !all && strings.HasPrefix(parse.CanonicalKey(rest), parse.CanonicalKey(title))
 }
 
 // LinkAnnuals decides for every annual series which series it is shown in,
@@ -307,7 +338,7 @@ func dateIssues(st *store.Store, sr store.Series, needed bool) error {
 	if !needed {
 		n := 0
 		for _, iss := range issues {
-			if isAnnualIssue(iss) {
+			if isAnnualIssue(iss, store.SeriesFolderName(&sr)) {
 				n++
 			}
 		}
@@ -343,7 +374,7 @@ func runOf(st *store.Store, sr store.Series, holds bool) run {
 	dates, asked := issueDates(st, sr.ID)
 	var regular []store.Issue
 	for _, iss := range issues {
-		if !isAnnualIssue(iss) {
+		if !isAnnualIssue(iss, store.SeriesFolderName(&sr)) {
 			regular = append(regular, iss)
 		}
 	}

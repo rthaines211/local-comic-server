@@ -379,7 +379,8 @@ func (s *Server) HandleGetSeries(w http.ResponseWriter, r *http.Request) {
 func (s *Server) HandleSeriesCover(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 
-	if s.serveSavedCover(w, r, "series_"+id, "", func() {}) { // CoverKeeper sees to old ones
+	name := store.CoverFile("series", id)
+	if s.serveSavedCover(w, r, name, "", func() {}) { // CoverKeeper sees to old ones
 		return
 	}
 	series, err := s.Store.GetSeries(id)
@@ -399,6 +400,10 @@ func (s *Server) HandleSeriesCover(w http.ResponseWriter, r *http.Request) {
 
 	coverComicID := pathToID(series.CoverPath)
 	absPath, err := s.resolveComicPath(coverComicID)
+	if errors.Is(err, errDriveStuck) {
+		writeStuck(w)
+		return
+	}
 	if err != nil {
 		writeJSONError(w, http.StatusNotFound, "cover comic not found")
 		return
@@ -414,7 +419,7 @@ func (s *Server) HandleSeriesCover(w http.ResponseWriter, r *http.Request) {
 		}
 		paths = append(paths, comicPaths(series, files)...)
 	}
-	s.serveNewCover(w, r, "series_"+id, absPath, func() (coverPicture, error) { return coverOf(series, paths) })
+	s.serveNewCover(w, r, name, absPath, "", func() (coverPicture, error) { return coverOf(series, paths) })
 }
 
 func (s *Server) HandleRefreshLibrary(w http.ResponseWriter, r *http.Request) {
@@ -539,7 +544,7 @@ func (s *Server) issueRows(series *store.Series) []IssueResponse {
 				Format:      iss.Format,
 				Writer:      iss.Writer,
 				Penciller:   iss.Penciller,
-				isAnnual:    isAnnualIssue(iss),
+				isAnnual:    isAnnualIssue(iss, store.SeriesFolderName(series)),
 			}
 			if iss.Root != "" {
 				ir.LibraryFolder = store.DiskFolder(iss.Root)
