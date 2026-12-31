@@ -111,7 +111,7 @@ func (s *Server) readComicInfo(id string) (*metadata.ComicInfo, error) {
 	defer cached.release()
 	cached.mu.RLock()
 	info, err := metadata.ParseComicInfo(cached.reader.ComicInfoXML())
-	pageCount := cached.reader.PageCount()
+	pageCount, pageNames := cached.reader.PageCount(), cached.reader.PageNames()
 	epub, _ := cached.reader.(*archive.EPUBReader)
 	cached.mu.RUnlock()
 	if err != nil {
@@ -121,6 +121,9 @@ func (s *Server) readComicInfo(id string) (*metadata.ComicInfo, error) {
 		info = &metadata.ComicInfo{}
 	}
 	ownBookmarks(absPath, info)
+	if len(info.Chapters) == 0 && epub == nil { // folders in an ePUB are how it's packed
+		info.Chapters = metadata.FolderChapters(pageNames)
+	}
 	// Never the details' own count: a reader shows this many pages, and a wrong
 	// one would hide the last ones or add empty ones.
 	info.PageCount = pageCount
@@ -184,6 +187,9 @@ func (s *Server) HandleComicPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer rc.Close()
+	if pdf, ok := cached.reader.(*archive.PDFReader); ok { // never replaced, so no lock
+		pdf.DrawAhead(pageNum)
+	}
 	data, err := io.ReadAll(rc)
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "failed to read page")

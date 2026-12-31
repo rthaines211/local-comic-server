@@ -52,7 +52,7 @@ type VolumeHit struct {
 
 func hitFacts(h VolumeHit) enrichment.Facts {
 	year, _ := strconv.Atoi(h.Year)
-	return enrichment.Facts{Name: h.Name, Year: year, Issues: h.IssueCount}
+	return enrichment.Facts{Name: h.Name, Year: year, Issues: h.IssueCount, Publisher: h.Publisher}
 }
 
 // likeliestFirst orders a series' choices, and marks the first if it's clear.
@@ -210,9 +210,10 @@ func (a *Admin) apiReviewSearch(w http.ResponseWriter, r *http.Request) {
 	var want *enrichment.Wanted
 	if id := r.URL.Query().Get("series"); id != "" {
 		if s, err := a.Store.GetSeries(id); err == nil {
-			x := enrichment.WantedFor(s)
-			x.Name = q
-			want = &x
+			if x, err := enrichment.WantedFor(a.Store, s); err == nil {
+				x.Name = q
+				want = &x
+			}
 		}
 	}
 	if a.Match == nil {
@@ -223,7 +224,7 @@ func (a *Admin) apiReviewSearch(w http.ResponseWriter, r *http.Request) {
 		var fit func(localcv.Volume) int
 		if want != nil {
 			fit = func(v localcv.Volume) int {
-				return want.Fit(hitFacts(VolumeHit{Name: v.Name, Year: v.StartYear, IssueCount: v.IssueCount}))
+				return want.Fit(hitFacts(VolumeHit{Name: v.Name, Year: v.StartYear, IssueCount: v.IssueCount, Publisher: v.Publisher}))
 			}
 		}
 		found, err := a.Match.SearchVolumes(q, 25, fit)

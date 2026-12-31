@@ -2,6 +2,7 @@ package server
 
 import (
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -52,6 +53,7 @@ func (s *Server) HandlePageThumbnail(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if fresh {
+			notePreviewUsed(dir)
 			serveThumb(w, thumb)
 			return
 		}
@@ -79,15 +81,17 @@ func (s *Server) HandlePageThumbnail(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusUnprocessableEntity, "page is not a decodable image")
 		return
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		writeInternalError(w, err)
-		return
+	err = os.MkdirAll(dir, 0o755)
+	if err == nil {
+		err = saveWhole(thumb, data)
 	}
-	if err := saveWhole(thumb, data); err != nil {
-		writeInternalError(w, err)
-		return
+	if err != nil {
+		log.Printf("page previews: %v", err) // served all the same
+	} else {
+		s.previewSaved(len(data))
 	}
-	serveThumb(w, thumb)
+	thumbHeaders(w)
+	w.Write(data)
 }
 
 func serveThumb(w http.ResponseWriter, path string) {
@@ -97,7 +101,11 @@ func serveThumb(w http.ResponseWriter, path string) {
 		return
 	}
 	defer f.Close()
+	thumbHeaders(w)
+	io.Copy(w, f)
+}
+
+func thumbHeaders(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "image/jpeg")
 	w.Header().Set("Cache-Control", "public, max-age=86400")
-	io.Copy(w, f)
 }

@@ -53,10 +53,15 @@ func (s *Server) HandleBrowse(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, entry := range entries {
 			name := entry.Name()
-			if strings.HasPrefix(name, ".") {
+			if leftOutFolder(name) {
 				continue
 			}
-			if entry.IsDir() {
+			isDir := entry.IsDir()
+			if isLink(entry.Type()) {
+				fi, err := os.Stat(filepath.Join(absPath, name))
+				isDir = err == nil && fi.IsDir()
+			}
+			if isDir {
 				items = append(items, BrowseItem{
 					Name: name, Type: "dir",
 					Path: filepath.Join(cleaned, name),
