@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/rthaines211/gutter-server/server/admin"
+	"github.com/rthaines211/gutter-server/store"
 )
 
 //go:embed status_page.html
@@ -32,7 +33,9 @@ func (s *Server) HandleStatusPage(w http.ResponseWriter, r *http.Request) {
 		match = s.Admin.Match != nil
 	}
 	count, tucked := 0, 0
+	var notices []store.Notice
 	if s.Store != nil {
+		notices, _ = s.Store.Notices()
 		count, _ = s.Store.SeriesCount()
 		if in, err := s.Store.AnnualParents(); err == nil {
 			tucked = len(in)
@@ -40,14 +43,17 @@ func (s *Server) HandleStatusPage(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	statusPageTmpl.Execute(w, map[string]any{
-		"Version":  admin.Version,
-		"Scanning": snap.IsScanning,
-		"Scanned":  snap.Scanned,
-		"Total":    snap.Total,
-		"Count":    count,
-		"Tucked":   tucked,
-		"Dirs":     strings.Join(dirs, ", "),
-		"Match":    match,
-		"URL":      scheme + "://" + r.Host,
+		"Version":    admin.Version,
+		"Scanning":   snap.IsScanning,
+		"Scanned":    snap.Scanned,
+		"Total":      snap.Total,
+		"Count":      count,
+		"Tucked":     tucked,
+		"Failure":    snap.LastScanError,
+		"Unreadable": snap.UnreadableFolders,
+		"Notices":    notices,
+		"Dirs":       strings.Join(dirs, ", "),
+		"Match":      match,
+		"URL":        scheme + "://" + r.Host,
 	})
 }

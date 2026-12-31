@@ -24,6 +24,7 @@ const (
 	noAccess    = "no_access"
 	diskFull    = "disk_full"
 	damagedPage = "damaged_page"
+	largePage   = "too_large_page"
 )
 
 var problemTexts = map[string]string{
@@ -39,6 +40,7 @@ var problemTexts = map[string]string{
 	noAccess:            "The server isn't allowed to read this comic's file.",
 	diskFull:            "The computer that sends this comic has no disk space left to open it.",
 	damagedPage:         "This page is damaged.",
+	largePage:           "This page is too large to show.",
 }
 
 func problemText(code, path string) string {
@@ -148,6 +150,9 @@ func (s *Server) writeNoPage(w http.ResponseWriter, c *cachedArchive, num int, e
 		}
 		if code == archive.Damaged {
 			code = damagedPage // the comic did open
+		}
+		if code == archive.TooLarge {
+			code = largePage
 		}
 	}
 	if code == "" {

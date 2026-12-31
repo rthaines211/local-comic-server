@@ -26,7 +26,12 @@ const maxRARDictionary = 256 << 20
 // A reader makes do with what it can get of a damaged archive. visit can go on
 // after write failed, and when the end is missing the error is ErrIncomplete,
 // after everything that came before it. walkWholeCBR doesn't make do.
+//
+// A pack of comics is walked as one with a folder for each; see walkPack.
 func walkCBR(path string, visit func(name string, write func(io.Writer) error) error) error {
+	if isPack(path) {
+		return walkPack(path, visit)
+	}
 	return walkArchive(path, false, visit)
 }
 
@@ -114,15 +119,7 @@ func walkCutZip(z *zipFile, whole bool, visit func(name string, write func(io.Wr
 		return fmt.Errorf("reading cbr: %w", z.lost)
 	}
 	for _, f := range z.File {
-		if err := visit(f.Name, func(w io.Writer) error {
-			rc, err := f.Open()
-			if err != nil {
-				return err
-			}
-			defer rc.Close()
-			_, err = io.Copy(w, rc)
-			return err
-		}); err != nil {
+		if err := visit(f.Name, copyZipFile(f)); err != nil {
 			return err
 		}
 	}
@@ -143,7 +140,7 @@ func wrongChecksum(err error) bool { return errors.Is(err, rardecode.ErrBadFileC
 // in full, and starts as a picture does. In a solid archive what comes after the
 // damage can be noise from its first byte.
 func showsStill(start []byte, err error) bool {
-	return wrongChecksum(err) && (strings.HasPrefix(http.DetectContentType(start), "image/") || len(start) > 12 && string(start[4:8]) == "ftyp")
+	return wrongChecksum(err) && (pictureType(start) != "" || strings.HasPrefix(http.DetectContentType(start), "image/") || len(start) > 12 && string(start[4:8]) == "ftyp")
 }
 
 // copyEntry copies the current entry of a and fails if any of it is wrong.
@@ -184,6 +181,9 @@ func check7zSize(path string) error {
 	for a.Entry() == nil {
 		if total += int64(a.Size()); total > max7zBytes {
 			return fmt.Errorf("opening cb7: %w: over %d MB unpacked", ErrTooLarge, max7zBytes>>20)
+		}
+		if isImageName(a.Name()) && int64(a.Size()) > maxPageBytes { // with the pages beside it
+			return fmt.Errorf("opening cb7: %w: a page over %d MB", ErrTooLarge, maxPageBytes>>20)
 		}
 	}
 	return nil
@@ -228,17 +228,32 @@ func walkTar(path string, whole bool, visit func(name string, write func(io.Writ
 // doesn't stop the rest: damaged has the numbers of those pages, in the order
 // they came, and errs what was wrong with each. cut says that the end is missing;
 // then a damaged last page is the one it was cut in, and left out of pages, the count.
+//
+// A page over the limit counts as a damaged one. When nothing is named like a
+// picture, the pages are what is one by its contents.
 func walkPages(path string, save func(name string, info bool, write func(io.Writer) error) error) (pages int, damaged map[int]error, cut bool, err error) {
+	pages, damaged, cut, err = walkPagesIf(path, isImageName, save)
+	if pages == 0 && (err == nil || errors.Is(err, errNoPageLeft)) {
+		if names, nerr := pagesByContent(path); nerr == nil && len(names) > 0 {
+			return walkPagesIf(path, func(name string) bool { return names[name] }, save)
+		}
+	}
+	return pages, damaged, cut, err
+}
+
+var errNoPageLeft = errors.New("cut off before its first page")
+
+func walkPagesIf(path string, isPage func(name string) bool, save func(name string, info bool, write func(io.Writer) error) error) (pages int, damaged map[int]error, cut bool, err error) {
 	damaged = map[int]error{}
 	err = walkCBR(path, func(name string, write func(io.Writer) error) error {
 		info := isComicInfo(name)
-		if isMacJunk(name) || !info && !isImageName(name) {
+		if isMacJunk(name) || !info && !isPage(name) {
 			return nil
 		}
 		err := save(name, info, write)
 		if err != nil {
 			err = fmt.Errorf("reading %s: %w", name, err)
-			if problemOf(err) != Damaged {
+			if problemOf(err) != Damaged && !errors.Is(err, ErrTooLarge) {
 				return err
 			}
 		}
@@ -262,7 +277,7 @@ func walkPages(path string, save func(name string, info bool, write func(io.Writ
 	}
 	switch {
 	case cut && pages == 0:
-		return 0, nil, false, errors.New("cut off before its first page")
+		return 0, nil, false, errNoPageLeft
 	case pages > 0 && len(damaged) == pages:
 		return 0, nil, false, damaged[0]
 	case len(damaged) > 0 || cut:

@@ -111,6 +111,21 @@ func migrate(db *sql.DB) error {
 	);
 	INSERT OR IGNORE INTO server_identity (one, id) VALUES (1, lower(hex(randomblob(16))));
 
+	-- When the library was last scanned from start to end.
+	CREATE TABLE IF NOT EXISTS last_scan (
+		one INTEGER PRIMARY KEY CHECK (one = 1),
+		at  INTEGER NOT NULL
+	);
+
+	-- What LCS did by itself about damaged files, until the user has read it.
+	CREATE TABLE IF NOT EXISTS notices (
+		id    INTEGER PRIMARY KEY AUTOINCREMENT,
+		kind  TEXT NOT NULL,
+		at    INTEGER NOT NULL,
+		title TEXT NOT NULL,
+		text  TEXT NOT NULL
+	);
+
 	CREATE TABLE IF NOT EXISTS reading_progress (
 		comic_id     TEXT PRIMARY KEY,
 		current_page INTEGER NOT NULL,
@@ -421,6 +436,9 @@ func migrate(db *sql.DB) error {
 	if err := migrateAnnounced(db); err != nil {
 		return err
 	}
+	if _, err := db.Exec(renamesSchema); err != nil {
+		return err
+	}
 
 	// Add columns if they don't exist (idempotent).
 	alters := []string{
@@ -512,6 +530,13 @@ func migrate(db *sql.DB) error {
 	if _, err := db.Exec("ALTER TABLE issue_file_dates ADD COLUMN partial_pages TEXT NOT NULL DEFAULT ''"); err == nil {
 		if _, err := db.Exec(`UPDATE issue_file_dates SET problem = NULL
 			WHERE problem = 'damaged' OR issue_id IN (SELECT id FROM issues WHERE filename LIKE '%.cbr')`); err != nil {
+			return err
+		}
+	}
+	// Which comics are new (tracking.go). Those of a library from before stay 0,
+	// or an update would call all of them new.
+	if _, err := db.Exec("ALTER TABLE issues ADD COLUMN added_at INTEGER NOT NULL DEFAULT 0"); err == nil {
+		if _, err := db.Exec(startTracking + ` WHERE EXISTS (SELECT 1 FROM series)`); err != nil {
 			return err
 		}
 	}

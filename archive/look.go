@@ -23,11 +23,11 @@ type Contents struct {
 	Others int // files a comic has no use for
 }
 
-// besidesPages are what comics come with, and pictures LCS can't show. They say
+// besidesPages are what comics come with, and a kind of picture LCS can't show. They say
 // nothing of what an archive is.
 var besidesPages = map[string]bool{
 	".xml": true, ".txt": true, ".nfo": true, ".sfv": true, ".md5": true, ".url": true, ".db": true, ".ini": true,
-	".json": true, ".acbf": true, ".jxl": true, ".jp2": true, ".tif": true, ".tiff": true, ".bmp": true, ".heic": true,
+	".json": true, ".acbf": true, ".jp2": true,
 }
 
 // ListContents counts the pages and other files in the zip, RAR, 7z or tar at

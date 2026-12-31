@@ -4,6 +4,7 @@ import (
 	"crypto/subtle"
 	"net/http"
 	"strings"
+	"time"
 )
 
 // crossOrigin tells a web page on another site from everything else. Browsers
@@ -28,8 +29,13 @@ func refuseCrossSite(next http.Handler) http.Handler {
 
 // RequireAuth gates every request except GET /healthz and OPTIONS. It accepts
 // HTTP Basic (any username, password must match) or, when apiKey is set,
-// "Authorization: Bearer <apiKey>". /kosync/ paths use kosyncAuth instead.
+// "Authorization: Bearer <apiKey>". /kosync/ paths use kosyncAuth instead. A
+// device that keeps guessing is made to wait (guessGuard).
 func RequireAuth(next http.Handler, password, apiKey string) http.Handler {
+	return requireAuth(next, password, apiKey, newGuessGuard())
+}
+
+func requireAuth(next http.Handler, password, apiKey string, guard *guessGuard) http.Handler {
 	eq := func(a, b string) bool { return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }
 	guarded := refuseCrossSite(next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -38,15 +44,22 @@ func RequireAuth(next http.Handler, password, apiKey string) http.Handler {
 			return
 		}
 		if strings.HasPrefix(r.URL.Path, kosyncPrefix) {
-			kosyncAuth(w, r, next, password, apiKey) // KOReader's x-auth-* headers
+			kosyncAuth(w, r, next, password, apiKey, guard) // KOReader's x-auth-* headers
 			return
 		}
-		ok := false
+		ok, secret := false, ""
 		if _, pass, has := r.BasicAuth(); has {
-			ok = password != "" && eq(pass, password)
+			ok, secret = password != "" && eq(pass, password), pass
 		} else if tok, found := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); found {
 			// An empty configured key must never match an empty token.
-			ok = apiKey != "" && eq(tok, apiKey)
+			ok, secret = apiKey != "" && eq(tok, apiKey), tok
+		}
+		if secret != "" {
+			var wait time.Duration
+			if ok, wait = guard.check(r, secret, ok); wait > 0 {
+				http.Error(w, tooMany(w, wait), http.StatusTooManyRequests)
+				return
+			}
 		}
 		if !ok {
 			w.Header().Set("WWW-Authenticate", `Basic realm="LCS", charset="UTF-8"`)

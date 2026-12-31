@@ -157,7 +157,7 @@ func seriesTag(path string) (series string, read bool) {
 // for such a folder as one series goes with its comics: see store.SplitSeries.
 // It stays whole when that would lose a match or something typed in. made has
 // the series it added.
-func splitMixed(st *store.Store, ids scanIDs, entries []seriesEntry, isRoot map[string]bool, coverDir string, protected func(*store.Series) bool, note func(string)) (out []seriesEntry, made map[string]bool, err error) {
+func splitMixed(st *store.Store, ids scanIDs, entries []seriesEntry, isRoot map[string]bool, coverDir string, news arrivals, protected func(*store.Series) bool, note func(string)) (out []seriesEntry, made map[string]bool, err error) {
 	all, err := st.ListSeries()
 	if err != nil {
 		return nil, nil, err
@@ -193,7 +193,7 @@ func splitMixed(st *store.Store, ids scanIDs, entries []seriesEntry, isRoot map[
 			out = append(out, e)
 			continue
 		}
-		parts, err := splitFolder(st, ids, e, apart[comicKey(e.dir)], apartIDs[entryID(e)], coverDir, protected, note, made)
+		parts, err := splitFolder(st, ids, e, apart[comicKey(e.dir)], apartIDs[entryID(e)], coverDir, news, protected, note, made)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -207,7 +207,7 @@ func splitMixed(st *store.Store, ids scanIDs, entries []seriesEntry, isRoot map[
 
 // splitFolder is splitMixed for one folder. rows are the series it was split
 // into before.
-func splitFolder(st *store.Store, ids scanIDs, e seriesEntry, rows []*store.Series, split bool, coverDir string, protected func(*store.Series) bool, note func(string), made map[string]bool) ([]seriesEntry, error) {
+func splitFolder(st *store.Store, ids scanIDs, e seriesEntry, rows []*store.Series, split bool, coverDir string, news arrivals, protected func(*store.Series) bool, note func(string), made map[string]bool) ([]seriesEntry, error) {
 	whole := []seriesEntry{e}
 	row, err := st.GetSeries(ids.of(e))
 	if errors.Is(err, store.ErrNotFound) {
@@ -311,7 +311,7 @@ func splitFolder(st *store.Store, ids scanIDs, e seriesEntry, rows []*store.Seri
 		if row == nil {
 			continue
 		}
-		p := store.SeriesPart{Series: store.Series{ID: ids.of(*g), Name: store.SeriesName(g.name), FolderPath: g.dir, CreatedAt: oldestMtime(*g)}}
+		p := store.SeriesPart{Series: store.Series{ID: ids.of(*g), Name: store.SeriesName(g.name), FolderPath: g.dir, CreatedAt: news.series(*g)}}
 		for _, c := range g.comics {
 			p.Comics = append(p.Comics, comicFile{root: e.root, dir: e.dir, name: c}.id())
 		}

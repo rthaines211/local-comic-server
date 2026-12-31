@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,7 +16,24 @@ import (
 // OpenFront opens a comic for its first n pages: PageCount is n at most. An
 // archive that has to be unpacked is unpacked only that far, and into memory.
 func OpenFront(path string, n int) (Reader, error) {
+	if f := formatOf(path); f == isZip && !f.unpacks(path) {
+		r, err := OpenCBZ(path)
+		if err != nil {
+			return nil, err
+		}
+		if len(r.inner) > 0 {
+			return packFront(r, n)
+		}
+		return r, nil
+	}
+	return openFront(path, n)
+}
+
+func openFront(path string, n int) (Reader, error) {
 	f := formatOf(path)
+	if f == isZip && !f.unpacks(path) {
+		return OpenCBZ(path)
+	}
 	if !f.unpacks(path) {
 		return openAs(f, path)
 	}
@@ -41,6 +59,11 @@ func OpenFront(path string, n int) (Reader, error) {
 	if err != nil && (!cut || len(names) == 0) {
 		return nil, err
 	}
+	if len(names) == 0 {
+		if found, err := pagesByContent(path); err == nil {
+			names = slices.Collect(maps.Keys(found))
+		}
+	}
 	sort.SliceStable(names, func(i, j int) bool { return PageLess(names[i], names[j]) })
 	names = names[:min(n, len(names))]
 
@@ -52,7 +75,7 @@ func OpenFront(path string, n int) (Reader, error) {
 			return nil
 		}
 		var b bytes.Buffer
-		err := write(&b)
+		err := write(&pageLimit{w: &b})
 		switch {
 		case isComicInfo(name):
 			if info = true; err == nil {
@@ -99,5 +122,6 @@ func (r *frontReader) PageAt(i int) (io.ReadCloser, string, error) {
 	if !ok {
 		return nil, "", fmt.Errorf("reading page %d: damaged", i)
 	}
-	return io.NopCloser(bytes.NewReader(data)), imageExts[strings.ToLower(filepath.Ext(r.names[i]))], nil
+	rc, contentType := servePage(data, imageExts[strings.ToLower(filepath.Ext(r.names[i]))])
+	return rc, contentType, nil
 }
