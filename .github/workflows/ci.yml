@@ -19,6 +19,16 @@ jobs:
           go-version: "1.26"
       - run: go test ./...
 
+  # What only a Mac does: HEIC pages, through macOS's own reader.
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+      - run: go test ./archive
+
   # Builds the image and runs it the way the README does: catches a broken
   # Dockerfile, entrypoint or auth before a tag ships it.
   smoke:

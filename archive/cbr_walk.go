@@ -24,7 +24,12 @@ const maxRARDictionary = 256 << 20
 // A reader makes do with what it can get of a damaged archive: an end that
 // can't be read is taken for the end, and a last page with a wrong checksum is
 // shown. walkWholeCBR doesn't.
+//
+// A pack of comics is walked as one with a folder for each; see walkPack.
 func walkCBR(path string, visit func(name string, write func(io.Writer) error) error) error {
+	if isPack(path) {
+		return walkPack(path, visit)
+	}
 	return walkArchive(path, false, visit)
 }
 
@@ -112,6 +117,9 @@ func check7zSize(path string) error {
 	for a.Entry() == nil {
 		if total += int64(a.Size()); total > max7zBytes {
 			return fmt.Errorf("opening cb7: %w: over %d MB unpacked", ErrTooLarge, max7zBytes>>20)
+		}
+		if isImageName(a.Name()) && int64(a.Size()) > maxPageBytes { // with the pages beside it
+			return fmt.Errorf("opening cb7: %w: a page over %d MB", ErrTooLarge, maxPageBytes>>20)
 		}
 	}
 	return nil

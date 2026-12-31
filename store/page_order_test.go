@@ -178,6 +178,9 @@ func TestRemapProgressPagesGone(t *testing.T) {
 		{last, 2, 4, 1, 2},
 		{last, 1, 2, 1, 2}, // the count came from the comic's details
 		{last, 2, 2, 2, 2},
+		{[]int{0, 2, 4}, 1, 3, 2, 5}, // pages came in between
+		{[]int{0, 2, 4}, 2, 3, 2, 3}, // finished stays finished
+		{[]int{-1, 0, 3}, 1, 3, 0, 4},
 	} {
 		if cur, tot := remapProgress(c.m, c.cur, c.total); cur != c.wantCur || tot != c.wantTot {
 			t.Errorf("remapProgress(%v, %d, %d) = %d, %d, want %d, %d", c.m, c.cur, c.total, cur, tot, c.wantCur, c.wantTot)

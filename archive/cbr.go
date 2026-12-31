@@ -2,6 +2,7 @@ package archive
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -17,17 +18,34 @@ type CBRReader struct {
 type cbrPage struct {
 	name string
 	data []byte
+
+	tooLarge bool
 }
 
 func openCBR(path string) (*CBRReader, error) {
+	r, err := readCBR(path, isImageName)
+	if err != nil || len(r.pages) > 0 {
+		return r, err
+	}
+	names, err := pagesByContent(path)
+	if err != nil || len(names) == 0 {
+		return r, nil
+	}
+	return readCBR(path, func(name string) bool { return names[name] })
+}
+
+func readCBR(path string, isPage func(name string) bool) (*CBRReader, error) {
 	r := &CBRReader{}
 	err := walkCBR(path, func(name string, write func(io.Writer) error) error {
 		info := strings.EqualFold(filepath.Base(name), "ComicInfo.xml")
-		if isMacJunk(name) || !info && !isImageName(name) {
+		if isMacJunk(name) || !info && !isPage(name) {
 			return nil
 		}
 		var data bytes.Buffer
-		if err := write(&data); err != nil {
+		if err := write(&pageLimit{w: &data}); errors.Is(err, ErrTooLarge) && !info {
+			r.pages = append(r.pages, cbrPage{name: name, tooLarge: true}) // the others are fine
+			return nil
+		} else if err != nil {
 			return fmt.Errorf("reading %s: %w", name, err)
 		}
 		if info {
@@ -63,9 +81,11 @@ func (r *CBRReader) PageAt(index int) (io.ReadCloser, string, error) {
 		return nil, "", fmt.Errorf("page index %d out of range (0-%d)", index, len(r.pages)-1)
 	}
 	page := r.pages[index]
-	ext := strings.ToLower(filepath.Ext(page.name))
-	contentType := imageExts[ext]
-	return io.NopCloser(bytes.NewReader(page.data)), contentType, nil
+	if page.tooLarge {
+		return nil, "", fmt.Errorf("reading page %d: %w", index, ErrTooLarge)
+	}
+	rc, contentType := servePage(page.data, imageExts[strings.ToLower(filepath.Ext(page.name))])
+	return rc, contentType, nil
 }
 
 func (r *CBRReader) ComicInfoXML() []byte { return r.comicXML }

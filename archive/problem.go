@@ -33,6 +33,7 @@ var (
 	ErrSlow        = errors.New("took too long")
 
 	errPDFEngine = errors.New("starting pdfium") // not the file's fault
+	errDiskFull  = syscall.ENOSPC
 )
 
 // Problem says what is wrong with the comic at path, from the error it gave. It
@@ -242,6 +243,9 @@ func inspectZip(path string) ([]byte, error) {
 		return nil, err
 	}
 	defer r.Close()
+	if len(r.pages) == 0 && len(r.inner) > 0 {
+		return r.comicXML, zipPageProblem(r.inner[0])
+	}
 	if len(r.pages) == 0 {
 		return r.comicXML, ErrEmpty
 	}
@@ -281,6 +285,9 @@ func inspectUnpacked(path string) ([]byte, error) {
 	if pages == 0 {
 		if err := lookDeeper(path); err != nil && !errors.Is(err, ErrUnsupported) {
 			return info, err // unarr takes a lock for the end
+		}
+		if names, err := pagesByContent(path); err == nil && len(names) > 0 {
+			return info, nil
 		}
 		return info, ErrEmpty
 	}

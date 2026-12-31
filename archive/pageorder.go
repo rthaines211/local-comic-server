@@ -55,20 +55,37 @@ func ImageEntryNames(path string) ([]string, error) {
 // page has -1-new, where new is the page that follows it (the last page when
 // none does). Nil when nothing moved.
 func PageOrderMap(names []string) []int {
-	return pageMap(names, func(a, b string) bool { return a < b })
+	return pageMap(names, firstKinds, func(a, b string) bool { return a < b })
 }
 
 // JunkPageMap is PageOrderMap from the later numbering: in natural order, but
 // with a Mac's junk files counted as pages.
-func JunkPageMap(names []string) []int { return pageMap(names, pageLessByName) }
+func JunkPageMap(names []string) []int { return pageMap(names, firstKinds, pageLessByName) }
 
 // CoverPageMap is PageOrderMap from the numbering after that: without the junk,
 // but with a page named cover where its name put it.
 func CoverPageMap(names []string) []int {
-	return pageMap(slices.DeleteFunc(slices.Clone(names), isMacJunk), pageLessByName)
+	return pageMap(slices.DeleteFunc(slices.Clone(names), isMacJunk), firstKinds, pageLessByName)
 }
 
-// OldPageMap is CoverPageMap for the comic at path, of any format. It is for
+// MorePagesMap is PageOrderMap from the numbering after that: today's, but
+// without the pages of kinds LCS didn't know then.
+func MorePagesMap(names []string) []int {
+	return pageMap(slices.DeleteFunc(slices.Clone(names), isMacJunk), func(name string) bool {
+		return firstKinds(name) || strings.EqualFold(filepath.Ext(name), ".avif")
+	}, PageLess)
+}
+
+// firstKinds reports whether a page has one of the endings LCS always knew.
+func firstKinds(name string) bool {
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".jpg", ".jpeg", ".png", ".gif", ".webp":
+		return true
+	}
+	return false
+}
+
+// OldPageMap is CoverPageMap, with every kind of page, for the comic at path, of any format. It is for
 // page numbers from outside, such as the bookmarks in a ComicInfo.xml, which
 // were written by programs that go by the name.
 func OldPageMap(path string) ([]int, error) {
@@ -98,10 +115,11 @@ func OldPageMap(path string) ([]int, error) {
 			return nil, err
 		}
 	}
-	return CoverPageMap(names), nil
+	return pageMap(slices.DeleteFunc(names, isMacJunk), isImageName, pageLessByName), nil
 }
 
-func pageMap(names []string, oldLess func(a, b string) bool) []int {
+// pageMap makes such a map. counted tells what was a page then.
+func pageMap(names []string, counted func(name string) bool, oldLess func(a, b string) bool) []int {
 	newPos := make([]int, len(names)) // entry index -> new page index
 	pages := 0
 	for _, e := range sortedIndices(names, PageLess) {
@@ -113,9 +131,9 @@ func pageMap(names []string, oldLess func(a, b string) bool) []int {
 	if pages == 0 {
 		return nil
 	}
-	m := make([]int, len(names))
+	oldOrder := slices.DeleteFunc(sortedIndices(names, oldLess), func(e int) bool { return !counted(names[e]) })
+	m := make([]int, len(oldOrder))
 	same := true
-	oldOrder := sortedIndices(names, oldLess)
 	next := pages - 1 // the page after the one looked at, so go backwards
 	for old := len(oldOrder) - 1; old >= 0; old-- {
 		e := oldOrder[old]

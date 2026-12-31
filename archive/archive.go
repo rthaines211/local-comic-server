@@ -28,7 +28,15 @@ func openAs(f format, path string) (Reader, error) {
 	}
 	switch f {
 	case isZip:
-		return OpenCBZ(path)
+		r, err := OpenCBZ(path)
+		if err != nil {
+			return nil, err
+		}
+		if len(r.inner) > 0 {
+			r.Close()
+			return OpenCBR(path) // unpacks it, as it has to be
+		}
+		return r, nil
 	case isPDF:
 		return OpenPDF(path)
 	case isEPUB:
@@ -50,7 +58,8 @@ func (f format) unpacks(path string) bool {
 	return false
 }
 
-// OpenCBR opens a comic that has to be unpacked: a CBR, CB7 or CBT.
+// OpenCBR opens a comic that has to be unpacked: a CBR, CB7 or CBT, or a pack of
+// comics.
 func OpenCBR(path string) (Reader, error) {
 	if cbrCacheDir != "" {
 		return openExtractedCBR(path)

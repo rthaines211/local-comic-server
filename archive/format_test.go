@@ -180,7 +180,7 @@ func TestConvertWrongEndingInPlace(t *testing.T) {
 	wantKept(t, copyAs(t, "locked.pdf", "a.cbz"), must(os.ReadFile("testdata/locked.pdf")))
 }
 
-func must(b []byte, err error) []byte {
+func must[T any](b T, err error) T {
 	if err != nil {
 		panic(err)
 	}
@@ -233,7 +233,7 @@ func TestDecodeAVIF(t *testing.T) {
 	} {
 		data := must(os.ReadFile("testdata/" + c.file))
 		cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
-		if err != nil || format != "avif" || cfg.Width != c.w || cfg.Height != c.h {
+		if err != nil || format != "heif" || cfg.Width != c.w || cfg.Height != c.h {
 			t.Errorf("%s: %v %s %v", c.file, cfg, format, err)
 		}
 		img, _, err := image.Decode(bytes.NewReader(data))

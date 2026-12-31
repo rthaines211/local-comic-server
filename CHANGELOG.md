@@ -4,6 +4,20 @@
 
 ### New
 
+- **More kinds of pages.** Comics scanned as JPEG XL, BMP, TIFF or HEIC open and
+  have covers. LCS sends those pages as JPEG, so every device shows them. HEIC,
+  and a few rare kinds of TIFF, are turned into JPEG only on a Mac.
+- **Pages with an odd name.** Pages ending in `.jfif` or `.jpe` count. When
+  nothing in a comic is named like a picture, LCS looks at what the files are.
+  Reading places and bookmarks move along when such pages were missing before.
+- **Packs of comics.** A CBZ with whole comics in it (CBZ, CBR, CB7 or CBT) opens
+  as one comic, with a chapter for each.
+- **Upright covers for scrolling comics.** The cover of a long strip is its top,
+  in the shape of a cover, and so is its page preview.
+- **Giant pictures can't use up the memory.** A page that unpacks to more than
+  256 MB isn't opened, and the other pages are. A picture that would take over
+  640 MB to decode gets no cover or preview; the page itself is still sent. One
+  picture 1 pixel wide and 60,000 tall could stop the server before.
 - **Details from Mylar's series.json.** A folder with one shows its name, year,
   publisher and description without a ComicVine key. What you typed and what a
   match says still come first, and so does the publisher in the comics' own

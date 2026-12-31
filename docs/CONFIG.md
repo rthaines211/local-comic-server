@@ -96,7 +96,23 @@ LCS looks at what the file really is.
 
 ## Pages
 
-Pages can be JPEG, PNG, GIF, WebP or AVIF pictures. AVIF pages are sent as they
+Pages can be JPEG, PNG, GIF, WebP, AVIF, JPEG XL, BMP, TIFF or HEIC pictures. LCS
+sends the last four as JPEG. HEIC needs LCS on a Mac, which has a reader for it,
+and so do TIFFs in CMYK or with JPEG inside; elsewhere those pages go out as they
+are, and get no cover.
+
+When no file in a comic is named like a picture, the files that are one by their
+contents are its pages.
+
+A page that unpacks to more than 256 MB isn't opened. A picture that would take
+more than 640 MB of memory to decode (160 megapixels) is sent, but gets no cover
+or preview.
+
+A CBZ with whole comics in it, and no more loose pictures than comics, is a pack:
+it opens as one comic with a chapter for each. It is unpacked into the disk cache
+like a CBR. A comic in it that can't be read is left out, with a line in the log.
+
+AVIF pages are sent as they
 are: iPads and iPhones show them, and so do Macs and today's browsers, but another
 reader app may not.
 
@@ -258,6 +274,7 @@ sentence for the reader and a code for the app:
 | `no_access` | LCS may not read the file. |
 | `disk_full` | No space left to unpack it. |
 | `damaged_page` | This page only; the others open. |
+| `too_large_page` | This page only: it unpacks to more than 256 MB. |
 
 Statuses are 404 for a comic or page that isn't there and 500 for one that
 doesn't open. A comic with no pages still gives its `info` with status 200,
