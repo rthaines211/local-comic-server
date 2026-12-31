@@ -34,6 +34,10 @@ func readDetails(st *store.Store, atOnce int, stop func() bool) error {
 	if err != nil {
 		return err
 	}
+	return readThese(st, unread, atOnce, stop)
+}
+
+func readThese(st *store.Store, unread []store.UnreadSeries, atOnce int, stop func() bool) error {
 	type comic struct{ folder, id, root, path string }
 	var comics []comic
 	for _, sr := range unread {
@@ -276,7 +280,7 @@ func readFileDetails(path string) (d store.FileDetails, ok bool) {
 
 func fileDetails(info *metadata.ComicInfo) store.FileDetails {
 	d := store.FileDetails{
-		VineIssue: info.VineIssue, VineVolume: info.VineVolume,
+		VineIssue: info.VineIssue, VineVolume: info.VineVolume, Series: strings.TrimSpace(info.Series),
 		Title: strings.TrimSpace(info.Title), Summary: strings.TrimSpace(info.Summary), Number: parse.TagNumber(info.Number),
 		Writer: info.Writer, Penciller: info.Penciller, Publisher: metadata.CanonicalPublisher(info.Publisher),
 		Genres: collectGenres([]string{info.Genre}), Year: info.Year,

@@ -31,7 +31,11 @@ type Wanted struct {
 
 // WantedFor is what's known of a series in the library.
 func WantedFor(st *store.Store, s *store.Series) (Wanted, error) {
-	name, year, named := lookup(s)
+	called := *s
+	if err := st.NameFromFiles(&called); err != nil {
+		return Wanted{}, err
+	}
+	name, year, named := lookup(&called)
 	issues, err := st.ListIssues(s.ID)
 	if err != nil {
 		return Wanted{}, err
