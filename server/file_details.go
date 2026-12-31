@@ -90,9 +90,12 @@ func readDetails(st *store.Store, atOnce int, stop func() bool) error {
 			}
 			failures[root] = 0
 			if d.Problem == "" || d.Problem == archive.Incomplete {
+				was, _, err := st.FileRead(iss.ID)
+				// Only another date is the same comic copied to another disk.
+				swapped := err == nil && was.Size > 0 && was.Size != statStamp(path).Size
 				pages = append(pages, func() {
 					notePages(st, iss.ID, path, statStamp(path), d.Problem == archive.Incomplete)
-					if d.Problem == "" {
+					if swapped && d.Problem == "" {
 						fitPlace(st, iss.ID, path)
 					}
 				})
