@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -65,7 +66,7 @@ var cbrCacheDir string
 
 // cbrCacheMaxBytes is the maximum total size of the CBR cache in bytes.
 // Set by SetCBRCacheMaxGB. Zero means unlimited.
-var cbrCacheMaxBytes int64
+var cbrCacheMaxBytes atomic.Int64
 
 // SetCBRCacheDir sets the directory used for CBR page extraction cache.
 func SetCBRCacheDir(dir string) {
@@ -73,11 +74,9 @@ func SetCBRCacheDir(dir string) {
 	cbrCacheDir = dir
 }
 
-// SetCBRCacheMaxGB sets the maximum cache size in gigabytes.
-func SetCBRCacheMaxGB(gb float64) {
-	evicting.Wait()
-	cbrCacheMaxBytes = int64(gb * 1024 * 1024 * 1024)
-}
+// SetCBRCacheMaxGB sets the maximum cache size in gigabytes. It can change while
+// comics are read.
+func SetCBRCacheMaxGB(gb float64) { cbrCacheMaxBytes.Store(int64(gb * (1 << 30))) }
 
 var cbrExtracting sync.Map // extraction folder -> *sync.Mutex
 
@@ -452,10 +451,37 @@ func tidyCBRCache() {
 // EvictCBRCache removes least-recently-used cache entries until total size is
 // under the limit. A comic that is open stays, even when it is over it alone.
 func EvictCBRCache() {
-	if cbrCacheMaxBytes <= 0 || cbrCacheDir == "" {
+	if limit := cbrCacheMaxBytes.Load(); limit > 0 {
+		evictTo(limit)
+	}
+}
+
+// ClearPageCache removes every unpacked comic and drawn PDF that isn't open. They
+// are made again when someone reads them.
+func ClearPageCache() {
+	removeLeftovers(time.Hour)
+	evictTo(0)
+}
+
+// PageCacheSize is how many bytes unpacked comics and drawn PDFs take. What the
+// PDF and picture engines keep beside them isn't counted: it never grows.
+func PageCacheSize() (total int64) {
+	if cbrCacheDir == "" {
+		return 0
+	}
+	entries, _ := os.ReadDir(cbrCacheDir) // none yet
+	for _, e := range entries {
+		if e.IsDir() && pageFolder.MatchString(e.Name()) {
+			total += dirSize(filepath.Join(cbrCacheDir, e.Name()))
+		}
+	}
+	return total
+}
+
+func evictTo(limit int64) {
+	if cbrCacheDir == "" {
 		return
 	}
-
 	entries, err := os.ReadDir(cbrCacheDir)
 	if err != nil {
 		return
@@ -490,7 +516,7 @@ func EvictCBRCache() {
 		})
 	}
 
-	if totalSize <= cbrCacheMaxBytes {
+	if totalSize <= limit {
 		return
 	}
 
@@ -500,7 +526,7 @@ func EvictCBRCache() {
 	})
 
 	for _, entry := range cacheEntries {
-		if totalSize <= cbrCacheMaxBytes {
+		if totalSize <= limit {
 			break
 		}
 		unlock := lockExtraction(entry.path)

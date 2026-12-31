@@ -3,6 +3,8 @@ package admin
 import (
 	"sync"
 	"time"
+
+	"github.com/rthaines211/gutter-server/config"
 )
 
 // Scheduler scans at intervals, counted from the last scan that went well and
@@ -17,6 +19,9 @@ type Scheduler struct {
 	// Settle is how long after a start an overdue scan waits, so that a device
 	// that was waiting for LCS gets its answers first.
 	Settle time.Duration
+	// Quiet is when no scan may start here; nil for never. A scan runs as soon as
+	// they are over. Set before Start.
+	Quiet func() config.QuietHours
 
 	mu       sync.Mutex
 	interval time.Duration
@@ -116,6 +121,13 @@ func (s *Scheduler) loop(d, settle time.Duration, stop chan struct{}) {
 // dueIn is how long until the next scan. A time that is still to come was
 // written while the clock was wrong and says nothing.
 func (s *Scheduler) dueIn(d time.Duration, now, began, tried time.Time) time.Duration {
+	var quiet config.QuietHours
+	if s.Quiet != nil {
+		quiet = s.Quiet()
+	}
+	if quiet.In(now) {
+		return lookEvery // and look again then: they can be changed meanwhile
+	}
 	last := began // without LastScan it counts from the start
 	if s.LastScan != nil {
 		last = s.LastScan().Round(0)
@@ -126,7 +138,7 @@ func (s *Scheduler) dueIn(d time.Duration, now, began, tried time.Time) time.Dur
 	if tried.After(last) && !tried.After(now) {
 		last = tried // a failed scan is tried again an interval later, not at once
 	}
-	if last.IsZero() {
+	if last.IsZero() || last.Before(quiet.LastEnd(now)) {
 		return 0
 	}
 	return d - now.Sub(last)

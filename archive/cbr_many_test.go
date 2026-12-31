@@ -16,9 +16,9 @@ import (
 func TestTwentyCBRsOpenedThreeTimesAtOnce(t *testing.T) {
 	useCBRCache(t, t.TempDir())
 	var evicting sync.WaitGroup
-	oldEvict, oldMax := evictSoon, cbrCacheMaxBytes
+	oldEvict, oldMax := evictSoon, cbrCacheMaxBytes.Load()
 	evictSoon = func() { evicting.Go(EvictCBRCache) }
-	defer func() { evictSoon, cbrCacheMaxBytes = oldEvict, oldMax }()
+	defer func() { evictSoon = oldEvict; cbrCacheMaxBytes.Store(oldMax) }()
 	dir := t.TempDir()
 	const pages = 12
 	paths := make([]string, 20)
@@ -31,7 +31,7 @@ func TestTwentyCBRsOpenedThreeTimesAtOnce(t *testing.T) {
 		write(t, paths[i], rar4(files...))
 	}
 	for _, limit := range []int64{0, 1000} { // no limit, then a few comics' worth
-		cbrCacheMaxBytes = limit
+		cbrCacheMaxBytes.Store(limit)
 		var wg sync.WaitGroup
 		for i, path := range paths {
 			for range 3 {
@@ -71,10 +71,10 @@ func TestTwentyCBRsOpenedThreeTimesAtOnce(t *testing.T) {
 func TestOpenCBRIsNotEvicted(t *testing.T) {
 	useCBRCache(t, t.TempDir())
 	var evicting sync.WaitGroup
-	oldEvict, oldMax := evictSoon, cbrCacheMaxBytes
+	oldEvict, oldMax := evictSoon, cbrCacheMaxBytes.Load()
 	evictSoon = func() { evicting.Go(EvictCBRCache) }
-	cbrCacheMaxBytes = 5
-	defer func() { evictSoon, cbrCacheMaxBytes = oldEvict, oldMax }()
+	cbrCacheMaxBytes.Store(5)
+	defer func() { evictSoon = oldEvict; cbrCacheMaxBytes.Store(oldMax) }()
 	path := filepath.Join(t.TempDir(), "Saga 001.cbr")
 	write(t, path, rar4([2]string{"1.jpg", "one"}, [2]string{"2.jpg", "two"}))
 	first, err := Open(path)
@@ -109,9 +109,9 @@ func TestOpenCBRIsNotEvicted(t *testing.T) {
 func TestOldestPagesAreCleared(t *testing.T) {
 	cache := t.TempDir()
 	useCBRCache(t, cache)
-	oldEvict, oldMax := evictSoon, cbrCacheMaxBytes
+	oldEvict, oldMax := evictSoon, cbrCacheMaxBytes.Load()
 	evictSoon = func() {}
-	defer func() { evictSoon, cbrCacheMaxBytes = oldEvict, oldMax }()
+	defer func() { evictSoon = oldEvict; cbrCacheMaxBytes.Store(oldMax) }()
 	dir := t.TempDir()
 	open := func(i int) {
 		t.Helper()
@@ -152,7 +152,7 @@ func TestOldestPagesAreCleared(t *testing.T) {
 		os.Chtimes(marks[0], at, at)
 	}
 	open(1) // again, so 2 and 3 are the oldest
-	cbrCacheMaxBytes = 7000
+	cbrCacheMaxBytes.Store(7000)
 	EvictCBRCache()
 	if now := left(); !strings.Contains(now, "001") || !strings.Contains(now, "004") || strings.Contains(now, "002") || strings.Contains(now, "003") {
 		t.Errorf("left: %s", now)

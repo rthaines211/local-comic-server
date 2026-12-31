@@ -90,9 +90,9 @@ func TestLostPagesAreUnpackedAgain(t *testing.T) {
 func TestHalfUnpackedFoldersAreCleared(t *testing.T) {
 	cache := t.TempDir()
 	useCBRCache(t, cache)
-	oldMax := cbrCacheMaxBytes
-	cbrCacheMaxBytes = 1 << 30
-	defer func() { cbrCacheMaxBytes = oldMax }()
+	oldMax := cbrCacheMaxBytes.Load()
+	cbrCacheMaxBytes.Store(1 << 30)
+	defer func() { cbrCacheMaxBytes.Store(oldMax) }()
 	long := time.Now().Add(-2 * time.Hour)
 	for name, stays := range map[string]bool{
 		"0123456789ab_Saga_001":         false,

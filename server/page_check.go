@@ -31,7 +31,7 @@ type pageCheck struct {
 	stop    context.CancelFunc // nil when none is on
 	ended   chan struct{}
 	comic   string // the path of the one being read
-	waiting string // what for: "scan" or "reading"
+	waiting string // what for: "scan", "reading" or "quiet_hours"
 	skipped int    // comics that couldn't be read now, in this run
 }
 
@@ -41,7 +41,7 @@ var pageCheckPause = 2 * time.Second
 // PageCheckStatus is what GET /library/check answers.
 type PageCheckStatus struct {
 	State      string `json:"state"`                 // "never", "running", "waiting", "stopped" or "done"
-	WaitingFor string `json:"waiting_for,omitempty"` // "scan" or "reading"
+	WaitingFor string `json:"waiting_for,omitempty"` // "scan", "reading" or "quiet_hours"
 	Comic      string `json:"comic,omitempty"`       // the path of the one being read
 	Checked    int    `json:"checked"`
 	Total      int    `json:"total"`
@@ -185,8 +185,8 @@ func (s *Server) checkPages(ctx context.Context) {
 	log.Printf("page check: done, %d of %d comics have something wrong", bad, len(comics))
 }
 
-// waitToCheck waits while the library is scanned or someone reads, and is false
-// when the check was stopped.
+// waitToCheck waits while the library is scanned, someone reads or it is quiet
+// hours, and is false when the check was stopped.
 func (s *Server) waitToCheck(ctx context.Context) bool {
 	c := &s.pageCheck
 	for {
@@ -195,6 +195,8 @@ func (s *Server) waitToCheck(ctx context.Context) bool {
 			what = "reading"
 		} else if s.Admin != nil && s.Admin.ScanState != nil && (s.Admin.ScanState.IsScanning() || s.Admin.ScanState.IsPipelineRunning()) {
 			what = "scan"
+		} else if s.quiet() {
+			what = "quiet_hours"
 		}
 		c.mu.Lock()
 		c.waiting = what

@@ -186,6 +186,14 @@ func migrate(db *sql.DB) error {
 		text  TEXT NOT NULL
 	);
 
+	-- The last device that connected over the open internet (outside.go).
+	CREATE TABLE IF NOT EXISTS outside_visit (
+		one INTEGER PRIMARY KEY CHECK (one = 1),
+		address TEXT NOT NULL,
+		device TEXT NOT NULL,
+		at INTEGER NOT NULL,
+		hidden_at INTEGER NOT NULL DEFAULT 0
+	);
 	-- Addresses that came with a wrong password (failed_signins.go).
 	CREATE TABLE IF NOT EXISTS failed_signins (
 		id         INTEGER PRIMARY KEY AUTOINCREMENT,

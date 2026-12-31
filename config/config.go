@@ -13,17 +13,19 @@ import (
 )
 
 type Config struct {
-	Port            int      `yaml:"port"`
-	ComicDirs       []string `yaml:"comic_dirs"`
-	CacheMaxItems   int      `yaml:"cache_max_items"`
-	DBPath          string   `yaml:"db_path"`
-	CoverDir        string   `yaml:"cover_dir"`
-	BubblesDir      string   `yaml:"bubbles_dir,omitempty"`
-	ScanInterval    string   `yaml:"scan_interval,omitempty"`
-	CBRCacheMaxGB   float64  `yaml:"cbr_cache_max_gb,omitempty"`
-	ReadingCopiesGB float64  `yaml:"reading_copies_max_gb"`
-	ComicVineAPIKey string   `yaml:"comicvine_api_key,omitempty"`
-	LocalCVDBPath   string   `yaml:"localcv_db_path,omitempty"`
+	Port          int      `yaml:"port"`
+	ComicDirs     []string `yaml:"comic_dirs"`
+	CacheMaxItems int      `yaml:"cache_max_items"`
+	DBPath        string   `yaml:"db_path"`
+	CoverDir      string   `yaml:"cover_dir"`
+	BubblesDir    string   `yaml:"bubbles_dir,omitempty"`
+	ScanInterval  string   `yaml:"scan_interval,omitempty"`
+	// ScanQuietHours is when no scan starts by itself: "01:00-07:00".
+	ScanQuietHours  string  `yaml:"scan_quiet_hours,omitempty"`
+	CBRCacheMaxGB   float64 `yaml:"cbr_cache_max_gb,omitempty"`
+	ReadingCopiesGB float64 `yaml:"reading_copies_max_gb"`
+	ComicVineAPIKey string  `yaml:"comicvine_api_key,omitempty"`
+	LocalCVDBPath   string  `yaml:"localcv_db_path,omitempty"`
 	// GCDDBPath is the offline Grand Comics Database dump, read-only. Unset
 	// disables the GCD fallback pass and GCD results in the console search.
 	GCDDBPath string `yaml:"gcd_db_path,omitempty"`
@@ -158,6 +160,7 @@ func Load(path string) (*Config, error) {
 		"GUTTER_METRON_USER":          func(c *Config) *string { return &c.MetronUser },
 		"GUTTER_METRON_PASS":          func(c *Config) *string { return &c.MetronPass },
 		"GUTTER_SCAN_INTERVAL":        func(c *Config) *string { return &c.ScanInterval },
+		"GUTTER_SCAN_QUIET_HOURS":     func(c *Config) *string { return &c.ScanQuietHours },
 		"GUTTER_MYLAR_URL":            func(c *Config) *string { return &c.MylarURL },
 		"GUTTER_PUSH_REGISTER_SECRET": func(c *Config) *string { return &c.Push.RegisterSecret },
 	} {
@@ -298,6 +301,23 @@ func (c *Config) SetScanInterval(interval string) error {
 	return c.Save()
 }
 
+// SetScanQuietHours saves when no scan starts by itself; "" for never.
+func (c *Config) SetScanQuietHours(hours string) error {
+	c.mu.Lock()
+	c.ScanQuietHours = hours
+	delete(c.fileVals, "GUTTER_SCAN_QUIET_HOURS") // as SetScanInterval
+	c.mu.Unlock()
+	return c.Save()
+}
+
+// SetCBRCacheMaxGB saves how much disk space unpacked comics may take.
+func (c *Config) SetCBRCacheMaxGB(gb float64) error {
+	c.mu.Lock()
+	c.CBRCacheMaxGB = gb
+	c.mu.Unlock()
+	return c.Save()
+}
+
 func (c *Config) Path() string {
 	return c.path
 }
@@ -310,6 +330,7 @@ type ConfigSnapshot struct {
 	CoverDir      string
 	ScanInterval  string
 	CBRCacheMaxGB float64
+	QuietHours    QuietHours
 
 	WritebackOriginals bool
 }
@@ -322,6 +343,6 @@ func (c *Config) Snapshot() ConfigSnapshot {
 	return ConfigSnapshot{
 		Port: c.Port, ComicDirs: dirs, CacheMaxItems: c.CacheMaxItems,
 		DBPath: c.DBPath, CoverDir: c.CoverDir, ScanInterval: c.ScanInterval,
-		CBRCacheMaxGB: c.CBRCacheMaxGB, WritebackOriginals: c.WritebackOriginals,
+		CBRCacheMaxGB: c.CBRCacheMaxGB, QuietHours: ParseQuietHours(c.ScanQuietHours), WritebackOriginals: c.WritebackOriginals,
 	}
 }

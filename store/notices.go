@@ -6,7 +6,7 @@ import "time"
 // found that only they can do something about.
 type Notice struct {
 	ID    int64     `json:"id"`
-	Kind  string    `json:"kind"` // NoticeLibrary, NoticeSettings, NoticeDamage or NoticeSignIn
+	Kind  string    `json:"kind"` // NoticeLibrary, NoticeSettings, NoticeDamage, NoticeSignIn or NoticeOutside
 	At    time.Time `json:"at"`
 	Title string    `json:"title"`
 	Text  string    `json:"text"`
@@ -40,6 +40,10 @@ func (s *Store) Notices() ([]Notice, error) {
 		kept, err = s.signInNotices(time.Now())
 		out = append(out, kept...)
 	}
+	if err == nil {
+		kept, err = s.outsideNotices(time.Now())
+		out = append(out, kept...)
+	}
 	if damage != nil {
 		err = nil
 	}
@@ -71,6 +75,9 @@ func (s *Store) ForgetNotice(id int64) error {
 	if id == damageNotice {
 		s.damage.Store(nil) // until the next night
 		return nil
+	}
+	if id == outsideNotice {
+		return s.forgetOutside(time.Now())
 	}
 	if id < 0 {
 		return s.forgetSignIn(-id)

@@ -331,6 +331,7 @@ func (a *Admin) Register(root *http.ServeMux) {
 	mux.HandleFunc("GET /_admin/library", a.handleLibrary)
 	mux.HandleFunc("GET /_admin/scanner", a.handleScanner)
 	mux.HandleFunc("POST /_admin/scanner/schedule", a.handleSetSchedule)
+	mux.HandleFunc("POST /_admin/scanner/quiet", a.handleSetQuietHours)
 	mux.HandleFunc("GET /_admin/config", a.handleConfig)
 	mux.HandleFunc("POST /_admin/config/add-dir", a.handleAddDir)
 	mux.HandleFunc("POST /_admin/config/remove-dir", a.handleRemoveDir)

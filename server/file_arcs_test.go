@@ -85,7 +85,7 @@ func TestArcsNamedInComics(t *testing.T) {
 	tagged(t, root, "Hulk/Hulk 2.cbz", marvel+"<Year>2001</Year><StoryArc>Alone</StoryArc><StoryArcNumber>1</StoryArcNumber><Notes>x</Notes>")
 	mustScan(t, srv, root)
 	done := make(chan struct{}, 9)
-	StartDetailsReader(srv.Store, func() bool { return false }, func() { done <- struct{}{} })
+	StartDetailsReader(srv.Store, func() bool { return false }, nil, func() { done <- struct{}{} })
 	select {
 	case <-done:
 	case <-time.After(20 * time.Second):

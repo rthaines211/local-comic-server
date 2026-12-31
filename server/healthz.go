@@ -21,6 +21,9 @@ func (s *Server) HandleHealthz(w http.ResponseWriter, r *http.Request) {
 		if store.RootOffline(dir) {
 			continue // known to be away: restarting the server won't bring it back
 		}
+		if s.quiet() {
+			continue // asking, every half minute in Docker, would keep its drive awake
+		}
 		if err := folderAnswers(dir); err != nil {
 			// Anyone can ask this page, so which folder and why are for the log.
 			if _, told := s.healthTold.Swap(dir, true); !told {

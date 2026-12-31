@@ -144,3 +144,32 @@ func TestScanByHandIsStoredAsOff(t *testing.T) {
 		t.Errorf("after a restart: %q, want off", again.ScanInterval)
 	}
 }
+
+// No scan is due in the quiet hours, and one is right after them, whatever the
+// interval.
+func TestSchedulerQuietHours(t *testing.T) {
+	at := func(day, hour, minute int) time.Time { return time.Date(2026, 5, day, hour, minute, 0, 0, time.Local) }
+	const day = 24 * time.Hour
+	quiet := config.ParseQuietHours("01:00-07:00")
+	for _, c := range []struct {
+		what             string
+		interval         time.Duration
+		last, tried, now time.Time
+		least, most      time.Duration
+	}{
+		{"overdue in the quiet hours", time.Hour, at(1, 20, 0), time.Time{}, at(2, 3, 0), 1, lookEvery},
+		{"never scanned, in the quiet hours", time.Hour, time.Time{}, time.Time{}, at(2, 3, 0), 1, lookEvery},
+		{"right after them", time.Hour, at(2, 0, 50), time.Time{}, at(2, 7, 0), -day, 0},
+		{"right after them, a long interval", 7 * day, at(2, 0, 50), time.Time{}, at(2, 7, 0), -day, 0},
+		{"scanned since", time.Hour, at(2, 7, 1), time.Time{}, at(2, 7, 31), 30 * time.Minute, 30 * time.Minute},
+		{"the one after them failed", time.Hour, at(2, 0, 50), at(2, 7, 0), at(2, 7, 10), 50 * time.Minute, 50 * time.Minute},
+		{"by hand in the quiet hours", day, at(2, 3, 0), time.Time{}, at(2, 7, 0), -day, 0},
+	} {
+		s := NewScheduler(func() {})
+		s.LastScan = func() time.Time { return c.last }
+		s.Quiet = func() config.QuietHours { return quiet }
+		if got := s.dueIn(c.interval, c.now, at(1, 0, 0), c.tried); got < c.least || got > c.most {
+			t.Errorf("%s: due in %v", c.what, got)
+		}
+	}
+}
