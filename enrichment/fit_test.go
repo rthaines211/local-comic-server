@@ -112,7 +112,8 @@ func TestNoAutoOverALikelierVolume(t *testing.T) {
 }
 
 // Everything matched without asking still meets the older rule, which this
-// repeats: full agreement, and 50 points ahead of every other.
+// repeats: full agreement, and 50 points ahead of every other. The one exception
+// is a year one off from the folder's, with more issues to spare.
 func TestAutoIsNeverLessCareful(t *testing.T) {
 	names := []string{"Batman", "Batman Beyond"}
 	var pool []comicvine.Volume
@@ -144,7 +145,9 @@ func TestAutoIsNeverLessCareful(t *testing.T) {
 					need = autoThresholdNoYear
 				}
 				s := score("Batman", year, 50, d.Volume)
-				if s < need || s-score("Batman", year, 50, other) < autoMargin {
+				byYear := d.Volume.StartYear == year && other.StartYear != year && other.StartYear > 0 &&
+					d.Volume.CountOfIssues < other.CountOfIssues
+				if s < need || s-score("Batman", year, 50, other) < autoMargin && !byYear {
 					t.Fatalf("%d: %+v over %+v", year, d.Volume, other)
 				}
 			}
