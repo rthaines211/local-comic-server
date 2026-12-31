@@ -9,15 +9,16 @@ import (
 )
 
 // Comics that lie loose in a library folder, in no series folder, are grouped
-// into series by their names (server.looseEntries). series.folder_path is
+// into series by their names (server.looseEntries), and so are those of a
+// folder that mixes series (server.splitMixed). series.folder_path is
 // unique and says what a series is called, so such a series gets a made-up
-// path: "<root>/.loose/<name>". Nothing is ever there, and it can't clash with
+// path: "<folder>/.loose/<name>". Nothing is ever there, and it can't clash with
 // a real series, because a scan doesn't look into hidden folders.
 const looseDir = ".loose"
 
-// LooseFolder is the made-up folder of the loose series name in root.
-func LooseFolder(root, name string) string {
-	return filepath.Join(root, looseDir, name)
+// LooseFolder is the made-up folder of the loose series name in dir.
+func LooseFolder(dir, name string) string {
+	return filepath.Join(dir, looseDir, name)
 }
 
 // IsLoose reports whether folderPath is a loose series' made-up folder.
@@ -25,8 +26,8 @@ func IsLoose(folderPath string) bool {
 	return filepath.Base(filepath.Dir(filepath.Clean(folderPath))) == looseDir
 }
 
-// DiskFolder is the folder a series' comics are in on disk: folderPath, or the
-// library folder itself for a loose series.
+// DiskFolder is the folder a series' comics are in on disk: folderPath, or
+// the one that holds them all for a loose series.
 func DiskFolder(folderPath string) string {
 	if IsLoose(folderPath) {
 		return filepath.Dir(filepath.Dir(filepath.Clean(folderPath)))

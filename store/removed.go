@@ -146,7 +146,7 @@ type RemovedSeries struct {
 // ListRemoved lists the series that are kept, the latest removed first.
 func (s *Store) ListRemoved() ([]RemovedSeries, error) {
 	rows, err := s.db.Query(`SELECT r.series_id, r.folder_path, COALESCE(json_extract(i.value, '$.id'), ''),
-			COALESCE(json_extract(i.value, '$.filename'), ''), COALESCE(json_extract(i.value, '$.size'), 0)
+			COALESCE(json_extract(i.value, '$.filename'), ''), COALESCE(json_extract(i.value, '$.size'), 0), COALESCE(json_extract(i.value, '$.root'), '')
 		FROM removed_series r LEFT JOIN json_each(r.data, '$.issues') i
 		ORDER BY r.removed_at DESC, r.folder_path`)
 	if err != nil {
@@ -157,7 +157,7 @@ func (s *Store) ListRemoved() ([]RemovedSeries, error) {
 	for rows.Next() {
 		var id, folder string
 		var f IssueFile
-		if err := rows.Scan(&id, &folder, &f.ID, &f.Filename, &f.Size); err != nil {
+		if err := rows.Scan(&id, &folder, &f.ID, &f.Filename, &f.Size, &f.Root); err != nil {
 			return nil, err
 		}
 		if len(out) == 0 || out[len(out)-1].Folder != folder {
@@ -187,10 +187,13 @@ func (s *Store) RestoreReturned(exists func(path string) bool) ([]string, error)
 		}
 		var issues []Issue
 		for _, f := range r.Issues {
-			issues = append(issues, Issue{ID: f.ID, Filename: f.Filename})
+			issues = append(issues, Issue{ID: f.ID, Filename: f.Filename, Root: f.Root})
 		}
 		from, ok := rootOfIDs(r.Folder, issues)
 		if !slices.ContainsFunc(issues, func(i Issue) bool {
+			if i.Root != "" {
+				return !RootOffline(i.Root) && slices.Contains(LibraryRoots(), i.Root) && exists(filepath.Join(IssueDir(r.Folder, i.ID, i.Filename, i.Root), i.Filename))
+			}
 			if rel, isPath := issuePath(i); ok && isPath {
 				return exists(filepath.Join(from, rel))
 			}
@@ -307,11 +310,12 @@ func (s *Store) restoreAnnualChoices() error {
 type IssueFile struct {
 	ID, Filename string
 	Size         int64
+	Root         string // see Issue.Root
 }
 
 // ListIssueFiles lists every issue in the library by series.
 func (s *Store) ListIssueFiles() (map[string][]IssueFile, error) {
-	rows, err := s.db.Query(`SELECT series_id, id, filename, size FROM issues ORDER BY series_id, position`)
+	rows, err := s.db.Query(`SELECT series_id, id, filename, size, root FROM issues ORDER BY series_id, position`)
 	if err != nil {
 		return nil, err
 	}
@@ -320,7 +324,7 @@ func (s *Store) ListIssueFiles() (map[string][]IssueFile, error) {
 	for rows.Next() {
 		var series string
 		var f IssueFile
-		if err := rows.Scan(&series, &f.ID, &f.Filename, &f.Size); err != nil {
+		if err := rows.Scan(&series, &f.ID, &f.Filename, &f.Size, &f.Root); err != nil {
 			return nil, err
 		}
 		out[series] = append(out[series], f)

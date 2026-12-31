@@ -24,12 +24,16 @@ func stripYearSuffix(name string) string {
 // is its file's path relative to the library root ("Folder/name.cbz"), and a
 // series can span same-root twin folders (server.ScanLibrary), so the folder
 // comes from the id, not the series row. seriesFolder (the series' primary
-// folder) is the fallback for an id that does not decode to filename.
-func IssueDir(seriesFolder, issueID, filename string) string {
+// folder) is the fallback for an id that does not decode to filename. root is
+// the issue's library folder (Issue.Root), "" for the series' own.
+func IssueDir(seriesFolder, issueID, filename, root string) string {
 	b, err := base64.RawURLEncoding.DecodeString(issueID)
 	rel := string(b)
 	if err != nil || !filepath.IsLocal(rel) || filepath.Base(rel) != filename {
 		return DiskFolder(seriesFolder)
+	}
+	if root != "" {
+		return filepath.Join(root, filepath.Dir(rel))
 	}
 	if filepath.Dir(rel) == "." { // loose in the library folder
 		if root, ok := RootOf(seriesFolder); ok {
@@ -48,15 +52,26 @@ func IssueDir(seriesFolder, issueID, filename string) string {
 // renamed or reorganized. Case-insensitive: a case-only spelling drift of
 // the primary folder is not a twin. Nor is a folder inside the primary one
 // (InSubfolder): that is the user's own.
-func InTwinFolder(seriesFolder, issueID, filename string) bool {
-	return !strings.EqualFold(IssueDir(seriesFolder, issueID, filename), DiskFolder(seriesFolder)) &&
-		!InSubfolder(seriesFolder, issueID, filename)
+func InTwinFolder(seriesFolder, issueID, filename, root string) bool {
+	return !strings.EqualFold(IssueDir(seriesFolder, issueID, filename, root), DiskFolder(seriesFolder)) &&
+		!InSubfolder(seriesFolder, issueID, filename, root)
 }
 
 // PathToID converts a relative comic path to its URL-safe base64 ID.
 // This is the canonical path→ID function shared by the server and the writeback worker.
 func PathToID(relPath string) string {
 	return base64.RawURLEncoding.EncodeToString([]byte(relPath))
+}
+
+// ComicDir is the folder a listed comic's file is in, and whether that is a
+// downloader's twin folder.
+func (s *Store) ComicDir(id string) (dir string, twin bool, err error) {
+	var folder, filename, root string
+	if err := s.db.QueryRow(`SELECT s.folder_path, i.filename, i.root FROM issues i JOIN series s ON s.id = i.series_id
+		WHERE i.id = ?`, id).Scan(&folder, &filename, &root); err != nil {
+		return "", false, err
+	}
+	return IssueDir(folder, id, filename, root), InTwinFolder(folder, id, filename, root), nil
 }
 
 // ComicExists reports whether an issues row exists for id.
@@ -101,7 +116,7 @@ type WritebackSource struct {
 // both tables, so manual edits and confirmed ComicVine matches take the same path here.
 func (s *Store) WritebackSource(comicID string) (*WritebackSource, error) {
 	var src WritebackSource
-	var creatorsJSON, coverDate, volumeName string
+	var creatorsJSON, coverDate, volumeName, root string
 	err := s.db.QueryRow(`
 		SELECT
 			s.id,
@@ -120,7 +135,8 @@ func (s *Store) WritebackSource(comicID string) (*WritebackSource, error) {
 			COALESCE(ie.title, ''),
 			COALESCE(ie.summary, ''),
 			COALESCE(ie.cover_date, ''),
-			COALESCE(se.creators, '[]')
+			COALESCE(se.creators, '[]'),
+			i.root
 		FROM issues i
 		JOIN series s ON s.id = i.series_id
 		LEFT JOIN issue_enrichment ie ON ie.issue_id = i.id
@@ -143,13 +159,14 @@ func (s *Store) WritebackSource(comicID string) (*WritebackSource, error) {
 		&src.Summary,
 		&coverDate,
 		&creatorsJSON,
+		&root,
 	)
 	if err != nil {
 		return nil, err
 	}
 	// Resolve the issue's own folder from the series' absolute folder_path.
-	src.InTwinFolder = InTwinFolder(src.FolderName, comicID, src.Filename)
-	src.Dir = IssueDir(src.FolderName, comicID, src.Filename)
+	src.InTwinFolder = InTwinFolder(src.FolderName, comicID, src.Filename, root)
+	src.Dir = IssueDir(src.FolderName, comicID, src.Filename, root)
 	src.FolderName = filepath.Base(src.Dir)
 	if root, ok := RootOf(src.Dir); ok {
 		if rel, err := filepath.Rel(root, src.Dir); err == nil {

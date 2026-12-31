@@ -181,10 +181,10 @@ func yearMonth(date string) string {
 
 // askFile fills dates for one issue from its file, once.
 func askFile(st *store.Store, sr store.Series, iss store.Issue, dates map[string]string, asked map[string]bool) bool {
-	if dates[iss.ID] != "" || asked[iss.ID] || store.FolderOffline(sr.FolderPath) {
+	if dates[iss.ID] != "" || asked[iss.ID] || store.SomeOffline(sr.FolderPath, []store.Issue{iss}) {
 		return false
 	}
-	f, ok := readFileDetails(filepath.Join(store.IssueDir(sr.FolderPath, iss.ID, iss.Filename), iss.Filename))
+	f, ok := readFileDetails(filepath.Join(store.IssueDir(sr.FolderPath, iss.ID, iss.Filename, iss.Root), iss.Filename))
 	if !ok {
 		return false
 	}

@@ -174,7 +174,7 @@ func TestLooseSeriesRefusesFolderRename(t *testing.T) {
 		t.Error("a loose series has no folder of its own to rename")
 	}
 	issues, _ := srv.Store.ListIssues("saga")
-	if store.InTwinFolder(store.LooseFolder(root, "Saga"), issues[0].ID, issues[0].Filename) {
+	if store.InTwinFolder(store.LooseFolder(root, "Saga"), issues[0].ID, issues[0].Filename, "") {
 		t.Error("a loose comic is not in a twin folder; it can be renamed")
 	}
 }
@@ -430,8 +430,9 @@ func TestSeriesFolderBecomesLibraryFolder(t *testing.T) {
 	wantReadable(t, srv)
 
 	mustScan(t, srv, outer)
-	wantLibrary(t, srv.Store, "mixed: Batman 001.cbz, Saga 001.cbz", "saga: Saga 001.cbz", "hellboy: Hellboy 001.cbz")
-	wantRows(t, srv.Store, "mixed", 2)
+	wantLibrary(t, srv.Store, "mixed--batman: Batman 001.cbz", "mixed--saga: Saga 001.cbz", "saga: Saga 001.cbz", "hellboy: Hellboy 001.cbz")
+	wantRows(t, srv.Store, "mixed--batman", 1)
+	wantRows(t, srv.Store, "mixed--saga", 1)
 	wantRows(t, srv.Store, "hellboy", 1)
 }
 

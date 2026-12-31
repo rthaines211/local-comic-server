@@ -69,7 +69,7 @@ func followMoves(st *store.Store, ids scanIDs, sizes fileSizes, entries []series
 		rows[s.ID] = s
 		byFolder[s.FolderPath] = s.ID
 		for _, iss := range issues[s.ID] {
-			size, seen := sizes[comicKey(filepath.Join(store.IssueDir(s.FolderPath, iss.ID, iss.Filename), iss.Filename))]
+			size, seen := sizes[comicKey(filepath.Join(store.IssueDir(s.FolderPath, iss.ID, iss.Filename, iss.Root), iss.Filename))]
 			if seen && sameSize(size, iss.Size) {
 				inPlace[s.ID] = true
 				break
@@ -261,7 +261,7 @@ func pairComics(oldFolder string, issues []store.IssueFile, to seriesEntry, file
 		return strings.ToLower(rel)
 	}
 	samePlace := func(iss store.IssueFile, f comicFile) bool {
-		return within(store.DiskFolder(oldFolder), store.IssueDir(oldFolder, iss.ID, iss.Filename)) == within(to.comicsDir(), f.dir)
+		return within(store.DiskFolder(oldFolder), store.IssueDir(oldFolder, iss.ID, iss.Filename, iss.Root)) == within(to.comicsDir(), f.dir)
 	}
 	sameContents := func(iss store.IssueFile, f comicFile) bool { return iss.Size > 0 && sizes.of(f) == iss.Size }
 

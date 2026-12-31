@@ -52,8 +52,8 @@ func TestReplaceIssuesPreservesEdits(t *testing.T) {
 	if fn != "issue1_renamed.cbz" {
 		t.Errorf("filename: want 'issue1_renamed.cbz', got %q", fn)
 	}
-	if pos != 0 {
-		t.Errorf("position: want 0, got %d", pos)
+	if pos != 1 { // its number is 42 now, so it is read after #2
+		t.Errorf("position: want 1, got %d", pos)
 	}
 
 	// issue_enrichment title must survive the rescan.
@@ -103,7 +103,8 @@ func TestReplaceIssuesUpdatesFilenameAndPosition(t *testing.T) {
 	seedComic(t, s, "srs", "iss1", "old.cbz")
 
 	err := s.ReplaceIssues("srs", []Issue{
-		{ID: "iss1", SeriesID: "srs", Filename: "new.cbz", Number: "5", Position: 3},
+		{ID: "iss0", SeriesID: "srs", Filename: "another.cbz", Position: 0},
+		{ID: "iss1", SeriesID: "srs", Filename: "new.cbz", Number: "5", Position: 1},
 	})
 	if err != nil {
 		t.Fatalf("ReplaceIssues: %v", err)
@@ -115,7 +116,7 @@ func TestReplaceIssuesUpdatesFilenameAndPosition(t *testing.T) {
 	if fn != "new.cbz" {
 		t.Errorf("filename: want 'new.cbz', got %q", fn)
 	}
-	if pos != 3 {
-		t.Errorf("position: want 3, got %d", pos)
+	if pos != 1 {
+		t.Errorf("position: want 1, got %d", pos)
 	}
 }

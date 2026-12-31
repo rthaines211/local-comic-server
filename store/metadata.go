@@ -224,6 +224,11 @@ func (s *Store) UpdateIssueMetadata(comicID string, p IssueMetadataPatch) error 
 			return err
 		}
 	}
+	if p.Number != nil {
+		if err := reorderOf(tx, comicID); err != nil {
+			return err
+		}
+	}
 
 	// Keep issue_enrichment overlay in sync for title/summary.
 	// If no enrichment row exists, create a minimal one with required NOT NULL columns.

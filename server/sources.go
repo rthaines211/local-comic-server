@@ -47,6 +47,15 @@ func (s *Server) HandleSources(w http.ResponseWriter, r *http.Request) {
 			}
 			counts[in]++
 		}
+		// A series that goes on in another folder counts in both.
+		spread, err := s.Store.SpreadSeries()
+		if err != nil {
+			writeJSONError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		for root, ids := range spread {
+			counts[root] += len(ids)
+		}
 	}
 	out := make([]sourceInfo, 0, len(dirs))
 	for _, dir := range dirs {

@@ -66,6 +66,7 @@ func (s *Store) IssuesForTemplateRename(seriesID string) ([]TemplateRenameIssue,
 			COALESCE(i.format, ''),
 			se.name,
 			se.folder_path,
+			i.root,
 			COALESCE(se.year, 0),
 			COALESCE(ie.title, ''),
 			COALESCE(substr(ie.cover_date, 1, 4), '')
@@ -83,10 +84,10 @@ func (s *Store) IssuesForTemplateRename(seriesID string) ([]TemplateRenameIssue,
 	var out []TemplateRenameIssue
 	for rows.Next() {
 		var iss TemplateRenameIssue
-		var folderPath, coverYear string
+		var folderPath, root, coverYear string
 		if err := rows.Scan(
 			&iss.ID, &iss.Filename, &iss.Number, &iss.Format,
-			&iss.SeriesName, &folderPath, &iss.Year, &iss.Title, &coverYear,
+			&iss.SeriesName, &folderPath, &root, &iss.Year, &iss.Title, &coverYear,
 		); err != nil {
 			return nil, err
 		}
@@ -94,7 +95,7 @@ func (s *Store) IssuesForTemplateRename(seriesID string) ([]TemplateRenameIssue,
 		// filepath.Base() call so it is always a single directory component regardless
 		// of how folder_path is stored in the DB.
 		iss.FolderName = filepath.Base(folderPath)
-		if InTwinFolder(folderPath, iss.ID, iss.Filename) || InSubfolder(folderPath, iss.ID, iss.Filename) {
+		if InTwinFolder(folderPath, iss.ID, iss.Filename, root) || InSubfolder(folderPath, iss.ID, iss.Filename, root) {
 			continue
 		}
 		if n, err := strconv.Atoi(coverYear); err == nil {
@@ -118,7 +119,7 @@ func (s *Store) HasTwinFolder(seriesID string) (bool, error) {
 		return false, err
 	}
 	for _, iss := range issues {
-		if InTwinFolder(series.FolderPath, iss.ID, iss.Filename) {
+		if InTwinFolder(series.FolderPath, iss.ID, iss.Filename, iss.Root) {
 			return true, nil
 		}
 	}

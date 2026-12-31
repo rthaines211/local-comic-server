@@ -103,7 +103,7 @@ func issuePaths(t *testing.T, st *store.Store, id string) []string {
 	root, _ := store.RootOf(s.FolderPath)
 	var out []string
 	for _, iss := range issues {
-		rel, _ := filepath.Rel(root, filepath.Join(store.IssueDir(s.FolderPath, iss.ID, iss.Filename), iss.Filename))
+		rel, _ := filepath.Rel(root, filepath.Join(store.IssueDir(s.FolderPath, iss.ID, iss.Filename, iss.Root), iss.Filename))
 		out = append(out, filepath.ToSlash(rel))
 	}
 	return out
@@ -209,18 +209,23 @@ func TestScanLeavesOtherFoldersApart(t *testing.T) {
 		"ナルト/Volume 1/a.cbz",          // a series like any other
 		"Split/Volume 1/Split 1.cbz",
 	)
-	addComics(t, other, "Split/Volume 2/Split 2.cbz") // ids are relative to one library folder
+	addComics(t, other, "Split/Volume 2/Split 2.cbz") // the same series in another library folder
 	scan(t, srv, root, other)
 	wantSeries(t, srv.Store, "batman--batman-vol-1-1940", "batman--batman-vol-2-2011", "batman--annuals",
-		"superman--annuals", "marvel--specials", "volume-1", store.SlugifyName("ナルト"), "split", "split--volume-2")
+		"superman--annuals", "marvel--specials", "volume-1", store.SlugifyName("ナルト"), "split")
 	for _, id := range seriesIDs(t, srv.Store) {
-		if got := issuePaths(t, srv.Store, id); len(got) != 1 {
+		want := 1
+		if id == "split" {
+			want = 2
+		}
+		if got := issuePaths(t, srv.Store, id); len(got) != want {
 			t.Errorf("%s = %q", id, got)
 		}
 	}
 }
 
 // The same volume in two library folders: one is listed, every scan the same one.
+// A volume that only one of them has is listed too.
 func TestScanJoinSameVolumeInTwoRoots(t *testing.T) {
 	srv := joinServer(t)
 	a, b := t.TempDir(), t.TempDir()
@@ -228,15 +233,41 @@ func TestScanJoinSameVolumeInTwoRoots(t *testing.T) {
 	addComics(t, b, "Naruto/Volume 1/Naruto Ch 1.cbz", "Naruto/Volume 2/Naruto Ch 2.cbz")
 	for i := 0; i < 3; i++ {
 		scan(t, srv, a, b)
-		wantSeries(t, srv.Store, "naruto", "naruto--volume-2")
-		if got := issuePaths(t, srv.Store, "naruto"); len(got) != 1 {
+		wantSeries(t, srv.Store, "naruto")
+		if got := issuePaths(t, srv.Store, "naruto"); len(got) != 2 {
 			t.Fatalf("scan %d: issues = %q", i, got)
 		}
 		if i == 0 {
 			addUserRows(t, srv.Store)
 		}
-		wantRows(t, srv.Store, "naruto", 1)
-		wantRows(t, srv.Store, "naruto--volume-2", 1)
+		wantRows(t, srv.Store, "naruto", 2)
+	}
+}
+
+// The server before made a series of the second library folder's volumes.
+func TestScanJoinsVolumesListedApart(t *testing.T) {
+	for _, match := range []bool{false, true} {
+		srv := joinServer(t)
+		a, b := t.TempDir(), t.TempDir()
+		addComics(t, a, "Naruto/Volume 1/Naruto Ch 1.cbz")
+		addComics(t, b, "Naruto/Volume 2/Naruto Ch 1.cbz")
+		scan(t, srv, a)
+		asBefore(t, srv, b, "Naruto/Volume 2")
+		addUserRows(t, srv.Store)
+		if match { // to another book than the rest
+			mustExec(t, srv.Store, `INSERT INTO series_match (series_id, volume_id, state) VALUES ('naruto', '1', 'confirmed'), ('naruto--volume-2', '2', 'confirmed')`)
+		}
+		for range 2 {
+			scan(t, srv, a, b)
+			if match {
+				wantSeries(t, srv.Store, "naruto", "naruto--volume-2")
+				wantRows(t, srv.Store, "naruto--volume-2", 1)
+			} else {
+				wantSeries(t, srv.Store, "naruto")
+				wantRows(t, srv.Store, "naruto", 2)
+			}
+			wantReadable(t, srv)
+		}
 	}
 }
 
@@ -257,7 +288,7 @@ func asBefore(t *testing.T, srv *Server, root string, folders ...string) {
 		}
 		var issues []store.Issue
 		for i, f := range e.files(func(string) {}) {
-			issues = append(issues, store.Issue{ID: f.id(), Filename: f.name, Number: issueNumberFromFilename(f.name), Position: i})
+			issues = append(issues, store.Issue{ID: f.id(), Filename: f.name, Number: nameNumber(f.name), Position: i})
 		}
 		if err := srv.Store.ReplaceIssues(entryID(e), issues); err != nil {
 			t.Fatal(err)
@@ -500,7 +531,7 @@ func TestJoinedSeriesRefusesRenames(t *testing.T) {
 	}
 	// One comic in a volume folder can still be renamed, as before.
 	id := store.PathToID("Naruto/Volume 1/Naruto Ch 1.cbz")
-	if srv.isTwinFolderComic(id, "Naruto Ch 1.cbz") {
+	if srv.isTwinFolderComic(id) {
 		t.Error("a volume folder is taken for a downloader's twin")
 	}
 }

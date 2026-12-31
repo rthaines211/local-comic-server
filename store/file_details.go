@@ -73,7 +73,7 @@ type UnreadSeries struct {
 
 // ListUnreadFiles lists the comics to read for details, by series.
 func (s *Store) ListUnreadFiles() ([]UnreadSeries, error) {
-	rows, err := s.db.Query(`SELECT s.id, s.folder_path, i.id, i.filename, i.size
+	rows, err := s.db.Query(`SELECT s.id, s.folder_path, i.id, i.filename, i.size, i.root
 		FROM issues i JOIN series s ON s.id = i.series_id
 		LEFT JOIN issue_file_dates f ON f.issue_id = i.id
 		WHERE f.issue_id IS NULL OR f.size < 0 OR (i.size > 0 AND f.size <> i.size)
@@ -86,7 +86,7 @@ func (s *Store) ListUnreadFiles() ([]UnreadSeries, error) {
 	for rows.Next() {
 		var id, folder string
 		var f IssueFile
-		if err := rows.Scan(&id, &folder, &f.ID, &f.Filename, &f.Size); err != nil {
+		if err := rows.Scan(&id, &folder, &f.ID, &f.Filename, &f.Size, &f.Root); err != nil {
 			return nil, err
 		}
 		if len(out) == 0 || out[len(out)-1].ID != id {

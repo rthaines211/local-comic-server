@@ -340,6 +340,9 @@ func (r *Runner) matchSeries(ctx context.Context, s store.Series, forcedSource, 
 	if err != nil {
 		return 0, "", err
 	}
+	if store.SomeOffline(s.FolderPath, issues) {
+		return 0, "", ErrOffline
+	}
 
 	folder := parse.ParseFolder(baseName(s.FolderPath, s.Name))
 	// The user picked "Batman Annual" for the folder "Batman Annual (2016)":
@@ -370,7 +373,7 @@ func (r *Runner) matchSeries(ctx context.Context, s store.Series, forcedSource, 
 
 		// issues.filename is a bare basename; the folder comes from the issue
 		// id, since a series can span twin folders (store.IssueDir).
-		archivePath := filepath.Join(store.IssueDir(s.FolderPath, iss.ID, iss.Filename), iss.Filename)
+		archivePath := filepath.Join(store.IssueDir(s.FolderPath, iss.ID, iss.Filename, iss.Root), iss.Filename)
 
 		sum, err := pagehash.FirstPageMD5(archivePath)
 		if err != nil {

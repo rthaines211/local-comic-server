@@ -3,7 +3,6 @@ package store
 import (
 	"database/sql"
 	"path/filepath"
-	"strings"
 )
 
 // IDPair holds an old and new path-derived ID for a single comic/issue.
@@ -80,6 +79,9 @@ func (s *Store) MigrateComicIDFull(oldID, newID, newFilename string) error {
 		WHERE id=(SELECT series_id FROM issues WHERE id=?)`, newID); err != nil {
 		return err
 	}
+	if err := reorderOf(tx, newID); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 
@@ -107,22 +109,15 @@ func (s *Store) MigrateSeriesFolder(oldSeriesID, newSeriesID, newFolderPath, new
 // foreign keys.
 func migrateSeriesFolderTx(tx *sql.Tx, oldSeriesID, newSeriesID, newFolderPath, newName string, issueIDs []IDPair) error {
 	// 1. Update series.id, name, folder_path, and cover_path first — child tables reference it.
-	// cover_path is stored as "FolderName/filename.cbz" (relative). When the folder is renamed,
-	// replace the leading folder-name segment so cover_path stays accurate.
-	var oldCoverPath string
-	_ = tx.QueryRow(`SELECT COALESCE(cover_path,'') FROM series WHERE id=?`, oldSeriesID).Scan(&oldCoverPath)
-	newCoverPath := oldCoverPath
-	if oldCoverPath != "" {
-		// cover_path format: "OldFolderName/filename.cbz" — replace first path segment.
-		oldFolderName := strings.SplitN(oldCoverPath, "/", 2)[0]
-		newFolderName := filepath.Base(newFolderPath)
-		if oldFolderName != "" && oldFolderName != newFolderName {
-			rest := strings.TrimPrefix(oldCoverPath, oldFolderName+"/")
-			newCoverPath = newFolderName + "/" + rest
-		}
+	// cover_path is a comic's path below the library folder ("DC/Batman/001.cbz").
+	// When the series' folder is renamed, its name in there is too.
+	var cover, oldFolder string
+	_ = tx.QueryRow(`SELECT COALESCE(cover_path,''), folder_path FROM series WHERE id=?`, oldSeriesID).Scan(&cover, &oldFolder)
+	if dir := filepath.Dir(cover); dir != "." && filepath.Base(dir) == filepath.Base(DiskFolder(oldFolder)) {
+		cover = filepath.Join(filepath.Dir(dir), filepath.Base(DiskFolder(newFolderPath)), filepath.Base(cover))
 	}
 	if _, err := tx.Exec(`UPDATE series SET id=?, name=?, folder_path=?, cover_path=? WHERE id=?`,
-		newSeriesID, newName, newFolderPath, newCoverPath, oldSeriesID); err != nil {
+		newSeriesID, newName, newFolderPath, cover, oldSeriesID); err != nil {
 		return err
 	}
 
@@ -251,6 +246,7 @@ type ComicMove struct {
 	From, To string // series ids; the same for a file renamed in its folder
 	// Number takes the place of WasNumber, the one that came from the old name.
 	WasNumber, Number string
+	Root              string // Issue.Root in the series To
 }
 
 // MoveComics gives each comic the id of its new path, with everything kept by
@@ -279,9 +275,9 @@ func (s *Store) MoveComics(moves []ComicMove) error {
 		if _, err := tx.Exec(`DELETE FROM issues WHERE id = ?`, m.New); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(`UPDATE issues SET id = ?1, filename = ?2, series_id = ?3,
+		if _, err := tx.Exec(`UPDATE issues SET id = ?1, filename = ?2, series_id = ?3, root = ?7,
 				number = CASE WHEN ?4 <> '' AND ?5 <> '' AND number = ?4 THEN ?5 ELSE number END
-			WHERE id = ?6`, m.New, m.Filename, m.To, m.WasNumber, m.Number, via+m.Old); err != nil {
+			WHERE id = ?6`, m.New, m.Filename, m.To, m.WasNumber, m.Number, via+m.Old, m.Root); err != nil {
 			return err
 		}
 		if err := migrateComicIDTx(tx, via+m.Old, m.New); err != nil {
@@ -361,6 +357,9 @@ func (s *Store) MigrateComicToSeries(oldID, newID, newSeriesID string) error {
 	// the progress row under its new ID.
 	if _, err := tx.Exec(`UPDATE reading_progress SET updated_at=CURRENT_TIMESTAMP
 		WHERE comic_id=?`, newID); err != nil {
+		return err
+	}
+	if err := reorderOf(tx, newID); err != nil {
 		return err
 	}
 	return tx.Commit()

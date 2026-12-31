@@ -50,6 +50,9 @@ func (r *Runner) FillConfirmed(ctx context.Context, s store.Series) (FillResult,
 	if err != nil {
 		return res, err
 	}
+	if store.SomeOffline(s.FolderPath, issues) {
+		return res, ErrOffline
+	}
 	matches, err := r.st.ListIssueMatchesForSeries(s.ID)
 	if err != nil {
 		return res, err
@@ -154,7 +157,7 @@ func (r *Runner) FillConfirmed(ctx context.Context, s store.Series) (FillResult,
 // row was written (into the confirmed volume, or an annual's own volume);
 // mis is set when the hash belongs to another volume.
 func (r *Runner) fillByHash(s store.Series, u unmatchedIssue, vid int64) (bool, *Misfiled, error) {
-	sum, err := pagehash.FirstPageMD5(filepath.Join(store.IssueDir(s.FolderPath, u.iss.ID, u.iss.Filename), u.iss.Filename))
+	sum, err := pagehash.FirstPageMD5(filepath.Join(store.IssueDir(s.FolderPath, u.iss.ID, u.iss.Filename, u.iss.Root), u.iss.Filename))
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) && r.libraryGone() {
 			return false, nil, err

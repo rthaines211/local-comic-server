@@ -28,13 +28,20 @@ func ReadFileDetails(st *store.Store, stop func() bool) error {
 	}
 	failures := map[string]int{} // library folder -> comics in a row its drive didn't give us
 	for _, sr := range unread {
-		root, _ := store.RootOf(sr.Folder)
+		home, _ := store.RootOf(sr.Folder)
 		details := map[string]store.FileDetails{}
 		for _, iss := range sr.Issues {
-			if stop() || failures[root] >= maxConsecutiveScanFailures || store.FolderOffline(sr.Folder) {
+			root := home
+			if iss.Root != "" {
+				root = iss.Root
+			}
+			if stop() {
 				break
 			}
-			path := filepath.Join(store.IssueDir(sr.Folder, iss.ID, iss.Filename), iss.Filename)
+			if failures[root] >= maxConsecutiveScanFailures || store.RootOffline(root) {
+				continue
+			}
+			path := filepath.Join(store.IssueDir(sr.Folder, iss.ID, iss.Filename, iss.Root), iss.Filename)
 			d, ok := readFileDetails(path)
 			if !ok && !fileReads(path) {
 				failures[root]++

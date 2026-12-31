@@ -169,22 +169,18 @@ func (s *Server) resolveComicPath(id string) (string, error) {
 	return found[0], nil
 }
 
-// listedPath is where the file of a listed comic is: in the library folder its
-// series was found in. Another can hold a folder and file of the same names,
+// listedPath is where the file of a listed comic is: in the library folder the
+// scan found it in. Another can hold a folder and file of the same names,
 // which the library doesn't show.
 func (s *Server) listedPath(id, filename string) string {
 	if s.Store == nil {
 		return ""
 	}
-	seriesID, err := s.Store.SeriesIDForComic(id)
+	dir, _, err := s.Store.ComicDir(id)
 	if err != nil {
 		return ""
 	}
-	series, err := s.Store.GetSeries(seriesID)
-	if err != nil {
-		return ""
-	}
-	return filepath.Join(store.IssueDir(series.FolderPath, id, filename), filename)
+	return filepath.Join(dir, filename)
 }
 
 // seriesFolder is a series' folder on disk, or "" when it isn't there or no
@@ -430,18 +426,16 @@ func (s *Server) HandleRenameComic(w http.ResponseWriter, r *http.Request) {
 
 	// A file in a downloader's twin folder keeps its name: Mylar tracks it
 	// by path and would re-download it.
-	if s.isTwinFolderComic(id, filepath.Base(relPath)) {
+	if s.isTwinFolderComic(id) {
 		writeJSONError(w, http.StatusConflict, "comic is in a downloader's twin folder; merge the folders first")
 		return
 	}
 
 	// Another root can hold a file with this id; it would be renamed in the
 	// offline one's place.
-	if seriesID, err := s.Store.SeriesIDForComic(id); err == nil {
-		if series, err := s.Store.GetSeries(seriesID); err == nil && store.FolderOffline(series.FolderPath) {
-			writeJSONError(w, http.StatusConflict, store.OfflineRefusal)
-			return
-		}
+	if dir, _, err := s.Store.ComicDir(id); err == nil && store.FolderOffline(dir) {
+		writeJSONError(w, http.StatusConflict, store.OfflineRefusal)
+		return
 	}
 
 	// Resolve absolute path on disk
@@ -497,14 +491,10 @@ func (s *Server) HandleRenameComic(w http.ResponseWriter, r *http.Request) {
 
 // isTwinFolderComic reports whether comic id lives in a twin folder of its
 // series (store.InTwinFolder). An id with no issue row is not.
-func (s *Server) isTwinFolderComic(id, filename string) bool {
+func (s *Server) isTwinFolderComic(id string) bool {
 	if s.Store == nil {
 		return false
 	}
-	seriesID, err := s.Store.SeriesIDForComic(id)
-	if err != nil {
-		return false
-	}
-	series, err := s.Store.GetSeries(seriesID)
-	return err == nil && store.InTwinFolder(series.FolderPath, id, filename)
+	_, twin, err := s.Store.ComicDir(id)
+	return err == nil && twin
 }

@@ -149,11 +149,15 @@ type Issue struct {
 	Format    string
 	Writer    string
 	Penciller string
+	// Root is the library folder the file is in, "" for the one that holds the
+	// series' own folder: a series can go on in another library folder.
+	Root string
 }
 
 // ReplaceIssues performs a differential sync of issues for a series inside one
 // transaction. Existing rows keep their number, format, writer, and penciller
-// (preserving in-app edits); only filename and position are updated on conflict.
+// (preserving in-app edits); only filename, position and
+// root are updated on conflict.
 // Rows for files that are no longer present on disk are deleted (cascading into
 // issue_enrichment and other comic-keyed tables via FK cascade or the migrate
 // helper).
@@ -193,13 +197,14 @@ func (s *Store) ReplaceIssues(seriesID string, issues []Issue) error {
 	// editable fields (number, format, writer, penciller) survive rescans.
 	for _, iss := range issues {
 		if _, err := tx.Exec(`
-			INSERT INTO issues (id, series_id, filename, number, position)
-			VALUES (?, ?, ?, ?, ?)
+			INSERT INTO issues (id, series_id, filename, number, position, root)
+			VALUES (?, ?, ?, ?, ?, ?)
 			ON CONFLICT(id) DO UPDATE SET
 				series_id = excluded.series_id,
 				filename = excluded.filename,
-				position = excluded.position
-		`, iss.ID, seriesID, iss.Filename, iss.Number, iss.Position); err != nil {
+				position = excluded.position,
+				root = excluded.root
+		`, iss.ID, seriesID, iss.Filename, iss.Number, iss.Position, iss.Root); err != nil {
 			return err
 		}
 	}
@@ -229,6 +234,10 @@ func (s *Store) ReplaceIssues(seriesID string, issues []Issue) error {
 		}
 	}
 
+	// The order given is the files'; the numbers are the rows'.
+	if _, err := reorderTx(tx, seriesID); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
 	return tx.Commit()
 }
 
@@ -257,15 +266,25 @@ func (s *Store) SetIssueNumberIfBlank(issueID, number string) error {
 	if number == "" {
 		return nil
 	}
-	_, err := s.db.Exec(`UPDATE issues SET number = ? WHERE id = ? AND COALESCE(number, '') = ''`,
-		number, issueID)
-	return err
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`UPDATE issues SET number = ? WHERE id = ? AND COALESCE(number, '') = ''`,
+		number, issueID); err != nil {
+		return err
+	}
+	if err := reorderOf(tx, issueID); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Store) ListIssues(seriesID string) ([]Issue, error) {
 	rows, err := s.db.Query(
 		`SELECT id, series_id, filename, number, position,
-		        COALESCE(format,''), COALESCE(writer,''), COALESCE(penciller,'')
+		        COALESCE(format,''), COALESCE(writer,''), COALESCE(penciller,''), root
 		 FROM issues WHERE series_id = ? ORDER BY position ASC`,
 		seriesID,
 	)
@@ -278,7 +297,7 @@ func (s *Store) ListIssues(seriesID string) ([]Issue, error) {
 	for rows.Next() {
 		var iss Issue
 		if err := rows.Scan(&iss.ID, &iss.SeriesID, &iss.Filename, &iss.Number, &iss.Position,
-			&iss.Format, &iss.Writer, &iss.Penciller); err != nil {
+			&iss.Format, &iss.Writer, &iss.Penciller, &iss.Root); err != nil {
 			return nil, err
 		}
 		list = append(list, iss)
