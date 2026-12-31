@@ -4,6 +4,12 @@
 
 ### New
 
+- **Keep a folder out of the library.** Put a file named `.lcsignore` in it, and
+  the next scan leaves out that folder and all that is in it. Delete the file and
+  the series come back, for 30 days with their matches and reading places. See
+  [Scanning](docs/CONFIG.md#scanning).
+- **A scan reads each folder once**, where it read them twice. That helps most
+  with comics on a network share.
 - **How far ComicVine lookups have come.** `/enrichment/status` also gives
   `total` and `waiting` series, `problem` ("key" when ComicVine refuses the API
   key, "limit" or "down") and `continues_at` while the lookups are paused.

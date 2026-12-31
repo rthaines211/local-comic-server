@@ -3,6 +3,7 @@ package server
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
@@ -40,12 +41,10 @@ func newComicPicker(st *store.Store, ss *admin.ScanState) (*comicPicker, error) 
 	return &comicPicker{st: st, ss: ss, looks: looks, asked: map[string]bool{}, fresh: map[string]bool{}}, err
 }
 
-// comics lists the comics in dir, a folder in root, and what else is of use there.
-func (p *comicPicker) comics(root, dir string) ([]string, keptFiles, error) {
-	files, kept, err := listFiles(dir)
-	if err != nil {
-		return nil, kept, err
-	}
+// comics lists the comics in dir, a folder in root that holds entries, and what
+// else is of use there.
+func (p *comicPicker) comics(root, dir string, entries []fs.DirEntry) ([]string, keptFiles) {
+	files, kept := filesOfUse(dir, entries)
 	at := func(name string) string { return filepath.Join(dir, name) }
 	id := func(name string) string { return comicFile{root: root, dir: dir, name: name}.id() }
 	packed := func(name string) bool { return packedExts[strings.ToLower(filepath.Ext(name))] }
@@ -87,7 +86,7 @@ func (p *comicPicker) comics(root, dir string) ([]string, keptFiles, error) {
 	})
 
 	if listAllPDFs {
-		return files, kept, nil
+		return files, kept
 	}
 	var pdfs []string
 	for _, f := range files {
@@ -106,7 +105,7 @@ func (p *comicPicker) comics(root, dir string) ([]string, keptFiles, error) {
 		}
 		p.leaveOut(at(f))
 		return true
-	}), kept, nil
+	}), kept
 }
 
 // look looks into the files that weren't yet, or have changed, a few side by side.
