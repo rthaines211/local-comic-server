@@ -10,6 +10,18 @@
   the share drops. Copies are deleted two hours after the last page, never take
   more than 4 GB together (`reading_copies_max_gb`, 0 turns them off), and are
   only made while 5 GB of the disk stays free.
+- **Details in comic files are the comic's own.** With writing turned on, each issue
+  gets its own writers and artists, not the first issue's, and someone who does two
+  jobs is in both fields. The year stays the issue's; the year the series began goes
+  into Volume. A credit you type for one issue goes in that file. The note a comic
+  carries stays, from a RAR too.
+- **See it before it's written.** LCS says how many comics wait to be written, shows
+  what would change inside one, old and new, and can write new edits only.
+- **A copy of each comic as it was** can be kept before details are first written
+  into it (`writeback_originals`), in a hidden folder beside your comics.
+- **A match with a ComicVine key is written into the files too** when writing is on,
+  as one with a data file was. Writing is off unless you turn it on.
+- **A series can't lose its name.** An empty name, or a year such as -5, is refused.
 - **Adding or removing a comics folder doesn't interrupt anyone** (with LCS for Mac
   that knows how): the server takes the new list while it runs. A folder that got
   another name, or whose drive did, keeps its comics, places and matches without

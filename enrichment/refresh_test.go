@@ -2,6 +2,7 @@ package enrichment
 
 import (
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -212,5 +213,49 @@ func TestAnnualInAMatchedSeriesIsNotIssueOne(t *testing.T) {
 	}
 	if fake.refreshed != 1 {
 		t.Errorf("asked %d times", fake.refreshed)
+	}
+}
+
+// jobs is the comics that wait to be written, and takes them off.
+func jobs(t *testing.T, st *store.Store) []string {
+	t.Helper()
+	var ids []string
+	for {
+		id, ok, err := st.NextWritebackJob()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !ok {
+			slices.Sort(ids)
+			return ids
+		}
+		ids = append(ids, id)
+		if err := st.MarkWritebackDone(id); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestAMatchWithAKeyGoesIntoTheFiles(t *testing.T) {
+	st, fake, w := matchedSaga(t)
+	if got := jobs(t, st); !slices.Equal(got, []string{"saga-001"}) {
+		t.Fatalf("after the match: %v", got)
+	}
+
+	// Later only the comics that got something new.
+	fake.issues[49019] = append(fake.issues[49019], comicvine.Issue{ID: 6, Number: "6", Title: "Six", CoverDate: "2012-08-15"})
+	land(t, st, issue("saga-006", "006"), issue("saga-007", "007"))
+	drain(t, w)
+	if got := jobs(t, st); !slices.Equal(got, []string{"saga-006"}) {
+		t.Fatalf("after two new comics: %v", got)
+	}
+}
+
+func TestASeriesWithoutAMatchIsNotWritten(t *testing.T) {
+	st, _, w := newWorkerTest(t)
+	seed(t, st, "saga", "Saga", 2012, 2)
+	drain(t, w)
+	if got := jobs(t, st); len(got) != 0 {
+		t.Fatalf("waiting: %v", got)
 	}
 }

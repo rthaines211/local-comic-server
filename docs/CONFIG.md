@@ -96,6 +96,7 @@ app starts it and sets these itself; set them only to run it by hand.
 | `comicvine_api_key` | unset | Same as `GUTTER_COMICVINE_KEY`. |
 | `metron_user`, `metron_pass` | unset | Same as the `GUTTER_METRON_*` variables. |
 | `writeback_disabled` | `true` | `false` turns on metadata writeback (also needs a read-write mount). |
+| `writeback_originals` | `false` | `true` keeps each comic as it was before details are first written into it, in a hidden folder `.lcs-originals` in its library folder. It takes as much room as those comics. |
 | `auto_pipeline` | `false` | After each scheduled scan, match, enrich and write back the new or changed series. |
 | `password`, `guest_password`, `api_key` | unset | Same as `GUTTER_PASSWORD`, `GUTTER_GUEST_PASSWORD` and `GUTTER_API_KEY`. Prefer the env vars. |
 
@@ -273,13 +274,32 @@ Writeback is off by default, and the library is mounted read-only (`:ro` in
 On a read-only mount writeback stays off whatever the setting says.
 
 What it writes: a ComicInfo.xml inside each changed comic file. It writes when
-metadata changes in LCS, which covers both matched metadata (matching and
-enrichment, which need your `localcv` dump) and edits made in the app's
-metadata editor (no dump needed). Edits made while writeback is off are queued
-and written once it is on.
+details change in LCS: a match, by your ComicVine key or a matching data file, or
+an edit in the app. What changes while writeback is off waits, and is written once
+it is on.
 
-Only the fields LCS has a value for change. Everything else in the file stays as
-it was, page notes included. A comic whose ComicInfo.xml can't be read in full
+**Before you turn it on**, see what waits. `GET /admin/writeback` says how many
+comics (`waiting`), `GET /admin/writeback/waiting` which ones, and
+`GET /admin/writeback/preview/{id}` what would change inside one of them, field by
+field, old and new. None of these changes anything. To write new edits only, turn
+it on with `PUT /admin/writeback` and `{"enabled": true, "only_new": true}`: the
+comics that wait stay as they are until something new is known of them. A comic is
+always written whole, so its older edits then go in too.
+
+What goes into a file:
+
+- What you typed for that comic comes first, then what the match says of that
+  very issue. Writers and artists are the issue's own: nobody is put on an issue
+  because they worked on another one. A writer or artist you typed for the whole
+  series fills in where a comic names nobody.
+- The year, month and day are the issue's. The year the series began goes into
+  Volume, unless the comic has a Volume already.
+- What LCS worked out itself, such as the series' name from the folder, only
+  fills empty fields.
+
+Everything else in the file stays as it was, page notes and the note some comics
+carry in the archive itself (a zip or RAR comment) included. A comic with nothing
+to change isn't touched. A comic whose ComicInfo.xml can't be read in full
 (damaged, or in an unclear text encoding) is left alone, and the reason shows as
 `writeback_error` in the series.
 
@@ -288,6 +308,14 @@ called `.cbz`, which keeps its name: everything in the file goes into
 the new `.cbz`, that is read back and checked, then the original is deleted. A
 file that is damaged or can't be read in full stays, and its details are kept
 in LCS only. Back up your library first.
+
+With `writeback_originals: true`, or `"keep_originals": true` when you turn it on,
+each comic is first kept as it was in `.lcs-originals`, a hidden folder in its
+library folder, under the same path. That is once per comic, before the first
+change, also for a CBR that becomes a CBZ. Nothing deletes these; they take as much
+room as the comics they are of. When the disk would get less than 2 GB free, the
+comic isn't written. To go back, copy the file from there over the comic.
+`GET /admin/writeback/originals` says how many there are and where.
 
 ## Upgrading
 

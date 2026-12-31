@@ -96,8 +96,8 @@ func TestFolderYearIsNotWrittenIntoComics(t *testing.T) {
 	srv := newTestServer(t)
 	mustScan(t, srv, root)
 	src, err := srv.Store.WritebackSource(store.PathToID("Batman (2016)/Batman 050.cbz"))
-	if err != nil || src.Year != 0 {
-		t.Errorf("year %d, %v", src.Year, err)
+	if err != nil || src.CoverYear != 0 || src.StartYear != 2016 {
+		t.Errorf("%+v, %v", src, err)
 	}
 }
 

@@ -1,7 +1,6 @@
 package writeback
 
 import (
-	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -10,7 +9,6 @@ import (
 	"time"
 
 	"github.com/rthaines211/gutter-server/archive"
-	"github.com/rthaines211/gutter-server/comicvine"
 	"github.com/rthaines211/gutter-server/metadata"
 	"github.com/rthaines211/gutter-server/store"
 )
@@ -33,6 +31,10 @@ type Worker struct {
 	stop         chan struct{}
 	stopOnce     sync.Once
 	waits        bool // the last look found the library busy
+
+	// KeepOriginals, when set, says whether a comic is kept as it was before LCS
+	// first writes into it.
+	KeepOriginals func() bool
 
 	// OnResult, when set, is called after each job is marked done or errored.
 	OnResult func(comicID string, err error)
@@ -132,120 +134,71 @@ func (w *Worker) ProcessOne() bool {
 // process handles one comic. Returns the effective comic ID (which may differ
 // from comicID when a CBR is converted to CBZ) and any error.
 func (w *Worker) process(comicID string) (string, error) {
-	src, err := w.st.WritebackSource(comicID)
+	p, err := PlanFor(w.st, comicID)
 	if err != nil {
 		return comicID, err
 	}
-
-	// The issue's own folder, from its series' folder_path. Probing every
-	// root by folder name could hit a same-named folder in another root.
-	path := filepath.Join(src.Dir, src.Filename)
-
-	// PDFs and ePUBs have no ComicInfo.xml — DB-only metadata is the whole story
-	// for them. An ePUB must not fall through: converting it deletes the book.
-	if !archive.CanHoldDetails(path) {
+	if p.Kept != "" {
+		log.Printf("writeback %s: %s stays as it is. %s", comicID, p.path, p.Kept)
 		return comicID, nil
 	}
-
-	isCBZ := archive.IsCBZ(path)
-	if !isCBZ && src.InTwinFolder && !strings.EqualFold(filepath.Ext(path), ".cbz") {
-		// Converting renames the file; the downloader that owns a twin
-		// folder would re-download it. DB-only, like a PDF.
-		log.Printf("writeback %s: not converting %s in a twin folder", comicID, path)
+	if len(p.Changes) == 0 {
 		return comicID, nil
 	}
+	path := p.path
 
-	// What the file says now. When it can't be read in full, nothing is
-	// written, or it would be lost, and a CBR isn't converted for nothing.
-	old, metron, err := archive.ReadBothDetails(path)
-	if err != nil {
-		return comicID, fmt.Errorf("not written, the details in the comic can't be read: %w", err)
-	}
-	if old == nil && metron != nil {
-		// The new ComicInfo.xml is what everyone reads from now on, so it starts
-		// with what the other file says. That one stays in the comic.
-		if old, err = metadata.MetronAsComicInfo(metron); err != nil {
-			log.Printf("writeback %s: its MetronInfo.xml can't be read: %v", comicID, err)
-			old = nil // nobody can, so nothing is lost
+	// A comic that is as LCS left it was kept before that.
+	kept := w.KeepOriginals != nil && w.KeepOriginals()
+	if kept && !w.st.LeftAs(comicID, stampOf(path)) {
+		if err := keepOriginal(path); err != nil {
+			return comicID, err
 		}
-	}
-	was, err := metadata.ParseComicInfo(old)
-	if err == nil {
-		_, err = metadata.UpdateComicInfo(old, &metadata.ComicInfo{})
-	}
-	if err != nil {
-		return comicID, fmt.Errorf("not written, or the details in the comic would be lost: its ComicInfo.xml can't be read: %w", err)
 	}
 
 	// Non-CBZ files (CBR, CB7, CBT) must be converted first. IDs are path-derived
 	// so the extension change requires a full ID migration. One that was called
 	// .cbz all along keeps its name, and so its ID.
-	if !isCBZ {
+	if !archive.IsCBZ(path) {
 		newPath, err := archive.ConvertToCbz(path)
 		if err != nil {
 			return comicID, err
 		}
 		if newPath != path {
 			newFilename := filepath.Base(newPath)
-			newID := store.PathToID(filepath.ToSlash(filepath.Join(src.FolderName, newFilename)))
+			newID := store.PathToID(filepath.ToSlash(filepath.Join(p.src.FolderName, newFilename)))
 			if err := w.st.MigrateComicIDFull(comicID, newID, newFilename); err != nil {
 				return comicID, err
 			}
-			// Update locals to continue processing under the new identity.
-			comicID = newID
-			path = newPath
-			src.Filename = newFilename
+			// Continue under the new identity.
+			comicID, path = newID, newPath
+		}
+		if p.set.PageCount, err = pageCount(path); err != nil {
+			return comicID, err
 		}
 	}
 
-	// Only what LCS knows goes in: UpdateComicInfo leaves every field that is
-	// empty here, and all others in the file, as they are.
-	ci := &metadata.ComicInfo{
-		Series: src.SeriesName,
-		Number: src.Number,
-		Title:  src.Title,
-		// Enrichment keeps ComicVine HTML verbatim; files get plain text, as the API serves.
-		Summary:   comicvine.StripHTML(src.Summary),
-		Format:    canonicalFormat(src.Format),
-		Publisher: src.Publisher,
-		Genre:     strings.Join(src.Genres, ", "),
-		// CV cover dates are often YYYY-only or missing: 0 is unknown.
-		Year:  src.CoverYear,
-		Month: src.CoverMonth,
-		Day:   src.CoverDay,
-	}
-	// The year the series started isn't the year of a later issue.
-	if ci.Year == 0 && was.Year == 0 {
-		ci.Year = src.Year
-	}
-	// Typed credits win when confirmed enrichment supplied them; otherwise fall
-	// back to the flat per-issue/series writer+penciller columns.
-	if len(src.Creators) > 0 {
-		applyCredits(ci, src.Creators)
-	} else {
-		ci.Writer = src.IssueWriter
-		ci.Penciller = src.IssuePenciller
-		// The series' are those of its first comic.
-		if was.Writer == "" {
-			ci.Writer = firstNonEmpty(src.IssueWriter, src.SeriesWriter)
-		}
-		if was.Penciller == "" {
-			ci.Penciller = firstNonEmpty(src.IssuePenciller, src.SeriesPenciller)
-		}
-	}
-	r, err := archive.Open(path)
-	if err != nil {
-		return comicID, err
-	}
-	ci.PageCount = r.PageCount()
-	r.Close()
-
-	xmlData, err := metadata.UpdateComicInfo(old, ci)
+	// UpdateComicInfo leaves every field that is empty in p.set, and all others in
+	// the file, as they are.
+	xmlData, err := metadata.UpdateComicInfo(p.old, p.set)
 	if err != nil {
 		return comicID, err
 	}
 	if err := archive.RewriteComicInfoXML(path, xmlData); err != nil {
 		return comicID, err
+	}
+
+	wrote := map[string]string{}
+	for _, c := range p.Changes {
+		wrote[c.Field] = c.New
+	}
+	if err := w.st.NoteWrote(comicID, wrote); err != nil {
+		log.Printf("writeback %s: noting what was written: %v", comicID, err)
+	}
+
+	if kept {
+		if err := w.st.NoteLeftAs(comicID, stampOf(path)); err != nil {
+			log.Printf("writeback %s: noting how it was left: %v", comicID, err)
+		}
 	}
 
 	// The scan knows a comic in a renamed folder by its size.
@@ -260,20 +213,20 @@ func (w *Worker) process(comicID string) (string, error) {
 	return comicID, nil
 }
 
+func stampOf(path string) store.FileStamp {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return store.FileStamp{}
+	}
+	return store.FileStamp{Size: fi.Size(), MTime: fi.ModTime().UnixMilli()}
+}
+
 // invalidateThumbnail removes the cached cover thumbnail for a comic, if it exists.
 func (w *Worker) invalidateThumbnail(comicID string) {
 	if w.coverDir == "" {
 		return
 	}
 	os.Remove(filepath.Join(w.coverDir, store.CoverFile("comic", comicID)))
-}
-
-// firstNonEmpty returns a if non-empty, otherwise b.
-func firstNonEmpty(a, b string) string {
-	if a != "" {
-		return a
-	}
-	return b
 }
 
 // canonicalFormat maps internal format keys to ComicInfo-conventional strings.

@@ -195,3 +195,48 @@ func TestEmptiedNumberAndFormatStayEmpty(t *testing.T) {
 		}
 	}
 }
+
+func TestASeriesNeedsANameAndAYearThatCanBe(t *testing.T) {
+	srv := newTestServer(t)
+	seedTestComics(t, srv.Store, "srs", []store.Issue{{ID: "c1", SeriesID: "srs", Filename: "a.cbz", Number: "1"}})
+	router := srv.NewRouter()
+	patch := func(body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest("PATCH", "/series/srs/metadata", strings.NewReader(body)))
+		return rec
+	}
+	if rec := patch(`{"name":"Night Courier","year":2016,"publisher":"P"}`); rec.Code != http.StatusNoContent {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body)
+	}
+	srv.Store.MarkWritebackDone("c1")
+	before, err := srv.Store.GetSeries("srs")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for body, says := range map[string]string{
+		`{"name":"","publisher":"Q"}`:   "A series needs a name.",
+		`{"name":"  ","publisher":"Q"}`: "A series needs a name.",
+		`{"year":-5,"publisher":"Q"}`:   "four digits",
+		`{"year":16,"publisher":"Q"}`:   "four digits",
+		`{"year":20166,"name":"Other"}`: "four digits",
+	} {
+		if rec := patch(body); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), says) {
+			t.Errorf("%s: %d %s", body, rec.Code, rec.Body)
+		}
+	}
+	after, err := srv.Store.GetSeries("srs")
+	if err != nil || after.Name != before.Name || after.Year != 2016 || after.Publisher != before.Publisher {
+		t.Errorf("changed: %+v %v", after, err)
+	}
+	if id, ok, _ := srv.Store.NextWritebackJob(); ok {
+		t.Errorf("%s is to be written", id)
+	}
+
+	if rec := patch(`{"year":0,"name":" Night Courier "}`); rec.Code != http.StatusNoContent {
+		t.Fatalf("emptying the year: %d %s", rec.Code, rec.Body)
+	}
+	if s, _ := srv.Store.GetSeries("srs"); s.Year != 0 || s.Name != "Night Courier" {
+		t.Errorf("emptied: %+v", s)
+	}
+}

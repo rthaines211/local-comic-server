@@ -46,6 +46,10 @@ type Config struct {
 	// No omitempty, so a saved false survives the true default.
 	WritebackDisabled bool `yaml:"writeback_disabled"`
 
+	// WritebackOriginals keeps each comic as it was before details are first
+	// written into it, in .lcs-originals in its library folder.
+	WritebackOriginals bool `yaml:"writeback_originals"`
+
 	// AutoPipeline runs match → confirm → enrich → writeback → organize on
 	// the series each scheduled scan found new or changed. Off by default:
 	// scans still record pending work, so enabling it later catches up.
@@ -216,15 +220,21 @@ func (c *Config) Save() error {
 }
 
 // SetWritebackEnabled flips the opt-in and persists it.
-func (c *Config) SetWritebackEnabled(on bool) error {
+func (c *Config) SetWritebackEnabled(on bool) error { return c.SetWriteback(on, nil) }
+
+// SetWriteback does, and sets whether originals are kept unless that is nil.
+func (c *Config) SetWriteback(on bool, originals *bool) error {
 	c.mu.Lock()
-	prev := c.WritebackDisabled
+	prev, prevOriginals := c.WritebackDisabled, c.WritebackOriginals
 	c.WritebackDisabled = !on
+	if originals != nil {
+		c.WritebackOriginals = *originals
+	}
 	c.mu.Unlock()
 	if err := c.Save(); err != nil {
 		// Keep memory in line with the file: the caller won't start the worker.
 		c.mu.Lock()
-		c.WritebackDisabled = prev
+		c.WritebackDisabled, c.WritebackOriginals = prev, prevOriginals
 		c.mu.Unlock()
 		return err
 	}
@@ -300,6 +310,8 @@ type ConfigSnapshot struct {
 	CoverDir      string
 	ScanInterval  string
 	CBRCacheMaxGB float64
+
+	WritebackOriginals bool
 }
 
 func (c *Config) Snapshot() ConfigSnapshot {
@@ -310,6 +322,6 @@ func (c *Config) Snapshot() ConfigSnapshot {
 	return ConfigSnapshot{
 		Port: c.Port, ComicDirs: dirs, CacheMaxItems: c.CacheMaxItems,
 		DBPath: c.DBPath, CoverDir: c.CoverDir, ScanInterval: c.ScanInterval,
-		CBRCacheMaxGB: c.CBRCacheMaxGB,
+		CBRCacheMaxGB: c.CBRCacheMaxGB, WritebackOriginals: c.WritebackOriginals,
 	}
 }

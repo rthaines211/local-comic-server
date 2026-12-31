@@ -620,6 +620,11 @@ func migrate(db *sql.DB) error {
 		"ALTER TABLE enrichment_state ADD COLUMN looked_for TEXT NOT NULL DEFAULT ''",
 		// Why looking the series up was given up (GiveUpEnrichment), '' when it wasn't.
 		"ALTER TABLE enrichment_state ADD COLUMN failure TEXT NOT NULL DEFAULT ''",
+		// What LCS wrote into a comic's file last, as JSON by field.
+		"ALTER TABLE metadata_writeback ADD COLUMN wrote TEXT NOT NULL DEFAULT ''",
+		// The file as LCS left it, once the comic was kept as it was before.
+		"ALTER TABLE metadata_writeback ADD COLUMN left_size INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE metadata_writeback ADD COLUMN left_mtime INTEGER NOT NULL DEFAULT 0",
 	}
 	for _, stmt := range alters {
 		if err := addColumn(db, stmt, nil); err != nil {

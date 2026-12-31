@@ -2,6 +2,7 @@ package enrichment
 
 import (
 	"cmp"
+	"log"
 	"time"
 
 	"github.com/rthaines211/gutter-server/comicvine"
@@ -55,10 +56,19 @@ func (w *Worker) refreshOne(nowMs int64) (bool, error) {
 	if err := w.Store.MatchRefreshed(r, missing > 0, running, now); err != nil {
 		return false, err
 	}
-	if filled > 0 {
+	if len(filled) > 0 {
+		w.toFiles(filled)
 		return true, w.Store.TouchSeries(r.SeriesID)
 	}
 	return true, nil
+}
+
+// toFiles has the details of comics written into their files, where that is turned
+// on. The match is saved already, so a failure here is no failure of it.
+func (w *Worker) toFiles(issueIDs []string) {
+	if err := w.Store.EnqueueWriteback(issueIDs...); err != nil {
+		log.Printf("enrichment: writeback enqueue: %v", err)
+	}
 }
 
 func ignoreGone(err error) error {
@@ -70,12 +80,12 @@ func ignoreGone(err error) error {
 
 // saveIssues gives a series' issues the details of the volume's issues with
 // the same number; onlyNew leaves those alone that ComicVine already filled, and
-// filled counts the ones that changed. A comic that has its ComicVine number in
+// filled is the ones that changed. A comic that has its ComicVine number in
 // it is that issue, unless its own number says otherwise. missing counts the
 // numbered issues the volume doesn't have. What a person typed stays
 // (store.UpsertIssueEnrichment), and what ComicVine doesn't say any more too.
 // Callers hold w.writes.
-func (w *Worker) saveIssues(seriesID, volumeName string, vines []comicvine.Issue, onlyNew bool) (filled, missing int, err error) {
+func (w *Worker) saveIssues(seriesID, volumeName string, vines []comicvine.Issue, onlyNew bool) (filled []string, missing int, err error) {
 	byNumber := make(map[string]comicvine.Issue, len(vines))
 	byID := make(map[int]comicvine.Issue, len(vines))
 	for _, vi := range vines {
@@ -84,20 +94,20 @@ func (w *Worker) saveIssues(seriesID, volumeName string, vines []comicvine.Issue
 	}
 	issues, err := w.Store.ListIssues(seriesID)
 	if err != nil {
-		return 0, 0, err
+		return nil, 0, err
 	}
 	have, err := w.Store.ListIssueEnrichmentForSeries(seriesID)
 	if err != nil {
-		return 0, 0, err
+		return nil, 0, err
 	}
 	series, err := w.Store.GetSeries(seriesID)
 	if err != nil {
-		return 0, 0, err
+		return nil, 0, err
 	}
 	kinds := kindsOf(series, issues)
 	tags, err := w.Store.ListVineTags(seriesID)
 	if err != nil {
-		return 0, 0, err
+		return nil, 0, err
 	}
 
 	now := time.Now().UnixMilli()
@@ -136,7 +146,7 @@ func (w *Worker) saveIssues(seriesID, volumeName string, vines []comicvine.Issue
 		}); err != nil {
 			return filled, missing, err
 		}
-		filled++
+		filled = append(filled, i.ID)
 	}
 	return filled, missing, nil
 }
