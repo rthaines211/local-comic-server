@@ -205,6 +205,8 @@ func (s *Server) HandleComicInfo(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) HandleComicPage(w http.ResponseWriter, r *http.Request) {
 	s.notePageServed() // let the tagger worker yield while the user is reading
+	read := readsPage()
+	defer read()
 	id := r.PathValue("id")
 	s.noteComicServed(id)
 	numStr := r.PathValue("num")
@@ -245,6 +247,7 @@ func (s *Server) HandleComicPage(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusInternalServerError, "failed to read page")
 		return
 	}
+	read()
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
 	if _, err := w.Write(data); err != nil {

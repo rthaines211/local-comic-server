@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/rthaines211/gutter-server/match"
 	"github.com/rthaines211/gutter-server/store"
 )
 
@@ -148,7 +149,7 @@ func TestHandleMatchConfirmFromReviewKeepsSameCursor(t *testing.T) {
 	defer st.Close()
 	seedReviewSeries(t, st, "series-a", "Series A", "111")
 
-	a := &Admin{Store: st}
+	a := &Admin{Store: st, Match: match.NewRunner(st, nil, nil, func() int64 { return 1 })}
 	form := url.Values{
 		"series_id": {"series-a"},
 		"redirect":  {"/_admin/match/review?state=high_confidence&i=0"},
@@ -228,6 +229,7 @@ func TestHandleMatchReviewAutoAdvanceAfterConfirm(t *testing.T) {
 		t.Fatalf("expected Series A at i=0 before confirm, got: %s", w.Body.String())
 	}
 
+	a.Match = match.NewRunner(st, nil, nil, func() int64 { return 1 })
 	if err := a.confirm("series-a"); err != nil {
 		t.Fatalf("confirm: %v", err)
 	}

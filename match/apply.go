@@ -2,9 +2,12 @@ package match
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log"
 	"strconv"
 
+	"github.com/rthaines211/gutter-server/match/gcd"
 	"github.com/rthaines211/gutter-server/match/localcv"
 	"github.com/rthaines211/gutter-server/match/parse"
 	"github.com/rthaines211/gutter-server/store"
@@ -15,6 +18,19 @@ type cvCredit struct {
 	ID   int64  `json:"id"`
 	Name string `json:"name"`
 	Role string `json:"role"`
+}
+
+// ErrDataFile is for when the matching data file isn't there or can't be read, so
+// what a series is matched to has no details to give.
+var ErrDataFile = errors.New("the matching data file can't be read")
+
+// unreadable is err as ErrDataFile, or nil when err only says that the file
+// doesn't have the entry: it is newer than the file.
+func unreadable(err error) error {
+	if err == nil || errors.Is(err, localcv.ErrNotFound) || errors.Is(err, gcd.ErrNotFound) {
+		return nil
+	}
+	return fmt.Errorf("%w: %v", ErrDataFile, err)
 }
 
 // Apply writes a confirmed match's upstream metadata into the enrichment
@@ -80,6 +96,9 @@ func (r *Runner) applyPrimary(seriesID string) error {
 				continue
 			}
 			gi, credits, err := r.gcd.IssueByID(upstreamID)
+			if err := unreadable(err); err != nil {
+				return err
+			}
 			if err != nil {
 				log.Printf("match: apply %s: gcd issue %d: %v", seriesID, upstreamID, err)
 				continue
@@ -150,6 +169,9 @@ func (r *Runner) applyPrimary(seriesID string) error {
 			continue
 		}
 		iss, err := r.cv.IssueByID(upstreamID)
+		if err := unreadable(err); err != nil {
+			return err
+		}
 		if err != nil {
 			continue
 		}
@@ -176,8 +198,8 @@ func (r *Runner) applyPrimary(seriesID string) error {
 	}
 
 	if applied == 0 {
-		// Not an error: a human already confirmed this match and a resolution
-		// failure must not roll that back. But it must not be invisible either.
+		// Not an error: the matches are newer than the file, or Metron's. But it
+		// must not be invisible either.
 		if len(issueMatches) > 0 {
 			log.Printf("match: apply %s: none of %d issue matches resolved, no metadata written",
 				seriesID, len(issueMatches))
@@ -441,6 +463,9 @@ func (r *Runner) applyCollection(seriesID string) error {
 			continue
 		}
 		iss, err := r.cv.IssueByID(upstreamID)
+		if err := unreadable(err); err != nil {
+			return err
+		}
 		if err != nil {
 			log.Printf("match: apply %s: issue %d: %v", seriesID, upstreamID, err)
 			continue

@@ -213,7 +213,7 @@ type OrganizePlanJSON struct {
 }
 
 func (a *Admin) apiOrganizePlan(w http.ResponseWriter, r *http.Request) {
-	if !a.matchingOn(w) {
+	if !a.dataFileOn(w) {
 		return
 	}
 	plan, err := a.organizer().Plan()
@@ -235,7 +235,7 @@ func (a *Admin) apiOrganizePlan(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *Admin) apiOrganizeApply(w http.ResponseWriter, r *http.Request) {
-	if !a.matchingOn(w) {
+	if !a.dataFileOn(w) {
 		return
 	}
 	var body struct {
@@ -269,7 +269,7 @@ func apiBusy(w http.ResponseWriter, reason string) {
 }
 
 func (a *Admin) apiMatchRun(w http.ResponseWriter, r *http.Request) {
-	if !a.matchingOn(w) {
+	if !a.dataFileOn(w) {
 		return
 	}
 	if !a.startMatchRun() {
@@ -282,6 +282,9 @@ func (a *Admin) apiMatchRun(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *Admin) apiMatchConfirmAll(w http.ResponseWriter, r *http.Request) {
+	if !a.dataFileOn(w) {
+		return
+	}
 	res, err := a.confirmAll()
 	if err != nil {
 		apiFail(w, err)
@@ -301,7 +304,7 @@ func (a *Admin) apiMatchUnconfirm(w http.ResponseWriter, r *http.Request) {
 // apiMatchVolume pins a volume without confirming; the review deck's
 // /review/{id}/volume pins and confirms.
 func (a *Admin) apiMatchVolume(w http.ResponseWriter, r *http.Request) {
-	if !a.matchingOn(w) {
+	if !a.dataFileOn(w) {
 		return
 	}
 	var body struct {
@@ -331,7 +334,7 @@ func (a *Admin) apiMatchCollection(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *Admin) apiMatchRepin(w http.ResponseWriter, r *http.Request) {
-	if !a.matchingOn(w) {
+	if !a.dataFileOn(w) {
 		return
 	}
 	var body struct {

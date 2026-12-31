@@ -194,9 +194,9 @@ func (a *Admin) handleMatchRun(w http.ResponseWriter, r *http.Request) {
 
 // startMatchRun acquires the match gate and launches the detached run. It
 // reports false, starting nothing, when another file-mutating subsystem holds
-// the gate.
+// the gate, or when there is no matching data file.
 func (a *Admin) startMatchRun() bool {
-	if !a.canStartMatchRun() {
+	if a.Match == nil && a.runMatch == nil || !a.canStartMatchRun() {
 		return false
 	}
 	run := a.runMatch
@@ -677,10 +677,11 @@ func (a *Admin) confirmBy(seriesID, by string) error {
 	if m.VolumeID == "" && m.State != store.MatchStateCollection {
 		return fmt.Errorf("cannot confirm %s: %w — use Don't match to exclude it", seriesID, ErrNoVolume)
 	}
-	if a.Match != nil {
-		if err := a.Match.Apply(seriesID); err != nil {
-			return err
-		}
+	if a.Match == nil { // it would be matched without a title, date or writer
+		return fmt.Errorf("cannot confirm %s: %w", seriesID, match.ErrDataFile)
+	}
+	if err := a.Match.Apply(seriesID); err != nil {
+		return err
 	}
 	if err := a.Store.ConfirmSeriesMatchBy(seriesID, by, time.Now().UnixMilli()); err != nil {
 		return err
