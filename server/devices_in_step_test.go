@@ -445,11 +445,16 @@ func TestDevicesAndAnOlderCopy(t *testing.T) {
 	d.sync()
 	old.sync()
 	time.Sleep(10 * time.Millisecond)
-	srv.Store.Close()
-	copied, err := os.ReadFile(path)
+	// As LCS makes its copies: the file alone can lack what is still in the -wal.
+	older := filepath.Join(t.TempDir(), "older.db")
+	if _, err := srv.Store.DB().Exec(`VACUUM INTO ?`, older); err != nil {
+		t.Fatal(err)
+	}
+	copied, err := os.ReadFile(older)
 	if err != nil {
 		t.Fatal(err)
 	}
+	srv.Store.Close()
 
 	// An ordinary restart is nothing special.
 	srv = open()
