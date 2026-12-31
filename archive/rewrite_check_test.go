@@ -25,9 +25,20 @@ func TestABadRewriteLeavesTheOriginal(t *testing.T) {
 		"empty":           edit(func(b []byte) []byte { return nil }),
 		"cut short":       edit(func(b []byte) []byte { return b[:len(b)/2] }),
 		"zeros in a page": edit(func(b []byte) []byte { i := bytes.Index(b, []byte("fake-image")); clear(b[i : i+4]); return b }),
-		"other details":   edit(func(b []byte) []byte { return bytes.Replace(b, []byte("<Title>New"), []byte("<Title>Mew"), 1) }),
-		"gone":            func(p string) { os.Remove(p) },
-		"a page less":     func(p string) { os.Remove(p); writeTestCbz(t, p, false) },
+		"other details": func(p string) {
+			zr, err := zip.OpenReader(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			at, err := zr.File[len(zr.File)-1].DataOffset()
+			zr.Close()
+			if err != nil {
+				t.Fatal(err)
+			}
+			edit(func(b []byte) []byte { b[at+3] ^= 0xff; return b })(p)
+		},
+		"gone":        func(p string) { os.Remove(p) },
+		"a page less": func(p string) { os.Remove(p); writeTestCbz(t, p, false) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
