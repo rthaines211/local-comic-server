@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -45,13 +46,12 @@ func picture(n int) []byte {
 	return b.Bytes()
 }
 
-var pictures int
+var pictures atomic.Int64
 
 // pages are entries with these names, each with its own picture.
 func pages(names ...string) (es []entry) {
 	for _, n := range names {
-		pictures++
-		es = append(es, entry{n, picture(pictures)})
+		es = append(es, entry{n, picture(int(pictures.Add(1)))})
 	}
 	return es
 }

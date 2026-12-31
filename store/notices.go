@@ -2,10 +2,11 @@ package store
 
 import "time"
 
-// Notice tells the user what LCS did by itself about a damaged file.
+// Notice tells the user what LCS did by itself about a damaged file, or what it
+// found that only they can do something about.
 type Notice struct {
 	ID    int64     `json:"id"`
-	Kind  string    `json:"kind"` // NoticeLibrary or NoticeSettings
+	Kind  string    `json:"kind"` // NoticeLibrary, NoticeSettings, NoticeDamage or NoticeSignIn
 	At    time.Time `json:"at"`
 	Title string    `json:"title"`
 	Text  string    `json:"text"`
@@ -25,15 +26,34 @@ func (s *Store) AddNotice(n Notice) error {
 	return err
 }
 
-// Notices lists those of the last month, newest first; never nil.
+// Notices lists those of the last month, first the damage that is still there,
+// then newest first; never nil. A damaged library may give no other.
 func (s *Store) Notices() ([]Notice, error) {
+	out := []Notice{}
+	damage := s.damage.Load()
+	if damage != nil {
+		out = append(out, *damage)
+	}
+	kept, err := s.keptNotices()
+	if err == nil {
+		out = append(out, kept...)
+		kept, err = s.signInNotices(time.Now())
+		out = append(out, kept...)
+	}
+	if damage != nil {
+		err = nil
+	}
+	return out, err
+}
+
+func (s *Store) keptNotices() ([]Notice, error) {
 	rows, err := s.db.Query(`SELECT id, kind, at, title, text FROM notices WHERE at > ? ORDER BY id DESC`,
 		time.Now().Add(-noticesFor).UnixMilli())
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := []Notice{}
+	var out []Notice
 	for rows.Next() {
 		var n Notice
 		var at int64
@@ -48,6 +68,13 @@ func (s *Store) Notices() ([]Notice, error) {
 
 // ForgetNotice drops a notice the user has read.
 func (s *Store) ForgetNotice(id int64) error {
+	if id == damageNotice {
+		s.damage.Store(nil) // until the next night
+		return nil
+	}
+	if id < 0 {
+		return s.forgetSignIn(-id)
+	}
 	_, err := s.db.Exec(`DELETE FROM notices WHERE id = ?`, id)
 	return err
 }

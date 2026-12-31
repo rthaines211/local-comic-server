@@ -1,6 +1,9 @@
 package store
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestUpsertAndListQueues(t *testing.T) {
 	s := newTestStore(t)
@@ -70,5 +73,16 @@ func TestDeleteQueueCascades(t *testing.T) {
 	}
 	if len(ids) != 0 {
 		t.Errorf("expected membership cascaded away, got %v", ids)
+	}
+}
+
+func TestUpsertQueueKeepsARepeatOnce(t *testing.T) {
+	s := newTestStore(t)
+	if err := s.UpsertQueue(Queue{ID: "q1", Name: "A"}, []string{"b", "a", "b", "c", "a"}); err != nil {
+		t.Fatal(err)
+	}
+	ids, err := s.ListQueueSeriesIDs("q1")
+	if err != nil || strings.Join(ids, " ") != "b a c" {
+		t.Errorf("%v %v", ids, err)
 	}
 }

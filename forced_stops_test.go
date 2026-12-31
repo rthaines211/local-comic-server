@@ -286,12 +286,18 @@ func TestForcedStops(t *testing.T) {
 	for i := range 40 {
 		add(i % 10)
 	}
-	// What the server said it had saved, and what it was asked last: that may be
-	// saved too.
-	type saved struct{ said, asked int }
+	// What the server said it had saved, and what it was asked since without an
+	// answer: each of those may be saved too, also when a later one never arrived.
+	type saved struct {
+		said  int
+		asked []int
+	}
+	may := func(of *saved, fits func(n int) bool) bool {
+		return fits(of.said) || slices.ContainsFunc(of.asked, fits)
+	}
 	places := map[string]*saved{} // by comic
 	titles := map[string]*saved{}
-	schedule := &saved{-1, -1}
+	schedule := &saved{said: -1}
 	intervals := []string{"off", "6h0m0s", "24h0m0s", "1h0m0s"}
 	var made []string // collections
 	turn := 0
@@ -315,11 +321,11 @@ func TestForcedStops(t *testing.T) {
 			mu.Lock()
 			turn++
 			n := turn
-			of.asked = n
+			of.asked = append(of.asked, n)
 			mu.Unlock()
 			if code, _ := s.ask(method, path, body(n)); code/100 == 2 {
 				mu.Lock()
-				of.said = n
+				of.said, of.asked = n, nil
 				mu.Unlock()
 			} else {
 				time.Sleep(time.Millisecond)
@@ -404,8 +410,8 @@ func TestForcedStops(t *testing.T) {
 				if err == nil && page == 1 {
 					continue // these comics have two pages, and a place past the end becomes the last one
 				}
-				if err != nil || page != p.said && page != p.asked {
-					t.Fatalf("%s: place in %s: %v, page %d, saved %d, last asked %d", when, c.stem, err, page, p.said, p.asked)
+				if err != nil || !may(p, func(n int) bool { return n == page }) {
+					t.Fatalf("%s: place in %s: %v, page %d, saved %d, asked since %v", when, c.stem, err, page, p.said, p.asked)
 				}
 				p.said = page
 			}
@@ -413,8 +419,8 @@ func TestForcedStops(t *testing.T) {
 				var title string
 				err := db.QueryRow(`SELECT title FROM issue_enrichment WHERE issue_id = ?`, idOf(c)).Scan(&title)
 				n, _ := strconv.Atoi(strings.TrimPrefix(title, "Title "))
-				if err != nil || n != p.said && n != p.asked {
-					t.Fatalf("%s: title of %s: %v, %q, saved %d, last asked %d", when, c.stem, err, title, p.said, p.asked)
+				if err != nil || !may(p, func(m int) bool { return m == n }) {
+					t.Fatalf("%s: title of %s: %v, %q, saved %d, asked since %v", when, c.stem, err, title, p.said, p.asked)
 				}
 				p.said = n
 			}
@@ -433,8 +439,8 @@ func TestForcedStops(t *testing.T) {
 		if err := yaml.Unmarshal(data, &cfg); err != nil || cfg.Port != s.port {
 			t.Fatalf("%s: settings: %v\n%s", when, err, data)
 		}
-		if schedule.said >= 0 && cfg.Interval != intervals[schedule.said%4] && cfg.Interval != intervals[schedule.asked%4] {
-			t.Fatalf("%s: schedule %q, saved %q, last asked %q", when, cfg.Interval, intervals[schedule.said%4], intervals[schedule.asked%4])
+		if schedule.said >= 0 && !may(schedule, func(n int) bool { return intervals[n%4] == cfg.Interval }) {
+			t.Fatalf("%s: schedule %q, saved %q, asked since %v", when, cfg.Interval, intervals[schedule.said%4], schedule.asked)
 		}
 	}
 

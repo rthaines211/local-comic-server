@@ -108,7 +108,7 @@ var notDamage = []string{"NULL value in ", "CHECK constraint failed ", "NUMERIC 
 // the trouble is something else, which NewStore then reports.
 func libraryDamage(path string) string {
 	// Read-only: closing the last writer would change the file and drop its -wal.
-	db, err := sql.Open("sqlite3", "file:"+(&url.URL{Path: path}).EscapedPath()+"?mode=ro&_busy_timeout=5000")
+	db, err := sql.Open("sqlite3", readOnlyURI(path))
 	if err != nil {
 		return ""
 	}
@@ -130,6 +130,9 @@ next:
 		if line == "ok" {
 			return ""
 		}
+		if indexTrouble.MatchString(line) {
+			continue // all is there: mendIndexes puts it right
+		}
 		for _, p := range notDamage {
 			if strings.HasPrefix(line, p) {
 				continue next
@@ -143,6 +146,10 @@ next:
 		return err.Error()
 	}
 	return ""
+}
+
+func readOnlyURI(path string) string {
+	return "file:" + (&url.URL{Path: path}).EscapedPath() + "?mode=ro&_busy_timeout=5000"
 }
 
 type libraryCopy struct {

@@ -26,7 +26,8 @@ func (q Queue) state(seriesIDs []string) ListState {
 }
 
 // UpsertQueue creates or replaces a queue and its ordered membership in one
-// transaction. seriesIDs is stored in the given order (index == position).
+// transaction. seriesIDs is stored in the given order; a series named twice is
+// kept once, in its first place.
 func (s *Store) UpsertQueue(q Queue, seriesIDs []string) error {
 	return s.SaveQueue(q, seriesIDs, ListFrom{})
 }
@@ -94,10 +95,15 @@ func (s *Store) SaveQueue(q Queue, seriesIDs []string, from ListFrom) error {
 	if _, err := tx.Exec(`DELETE FROM queue_series WHERE queue_id = ?`, q.ID); err != nil {
 		return err
 	}
-	for i, sid := range seriesIDs {
+	seen := make(map[string]bool, len(seriesIDs))
+	for _, sid := range seriesIDs {
+		if seen[sid] {
+			continue
+		}
+		seen[sid] = true
 		if _, err := tx.Exec(`
 			INSERT INTO queue_series (queue_id, series_id, position) VALUES (?, ?, ?)
-		`, q.ID, sid, i); err != nil {
+		`, q.ID, sid, len(seen)-1); err != nil {
 			return err
 		}
 	}
