@@ -104,7 +104,8 @@ Every folder with comics in it is looked at, at any depth, except:
 
 - hidden folders, whose names start with a dot;
 - the recycle bins and system folders of network drives and Windows, such as
-  `#recycle`, `@eaDir`, `@Recycle` and `$RECYCLE.BIN`.
+  `#recycle`, `@eaDir`, `@Recycle` and `$RECYCLE.BIN`;
+- a folder you want to keep out: see below.
 
 A folder that is a link (`ln -s`) is followed, and its comics are listed as if
 they were there. A folder is listed only once, so a link to one that is in the
@@ -112,6 +113,17 @@ library already adds nothing, and a link to a folder that holds the library is
 ignored. When the drive a link leads to is away, its series stay. In Docker, a
 link works only when the folder it leads to is in the container too. An alias
 made in the Finder isn't a link and isn't followed.
+
+To keep a folder out of the library, put a file named `.lcsignore` in it. What is
+in the file doesn't matter; it can be empty. The next scan leaves out that folder
+and every folder in it. To bring it back, delete the file and scan again: within
+30 days its series still have their matches and reading places. On a Mac, press
+Command-Shift-Period in Finder to see files whose names start with a dot, or make
+the file in Terminal with `touch`:
+
+```sh
+touch "/Volumes/Comics/Not these/.lcsignore"
+```
 
 Not every file with the right ending is listed:
 
@@ -198,11 +210,12 @@ reading order, and SpinRack turns them right to left when the book says so.
 
 ## Metadata
 
-LCS reads ComicInfo.xml from your files: writers, publisher and genre from the
-first comic of a series, and the title, summary and date of every comic. What a
-match says wins over the file, and what you typed wins over both. In a very
-large library, or on a slow share, the titles can keep coming in for a while
-after the scan. To look up what each series is, LCS needs one of these:
+LCS reads ComicInfo.xml from your files, or MetronInfo.xml in a comic without
+one: writers, publisher and genre from the first comic of a series, and the
+title, summary and date of every comic. What a match says wins over the file,
+and what you typed wins over both. In a very large library, or on a slow share,
+the titles can keep coming in for a while after the scan. To look up what each
+series is, LCS needs one of these:
 
 - **A ComicVine API key** (free, from your ComicVine account). LCS looks each
   series up on ComicVine, matches the clear ones, and lists the ones it isn't
@@ -217,6 +230,10 @@ after the scan. To look up what each series is, LCS needs one of these:
   still comes out is looked up every month for titles and dates added since.
 - **Your own ComicVine dump** (`localcv_db_path`). It also knows many files by
   their contents. Metron, GCD and a key only add to it. LCS does not ship one.
+  With a new file LCS goes through the whole library once, and then through
+  what each scan finds, and lists its guesses for you to decide. A file that is
+  missing, damaged or something else is named in the log and at
+  `/admin/match/data`; restart LCS once it's in its place.
 
 You can change a match, take it off or undo it at any time. A match never
 renames, moves or changes a comic file unless you turned on writing (below),
@@ -410,6 +427,7 @@ changes nothing.
 | `listed` | It is in the library, in the series named in `series`. With another code and `listed: true` it is there and can't be opened. |
 | `outside` | It isn't in a comics folder. |
 | `hidden`, `bin` | It, or a folder it is in, starts with a dot, or is the drive's own or its trash. |
+| `ignored` | It is in a folder with a file named `.lcsignore` in it. |
 | `packed`, `picture`, `ebook`, `unfinished`, `wrong_kind` | It isn't a comic by its name. |
 | `no_comic`, `document`, `piece` | A ZIP or RAR without the pages of a comic in it, a PDF of text, or one piece of a RAR that was cut up. `damaged`: a ZIP or RAR that can't be read. |
 | `novel`, `locked`, `unsupported` | An ePUB that can't be shown as a comic. |

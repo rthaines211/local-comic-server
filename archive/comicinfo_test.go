@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// ReadComicInfo gives what Open would, without unpacking a CBR's pages.
+// ReadDetails gives what Open would, without unpacking a CBR's pages.
 func TestReadComicInfoLikeOpen(t *testing.T) {
 	old := filepath.Join(t.TempDir(), "old.cbr")
 	os.WriteFile(old, rar4([2]string{"__MACOSX/._ComicInfo.xml", "junk"}, [2]string{"1.jpg", "one"},
@@ -25,7 +25,7 @@ func TestReadComicInfoLikeOpen(t *testing.T) {
 
 		cache := t.TempDir()
 		useCBRCache(t, cache)
-		got, err := ReadComicInfo(path)
+		got, err := ReadDetails(path)
 		if err != nil || string(got) != want {
 			t.Errorf("%s: %q, %v, want %q", path, got, err, want)
 		}
@@ -33,12 +33,12 @@ func TestReadComicInfoLikeOpen(t *testing.T) {
 			t.Errorf("%s: unpacked %v", path, left)
 		}
 	}
-	if got, err := ReadComicInfo("testdata/locked.pdf"); got != nil || err != nil {
+	if got, err := ReadDetails("testdata/locked.pdf"); got != nil || err != nil {
 		t.Errorf("a PDF: %q, %v", got, err)
 	}
 	broken := filepath.Join(t.TempDir(), "broken.cbz")
 	os.WriteFile(broken, []byte("not a zip"), 0o644)
-	if _, err := ReadComicInfo(broken); err == nil {
+	if _, err := ReadDetails(broken); err == nil {
 		t.Error("a broken file gave no error")
 	}
 }

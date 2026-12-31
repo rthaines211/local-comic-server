@@ -84,10 +84,10 @@ func TestExactCopiesAreListedOnce(t *testing.T) {
 func TestAListedCopyHandsOver(t *testing.T) {
 	root, srv := t.TempDir(), newTestServer(t)
 	st := srv.Store
-	info(t, root, "Saga/Saga 001.cbz", "<Title>One</Title>", 20)
-	info(t, root, "Saga/Saga 001 copy.cbz", "<Title>Other</Title>", 20)
-	info(t, root, "Saga/Saga 002.cbz", "<Title>Two</Title>", 20)
-	info(t, root, "Saga/Saga 002 copy.cbz", "<Title>Odd</Title>", 20)
+	info(t, root, "Saga/Saga 001.cbz", "<Title>One</Title>")
+	info(t, root, "Saga/Saga 001 copy.cbz", "<Title>Other</Title>")
+	info(t, root, "Saga/Saga 002.cbz", "<Title>Two</Title>")
+	info(t, root, "Saga/Saga 002 copy.cbz", "<Title>Odd</Title>")
 	mustScan(t, srv, root)
 	one, copied := pathToID("Saga/Saga 001.cbz"), pathToID("Saga/Saga 001 copy.cbz")
 	two, copied2 := pathToID("Saga/Saga 002.cbz"), pathToID("Saga/Saga 002 copy.cbz")
@@ -115,7 +115,7 @@ func TestAListedCopyHandsOver(t *testing.T) {
 	// Details written into one of them don't bring the copy back.
 	info2 := func(rel string) {
 		b, _ := os.ReadFile(filepath.Join(root, rel))
-		info(t, root, rel, "<Title>Written by LCS</Title>", 20)
+		info(t, root, rel, "<Title>Written by LCS</Title>")
 		if a, _ := os.ReadFile(filepath.Join(root, rel)); slices.Equal(a, b) {
 			t.Fatal("not changed")
 		}

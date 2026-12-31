@@ -104,6 +104,6 @@ func (s *Site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func volume(v comicvine.Volume) string {
-	return fmt.Sprintf(`{"id":%d,"name":%q,"start_year":"%d","publisher":{"name":%q},"count_of_issues":%d}`,
-		v.ID, v.Name, v.StartYear, v.Publisher, v.CountOfIssues)
+	return fmt.Sprintf(`{"id":%d,"name":%q,"start_year":"%d","publisher":{"name":%q},"count_of_issues":%d,"description":%q}`,
+		v.ID, v.Name, v.StartYear, v.Publisher, v.CountOfIssues, v.Description)
 }

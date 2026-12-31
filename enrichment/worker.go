@@ -3,13 +3,16 @@ package enrichment
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"maps"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/rthaines211/gutter-server/comicvine"
+	"github.com/rthaines211/gutter-server/match/parse"
 	"github.com/rthaines211/gutter-server/store"
 )
 
@@ -22,6 +25,7 @@ type VineClient interface {
 	RefreshVolumeIssues(volumeID int) ([]comicvine.Issue, error)
 	IssueVolume(issueID int) (int, error)
 	Available(comicvine.Kind) int
+	FreeAt(k comicvine.Kind, n int) time.Time
 }
 
 // Candidate is one review-queue entry, stored as JSON in
@@ -46,10 +50,14 @@ type Worker struct {
 	// Reading is whether comics are being read for their details just now. The
 	// ones still to come may say what a series is, so it waits for them. Set it
 	// before Start; nil is never.
-	Reading  func() bool
+	Reading func() bool
+	// Pages is how many pages a comic has, 0 when it can't be told. Set it before
+	// Start; without it no series is taken for single issues (Wanted.Singles).
+	Pages    func(s *store.Series, i store.Issue) int
 	writes   sync.Mutex // one match is saved at a time: the worker's or a person's
 	problem  atomic.Pointer[error]
 	wakes    atomic.Int64 // unix ms of the next look for work; 0 while working
+	free     atomic.Int64 // unix ms when requests go again that LCS held back by its own count
 	kick     chan struct{}
 	stop     chan struct{}
 	stopOnce sync.Once
@@ -107,12 +115,31 @@ func (w *Worker) Kick() {
 }
 
 // Problem is why ComicVine isn't answering: comicvine.ErrKey, ErrLimit or
-// another error from the last request, nil when it answered.
+// another error from the last request. comicvine.ErrSpent when it answered, and
+// the worker waits because the hour's requests but those for people are used up.
+// nil otherwise.
 func (w *Worker) Problem() error {
-	if p := w.problem.Load(); p != nil {
+	if p := w.problem.Load(); p != nil && *p != nil {
 		return *p
 	}
+	if time.Now().UnixMilli() < w.free.Load() {
+		return comicvine.ErrSpent
+	}
 	return nil
+}
+
+// ProblemCode is a Problem as the API says it: "key" (ComicVine refused the API
+// key), "limit" (the hour's requests are used up), "down" or "".
+func ProblemCode(problem error) string {
+	switch {
+	case errors.Is(problem, comicvine.ErrKey):
+		return "key"
+	case errors.Is(problem, comicvine.ErrLimit):
+		return "limit"
+	case errors.Is(problem, comicvine.ErrDown):
+		return "down"
+	}
+	return ""
 }
 
 // Progress is how far looking the library up has come.
@@ -129,7 +156,7 @@ func (w *Worker) Progress() (Progress, error) {
 	p := Progress{Total: total, Waiting: waiting}
 	if wakes := w.wakes.Load(); err == nil && waiting > 0 && wakes > 0 {
 		// It looks every pollEvery, and a series that failed isn't due at each.
-		if late := due - wakes; late > 0 {
+		if late := max(due, w.free.Load()) - wakes; late > 0 {
 			every := pollEvery.Milliseconds()
 			wakes += (late + every - 1) / every * every
 		}
@@ -162,6 +189,9 @@ func (w *Worker) processOne() (bool, error) {
 		}
 		if added > 0 {
 			return true, nil
+		}
+		if did, err := w.lookAgain(); did || err != nil {
+			return did, err
 		}
 		return w.refreshOne(now)
 	}
@@ -250,11 +280,17 @@ func (w *Worker) lookUp(state *store.EnrichmentState) error {
 	if err != nil {
 		return err
 	}
-	results, err := w.Client.SearchVolumes(want.Name)
-	if w.note(err) != nil {
+	known := knownOf(want)
+	results, err := w.search(want.Name)
+	if err != nil {
 		return err
 	}
-	d, err := w.weigh(tags, Match(want, results))
+	decided := Match(want, results)
+	if !decided.Auto && w.areSingles(series, want, results) {
+		want.Singles = true
+		decided = Match(want, results)
+	}
+	d, err := w.weigh(tags, decided)
 	if err != nil {
 		return err
 	}
@@ -264,6 +300,8 @@ func (w *Worker) lookUp(state *store.EnrichmentState) error {
 	switch {
 	case d.Auto:
 		return w.applyFound(series, d.Volume.ID)
+	case len(d.Candidates) == 0 && state.Status == "pending_review":
+		return nil // what was found before is still worth a look
 	case len(d.Candidates) == 0:
 		return w.Store.SetEnrichmentStatus(series.ID, "unmatched")
 	default:
@@ -275,8 +313,113 @@ func (w *Worker) lookUp(state *store.EnrichmentState) error {
 		if err != nil {
 			return err
 		}
+		if err := w.Store.SetLookedFor(series.ID, known); err != nil {
+			return err
+		}
 		return w.Store.SetEnrichmentCandidates(series.ID, string(buf))
 	}
+}
+
+// search is the volumes ComicVine finds for a series' name. ComicVine takes "&"
+// for a character like any other, so when none has the name, it is asked for once
+// more with the joiner written the other way.
+func (w *Worker) search(name string) ([]comicvine.Volume, error) {
+	vols, err := w.Client.SearchVolumes(name)
+	if w.note(err) != nil {
+		return nil, err
+	}
+	other := parse.OtherJoiner(name)
+	if other == "" || slices.ContainsFunc(vols, func(v comicvine.Volume) bool { return nameScore(name, v.Name) == scoreExactName }) {
+		return vols, nil
+	}
+	if err := w.room(comicvine.Searches); err != nil {
+		return nil, err
+	}
+	more, err := w.Client.SearchVolumes(other)
+	if w.note(err) != nil {
+		return nil, err
+	}
+	for _, v := range more {
+		if !slices.ContainsFunc(vols, func(o comicvine.Volume) bool { return o.ID == v.ID }) {
+			vols = append(vols, v)
+		}
+	}
+	return vols, nil
+}
+
+const (
+	// A single issue has fewer pages than bookPages; the thinnest books have more.
+	bookPages = 80
+	// singlesTries is how many comics are opened to tell.
+	singlesTries = 3
+)
+
+// areSingles is whether the comics are single issues, when that matters: the
+// books that collect a series are on ComicVine under its own name. It opens a
+// few, because "Saga 01.cbz" can be either.
+func (w *Worker) areSingles(s *store.Series, want Wanted, found []comicvine.Volume) bool {
+	if w.Pages == nil || want.Collected || !slices.ContainsFunc(found, func(v comicvine.Volume) bool {
+		return Books(v.Description) && nameScore(want.Name, v.Name) == scoreExactName
+	}) {
+		return false
+	}
+	issues, err := w.Store.ListIssues(s.ID)
+	if err != nil {
+		return false
+	}
+	k := kindsOf(s, issues)
+	issues = slices.DeleteFunc(issues, func(i store.Issue) bool { return k.of[i.ID] != single })
+	for _, i := range issues[:min(len(issues), singlesTries)] {
+		if n := w.Pages(s, i); n < 1 || n >= bookPages {
+			return false
+		}
+	}
+	return len(issues) > 0
+}
+
+// rules goes up when Match got better at being sure, so that what waits in the
+// Inbox is looked up once more.
+const rules = 1
+
+func knownOf(w Wanted) string { return fmt.Sprintf("%d %+v", rules, w) }
+
+// lookAgain looks up a series that waits in the Inbox when something is known of
+// it that wasn't at the last look: more comics, a year, a publisher. It stays in
+// the Inbox meanwhile. What a person put there (no last attempt) is theirs.
+func (w *Worker) lookAgain() (bool, error) {
+	if w.Reading != nil && w.Reading() {
+		return false, nil
+	}
+	waiting, err := w.Store.ListLookedUpReview()
+	if err != nil {
+		return false, err
+	}
+	for _, st := range waiting {
+		s, err := w.Store.GetSeries(st.SeriesID)
+		if err != nil {
+			continue
+		}
+		want, err := WantedFor(w.Store, s)
+		if err != nil {
+			return false, err
+		}
+		if knownOf(want) == st.LookedFor {
+			continue
+		}
+		if w.room(comicvine.Searches) != nil {
+			return false, nil
+		}
+		if err := w.lookUp(&st.EnrichmentState); comicvine.Outage(err) {
+			if spent(err) {
+				err = nil
+			}
+			return false, err
+		} else if err != nil {
+			log.Printf("enrichment: %s: %v", s.ID, err) // it's looked up again when more changes
+		}
+		return true, w.Store.SetLookedFor(s.ID, knownOf(want))
+	}
+	return false, nil
 }
 
 // NewCandidate is a volume as it's stored and offered.
@@ -294,10 +437,10 @@ func NewCandidate(v comicvine.Volume) Candidate {
 
 // stillQueued is false once a person decided about the series while the worker
 // was asking ComicVine. One that is asked about again stays unmatched meanwhile,
-// so that it stays in the Inbox.
+// so that it stays in the Inbox, and one looked up again pending.
 func (w *Worker) stillQueued(seriesID string) bool {
 	st, err := w.Store.GetEnrichmentState(seriesID)
-	return err == nil && (st.Status == "queued" || st.Status == "unmatched" && st.LastAttemptAt > 0)
+	return err == nil && (st.Status == "queued" || (st.Status == "unmatched" || st.Status == "pending_review") && st.LastAttemptAt > 0)
 }
 
 // applyFound is apply for a volume no person chose.

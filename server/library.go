@@ -654,7 +654,7 @@ func askIssueNumber(comicPath string) (number string, ok bool) {
 	}
 	ch := make(chan result, 1)
 	go func() {
-		data, err := archive.ReadComicInfo(comicPath)
+		data, err := archive.ReadDetails(comicPath)
 		if err != nil {
 			ch <- result{}
 			return

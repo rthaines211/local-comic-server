@@ -98,6 +98,9 @@ func (c *Client) NoPause() { c.limits.pace = 0 }
 // Available is how many more questions of a kind can be asked now.
 func (c *Client) Available(k Kind) int { return c.limits.left(k) }
 
+// FreeAt is when n requests of a kind can go again.
+func (c *Client) FreeAt(k Kind, n int) time.Time { return c.limits.free(k, n) }
+
 // always is for an answer that is good for as long as it's on disk.
 const always = time.Duration(math.MaxInt64)
 

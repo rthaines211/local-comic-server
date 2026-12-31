@@ -22,6 +22,8 @@ import (
 
 	"golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
+
+	"github.com/rthaines211/gutter-server/metadata"
 )
 
 // A comic ePUB is a zip of small web pages with one picture each. Nothing is
@@ -62,6 +64,7 @@ func IsEPUB(name string) bool { return strings.EqualFold(filepath.Ext(name), ".e
 type EPUBReader struct {
 	CBZReader
 	RightToLeft bool // the book says its pages turn right to left
+	contents    []metadata.OutlineItem
 }
 
 // OpenEPUB opens a comic ePUB. A zip called .epub with no book in it is read
@@ -87,7 +90,7 @@ func OpenEPUB(path string) (*EPUBReader, error) {
 		}
 		return &EPUBReader{CBZReader: *r}, nil
 	}
-	r := &EPUBReader{RightToLeft: book.rightToLeft()}
+	r := &EPUBReader{RightToLeft: book.rightToLeft(), contents: book.contents()}
 	r.zr, r.pages, r.types = zr, book.pages, book.types
 	if r.comicXML = book.ownComicInfo(); r.comicXML == nil {
 		r.comicXML = book.comicInfo()
@@ -126,6 +129,7 @@ type epubPackage struct {
 	Items []epubItem `xml:"manifest>item"`
 	Spine struct {
 		Direction string `xml:"page-progression-direction,attr"`
+		Toc       string `xml:"toc,attr"`
 		Refs      []struct {
 			ID string `xml:"idref,attr"`
 		} `xml:"itemref"`
@@ -167,6 +171,7 @@ type epubBook struct {
 	mime    map[*zip.File]string // what the manifest says each file is
 	budget  int64                // bytes of markup left to read
 	pages   []*zip.File
+	starts  map[*zip.File]int    // the first page of each web page in the spine, or the one after it
 	types   map[*zip.File]string // content type of a page whose name has no extension for it
 	letters int                  // on pages left out
 }
@@ -175,7 +180,7 @@ type epubBook struct {
 func readEPUB(zr *zip.Reader) (*epubBook, error) {
 	b := &epubBook{
 		files: zr.File, byName: map[string]*zip.File{}, byID: map[string]epubItem{},
-		mime: map[*zip.File]string{}, types: map[*zip.File]string{}, budget: epubMaxMarkup,
+		mime: map[*zip.File]string{}, types: map[*zip.File]string{}, starts: map[*zip.File]int{}, budget: epubMaxMarkup,
 	}
 	for _, f := range zr.File {
 		name := strings.TrimPrefix(strings.ReplaceAll(f.Name, `\`, "/"), "/")
@@ -380,6 +385,9 @@ func (b *epubBook) readPages() error {
 		if err != nil {
 			return err
 		}
+		if _, again := b.starts[f]; !again {
+			b.starts[f] = len(b.pages)
+		}
 		if letters > epubPageLetters*max(1, len(pics)) {
 			b.letters += letters
 			if len(pics) > 0 {
@@ -391,10 +399,12 @@ func (b *epubBook) readPages() error {
 			}
 			continue
 		}
-		for _, p := range pics {
+		for i, p := range pics {
 			// A cover page and then the same picture as page 1.
 			if n := len(b.pages); n == 0 || b.pages[n-1] != p {
 				b.pages = append(b.pages, p)
+			} else if i == 0 && b.starts[f] == n {
+				b.starts[f] = n - 1
 			}
 		}
 	}
@@ -620,6 +630,9 @@ func (b *epubBook) addCover() error {
 		return nil
 	}
 	b.pages = append([]*zip.File{cover}, b.pages...)
+	for f := range b.starts {
+		b.starts[f]++
+	}
 	return nil
 }
 

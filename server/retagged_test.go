@@ -12,8 +12,8 @@ import (
 	"github.com/rthaines211/gutter-server/store"
 )
 
-// info writes a comic with these details, of one page unless more are given.
-func info(t *testing.T, root, rel, details string, pages ...int) {
+// info is a comic's file with these details and nothing else.
+func info(t *testing.T, root, rel, details string) {
 	t.Helper()
 	path := filepath.Join(root, rel)
 	os.MkdirAll(filepath.Dir(path), 0o755)
@@ -25,7 +25,7 @@ func info(t *testing.T, root, rel, details string, pages ...int) {
 	zw := zip.NewWriter(f)
 	w, _ := zw.CreateHeader(&zip.FileHeader{Name: "ComicInfo.xml"}) // stored, so sizes are plain
 	fmt.Fprintf(w, "<ComicInfo>%s</ComicInfo>", details)
-	for n := range append(pages, 1)[0] {
+	for n := range 20 {
 		p, _ := zw.Create(fmt.Sprintf("%d.jpg", n+1))
 		p.Write([]byte("not a picture"))
 	}

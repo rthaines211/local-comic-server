@@ -174,6 +174,11 @@ func StartDetailsReader(st *store.Store, scanning func() bool, done func()) *Det
 			if err := ReadFileDetails(r.st, r.scanning); err != nil {
 				log.Printf("details: %v", err)
 			}
+			if n, err := r.st.RebuildFileArcs(); err != nil {
+				log.Printf("story arcs in the comics' details: %v", err)
+			} else if n > 0 {
+				log.Printf("story arcs in the comics' details: %d changed", n)
+			}
 			r.mu.Lock()
 			r.busy = len(r.wake) > 0
 			again := r.busy
@@ -267,6 +272,9 @@ func fileDetails(info *metadata.ComicInfo) store.FileDetails {
 		Title: strings.TrimSpace(info.Title), Summary: strings.TrimSpace(info.Summary), Number: parse.TagNumber(info.Number),
 		Writer: info.Writer, Penciller: info.Penciller, Publisher: metadata.CanonicalPublisher(info.Publisher),
 		Genres: collectGenres([]string{info.Genre}), Year: info.Year,
+	}
+	for _, a := range info.Arcs {
+		d.Arcs = append(d.Arcs, store.FileArc{Name: a.Name, Number: a.Number})
 	}
 	if info.Year < 1800 || info.Year > 2200 {
 		return d

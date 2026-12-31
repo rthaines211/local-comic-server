@@ -114,6 +114,13 @@ func migrate(db *sql.DB) error {
 	);
 	INSERT OR IGNORE INTO server_identity (one, id) VALUES (1, lower(hex(randomblob(16))));
 
+	-- The matching data file the library was last matched with by itself, and when.
+	CREATE TABLE IF NOT EXISTS matched_with (
+		one  INTEGER PRIMARY KEY CHECK (one = 1),
+		file TEXT NOT NULL,
+		at   INTEGER NOT NULL
+	);
+
 	-- When the library was last scanned from start to end.
 	CREATE TABLE IF NOT EXISTS last_scan (
 		one INTEGER PRIMARY KEY CHECK (one = 1),
@@ -521,6 +528,9 @@ func migrate(db *sql.DB) error {
 		"ALTER TABLE issue_file_dates ADD COLUMN vine_volume INTEGER NOT NULL DEFAULT 0",
 		// How many pages the file has, 0 = can't tell, NULL = not counted yet.
 		"ALTER TABLE issue_file_dates ADD COLUMN pages INTEGER",
+		// The story arcs the comic names, as JSON (store/filearcs.go), NULL = not
+		// looked for yet.
+		"ALTER TABLE issue_file_dates ADD COLUMN arcs TEXT",
 		"CREATE INDEX IF NOT EXISTS idx_issue_file_problem ON issue_file_dates(problem) WHERE problem <> ''",
 		// What is kept in and above a series' folder (store/folder_facts.go).
 		"ALTER TABLE series ADD COLUMN folder_name TEXT NOT NULL DEFAULT ''",
@@ -534,6 +544,7 @@ func migrate(db *sql.DB) error {
 		// 1 = someone typed the name, which may be the one the folder gives.
 		"ALTER TABLE series ADD COLUMN name_typed INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE enrichment_state ADD COLUMN refresh_tries INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE enrichment_state ADD COLUMN looked_for TEXT NOT NULL DEFAULT ''",
 	}
 	for _, stmt := range alters {
 		db.Exec(stmt) // ignore "duplicate column" errors

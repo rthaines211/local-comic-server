@@ -15,9 +15,7 @@ import (
 )
 
 // newLocalCVFixture builds a minimal localcv dump holding just what
-// ArcCredits reads (id + story_arc_credits). localcv.Open only pings the
-// file — it doesn't validate schema — so this doesn't need the full dump
-// shape from match/localcv/fixture_test.go.
+// ArcCredits reads (id + story_arc_credits), and those localcv.Open looks for.
 func newLocalCVFixture(t *testing.T) *localcv.DB {
 	t.Helper()
 	path := t.TempDir() + "/localcv.db"
@@ -26,7 +24,12 @@ func newLocalCVFixture(t *testing.T) *localcv.DB {
 		t.Fatal(err)
 	}
 	if _, err := raw.Exec(`
-		CREATE TABLE cv_issue (id INTEGER PRIMARY KEY, story_arc_credits TEXT);
+		CREATE TABLE cv_publisher (id INTEGER PRIMARY KEY, name TEXT);
+		CREATE TABLE cv_volume (id INTEGER PRIMARY KEY, name TEXT, start_year TEXT, publisher_id INTEGER,
+			count_of_issues INTEGER, description TEXT);
+		CREATE TABLE comic_files (id INTEGER PRIMARY KEY, first_page_md5 TEXT, cvid INTEGER);
+		CREATE TABLE cv_issue (id INTEGER PRIMARY KEY, story_arc_credits TEXT, volume_id INTEGER, issue_number TEXT,
+			name TEXT, cover_date TEXT, image_url TEXT, description TEXT, person_credits TEXT, character_credits TEXT);
 		INSERT INTO cv_issue (id, story_arc_credits) VALUES
 			(10, '[{"id":57081,"name":"Dark Reign"}]'),
 			(11, '[{"id":57081,"name":"Dark Reign"}]'),

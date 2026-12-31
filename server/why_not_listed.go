@@ -24,6 +24,7 @@ const (
 	whyOutside     = "outside"
 	whyHidden      = "hidden"
 	whyBin         = "bin"
+	whyIgnored     = "ignored" // someone put an .lcsignore in the folder
 	whyInCloud     = "in_cloud"
 	whyUnfinished  = "unfinished"
 	whyPacked      = "packed"   // a 7z or tar by its own name
@@ -161,6 +162,9 @@ func (s *Server) whyNotListed(ctx context.Context, path string) (notListed, erro
 				return because(whyBin, fmt.Sprintf("The folder %s belongs to your drive or its trash, so LCS doesn't look into it. Move the comic to another folder.", name))
 			}
 		}
+	}
+	if by := leftOutBy(root, path); by != "" {
+		return because(whyIgnored, fmt.Sprintf("There is a file named %s in the folder %s, which tells LCS to leave that folder out. Delete that file, then scan again.", filepath.Base(by), filepath.Base(filepath.Dir(by))))
 	}
 	if fi.IsDir() {
 		return s.whyFolderNotListed(ctx, path, root)
@@ -341,6 +345,10 @@ func (s *Server) whyFolderNotListed(ctx context.Context, dir, root string) (notL
 				count[whyHidden]++
 				return fs.SkipDir
 			}
+			if path != dir && leftOutBy(path, path) != "" {
+				count[whyIgnored]++
+				return fs.SkipDir
+			}
 			return nil
 		}
 		kind := ""
@@ -390,6 +398,8 @@ func (s *Server) whyFolderNotListed(ctx context.Context, dir, root string) (notL
 		return because(whyEbook, "The e-books here are of a kind LCS can't open. "+comicKinds)
 	case files > 0:
 		return because(whyWrongKind, fmt.Sprintf("There are no comics here, only other files, such as %s. %s", filepath.Base(example[whyWrongKind]), comicKinds))
+	case count[whyIgnored] > 0:
+		return because(whyIgnored, "The folders here have a file named .lcsignore in them, which tells LCS to leave them out. Delete that file, then scan again.")
 	case count[whyHidden] > 0:
 		return because(whyHidden, "There are only hidden folders here, and LCS doesn't look into those.")
 	}

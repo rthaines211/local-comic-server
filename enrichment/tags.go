@@ -151,6 +151,7 @@ func (w *Worker) weigh(t tagged, d MatchDecision) (MatchDecision, error) {
 func (w *Worker) room(kinds ...comicvine.Kind) error {
 	for _, k := range kinds {
 		if w.Client.Available(k) < peopleReserve {
+			w.free.Store(w.Client.FreeAt(k, peopleReserve).UnixMilli())
 			return comicvine.ErrSpent
 		}
 	}
