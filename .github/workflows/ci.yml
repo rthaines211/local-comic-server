@@ -60,6 +60,8 @@ jobs:
       - run: go test ./archive
       - run: go test ./server -run Alias
       - run: go test ./internal/wholeserver
+      # The same library against a finished server, as LCS's release does it.
+      - run: go build -trimpath -ldflags "-s -w" -o "$RUNNER_TEMP/gutter-server" . && scripts/check-server.sh "$RUNNER_TEMP/gutter-server"
 
   # Builds the image and runs it the way the README does: catches a broken
   # Dockerfile, entrypoint or auth before a tag ships it.
