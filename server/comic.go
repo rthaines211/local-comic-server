@@ -241,10 +241,20 @@ func (s *Server) HandleComicPage(w http.ResponseWriter, r *http.Request) {
 	if width > 0 {
 		is = append(is, strconv.Itoa(width))
 	}
+	// Only a PDF's pages can be had sharper: they are drawn, not kept as pictures.
+	pdf, _ := cached.reader.(*archive.PDFReader) // never replaced, so no lock
+	sharp := pdf != nil && r.URL.Query().Get("zoom") == strconv.Itoa(archive.PDFZoom)
+	if sharp {
+		is = append(is, "sharp")
+	}
 	if keepFor(w, r, is...) {
 		return
 	}
-	rc, contentType, err := cached.pageAt(pageNum)
+	pageAt := cached.pageAt
+	if sharp {
+		pageAt = pdf.SharpPageAt
+	}
+	rc, contentType, err := pageAt(pageNum)
 	if err != nil {
 		w.Header().Del("ETag") // only the page is to be kept
 		w.Header().Del("Cache-Control")
@@ -258,7 +268,7 @@ func (s *Server) HandleComicPage(w http.ResponseWriter, r *http.Request) {
 	if !isCopy && !ahead {
 		s.Reading.want(id, cached)
 	}
-	if pdf, ok := cached.reader.(*archive.PDFReader); ok && !ahead { // never replaced, so no lock
+	if pdf != nil && !ahead {
 		pdf.DrawAhead(pageNum)
 	}
 	data, err := io.ReadAll(rc)
