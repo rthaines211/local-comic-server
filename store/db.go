@@ -567,6 +567,19 @@ func migrate(db *sql.DB) error {
 		}
 	}
 
+	var reread int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM migrations WHERE name = 'reread_numbers'`).Scan(&reread); err != nil {
+		return err
+	}
+	if reread == 0 {
+		if err := rereadNumbers(db); err != nil {
+			return err
+		}
+		if _, err := db.Exec(`INSERT INTO migrations (name, done_at) VALUES ('reread_numbers', ?)`, time.Now().Unix()); err != nil {
+			return err
+		}
+	}
+
 	// Seed default rename templates (idempotent).
 	_, _ = db.Exec(`INSERT OR IGNORE INTO rename_templates(format, template) VALUES
 		('single',  '{series} #{number:03} ({year})'),
