@@ -42,7 +42,7 @@ type Number struct {
 // issue's.
 func ReadNumber(filename, series string) Number {
 	name := numExtRe.ReplaceAllString(filename, "")
-	s := blank(name, tagRe)
+	s, _ := plain(name, series)
 	if f, ok := findNumber(s, series); ok {
 		return Number{Value: TrimNumber(f.raw), Sure: f.sure}
 	}
@@ -165,6 +165,9 @@ func findNumber(s, series string) (found, bool) {
 	if of != nil {
 		return group([]int{0, 0, of[2], of[3]}, true)
 	}
+	if m := numChapterRe.FindStringSubmatchIndex(s); m != nil && m[2] >= from {
+		return group(m, true)
+	}
 	if m := numDashRe.FindAllStringSubmatchIndex(s[from:], -1); len(m) == 1 {
 		return group([]int{0, 0, m[0][2] + from, m[0][3] + from}, false)
 	}
@@ -254,12 +257,12 @@ type IssueFolder struct {
 // ParseIssueFolder reads the name of such a folder. ok is false for any other:
 // a volume, a collected edition, an annual, one that ends in a year.
 func ParseIssueFolder(name string) (f IssueFolder, ok bool) {
-	name = strings.ReplaceAll(name, "_", " ")
 	p := ParseFile(name + ".cbz")
-	if p.Number == "" || p.Format != "" || isFourDigitYear(p.Number) || volRe.MatchString(name) {
+	if p.Number == "" || p.Format != "" || isFourDigitYear(p.Number) || volRe.MatchString(strings.ReplaceAll(name, "_", " ")) {
 		return f, false
 	}
-	n, at := findNumber(blank(name, tagRe), "")
+	s, _ := plain(name, "")
+	n, at := findNumber(s, "")
 	if !at || !n.sure && !n.plain || !strings.ContainsFunc(p.Series, unicode.IsLetter) || TrimNumber(n.raw) != TrimNumber(p.Number) {
 		return f, false
 	}

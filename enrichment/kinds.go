@@ -69,7 +69,7 @@ func kindsOf(s *store.Series, issues []store.Issue) kinds {
 		switch {
 		case format == "annual":
 			is = annual
-		case format == "tpb" || format == "hc" || format == "omnibus" || i.Format == "" && f.IsCollection:
+		case format == "tpb" || format == "hc" || format == "omnibus" || i.Format == "" && (f.IsCollection || store.BookFormat(s.FolderPath) != ""):
 			is = book
 		case i.Number == "":
 			is = unnumbered
@@ -90,7 +90,7 @@ func titleFor(s *store.Series, issues []store.Issue) string {
 	for i, iss := range issues {
 		names[i] = iss.Filename
 	}
-	return parse.SeriesTitle(filepath.Base(s.FolderPath), names)
+	return parse.SeriesTitle(store.SeriesFolderName(s), names)
 }
 
 // own is whether a comic counts as an issue of the series: the ordinary ones
