@@ -72,6 +72,9 @@ func main() {
 		return
 	}
 
+	limitMemory()
+	go giveMemoryBack()
+
 	cfg, err := config.Load(*configPath)
 	if err != nil {
 		stop(reasonSettings, "failed to load config", err)

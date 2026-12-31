@@ -35,6 +35,7 @@ func pageThumbName(id string) string { return moves.PageThumbName(id) }
 // because base64 ids can exceed the 255-byte filename limit.
 func (s *Server) HandlePageThumbnail(w http.ResponseWriter, r *http.Request) {
 	s.notePageServed() // let the tagger worker yield while the user scrubs
+	defer readsPage()()
 	id := r.PathValue("id")
 	numStr := r.PathValue("num")
 	num, err := strconv.Atoi(numStr)

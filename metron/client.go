@@ -100,7 +100,7 @@ func (c *Client) get(path string, params url.Values) ([]byte, error) {
 	}
 	cacheKey := sha256.Sum256([]byte(full))
 	cachePath := filepath.Join(c.cacheDir, hex.EncodeToString(cacheKey[:])+".json")
-	if body, err := os.ReadFile(cachePath); err == nil {
+	if body, err := os.ReadFile(cachePath); err == nil && json.Valid(body) { // else it was cut short: ask again
 		return body, nil
 	}
 	c.limiter.wait()

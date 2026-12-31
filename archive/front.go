@@ -16,7 +16,8 @@ import (
 
 // OpenFront opens a comic for its first n pages: PageCount is n at most. An
 // archive that has to be unpacked is unpacked only that far, and into memory.
-func OpenFront(path string, n int) (Reader, error) {
+func OpenFront(path string, n int) (_ Reader, err error) {
+	defer caught(path, &err)
 	if f := formatOf(path); f == isZip && !f.unpacks(path) {
 		r, err := OpenCBZ(path)
 		if err != nil {
@@ -154,4 +155,12 @@ func (r *frontReader) PageAt(i int) (io.ReadCloser, string, error) {
 	}
 	rc, contentType := servePage(data, imageExts[strings.ToLower(filepath.Ext(r.names[i]))])
 	return rc, contentType, nil
+}
+
+// OpenPage is PageAt for the page's file as it is.
+func (r *frontReader) OpenPage(i int) (io.ReadCloser, error) {
+	if i < 0 || i >= len(r.names) || r.pages[r.names[i]] == nil {
+		return nil, fmt.Errorf("reading page %d: damaged", i)
+	}
+	return io.NopCloser(bytes.NewReader(r.pages[r.names[i]])), nil
 }

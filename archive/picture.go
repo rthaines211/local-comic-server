@@ -2,6 +2,7 @@ package archive
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -171,16 +172,21 @@ func toJPEG(data []byte, is string) ([]byte, error) {
 	if is == typeHEIC {
 		return appleJPEG(data)
 	}
-	img, err := DecodePicture(data)
-	if err != nil {
-		if errors.Is(err, ErrTooLarge) {
-			return nil, err
-		}
+	var out bytes.Buffer
+	var bad error // from writing it, not from reading it
+	err := WithPicture(data, func(img image.Image) error {
+		bad = writeJPEG(&out, img)
+		return nil
+	})
+	if err != nil && !errors.Is(err, ErrTooLarge) {
 		if jpg, aerr := appleJPEG(data); aerr == nil {
 			return jpg, nil
 		}
-		return nil, err
 	}
+	return out.Bytes(), cmp.Or(err, bad)
+}
+
+func writeJPEG(w io.Writer, img image.Image) error {
 	if n, ok := img.(*image.NRGBA); ok && n.Opaque() { // the same bytes, then
 		img = &image.RGBA{Pix: n.Pix, Stride: n.Stride, Rect: n.Rect}
 	}
@@ -193,9 +199,7 @@ func toJPEG(data []byte, is string) ([]byte, error) {
 	default:
 		img = onPaper(img)
 	}
-	var out bytes.Buffer
-	err = jpeg.Encode(&out, img, &jpeg.Options{Quality: 92})
-	return out.Bytes(), err
+	return jpeg.Encode(w, img, &jpeg.Options{Quality: 92})
 }
 
 // onPaper puts a picture on white, because JPEG has no see-through.
@@ -239,7 +243,8 @@ var appleJPEG = func(data []byte) ([]byte, error) {
 }
 
 // DecodePicture is image.Decode for a page: one that would take too much memory
-// gives ErrTooLarge, and one that trips its decoder an error.
+// gives ErrTooLarge, and one that trips its decoder an error. WithPicture is the
+// one to use wherever many can be asked for at once.
 func DecodePicture(data []byte) (img image.Image, err error) {
 	defer func() {
 		if p := recover(); p != nil {

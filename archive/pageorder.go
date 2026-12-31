@@ -51,7 +51,8 @@ func ImageEntryNames(path string) ([]string, error) {
 
 // PageNames lists the names a comic's pages have in its file, in the order they
 // are shown. nil for a PDF or an ePUB, where the order isn't theirs.
-func PageNames(path string) ([]string, error) {
+func PageNames(path string) (_ []string, err error) {
+	defer caught(path, &err)
 	f := formatOf(path)
 	switch {
 	case f.unpacks(path) || isPack(path):

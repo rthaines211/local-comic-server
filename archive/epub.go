@@ -100,7 +100,8 @@ func OpenEPUB(path string) (*EPUBReader, error) {
 
 // CheckEPUB returns an ErrEPUB when the ePUB at path isn't a comic that can be
 // shown, without reading its pictures.
-func CheckEPUB(path string) error {
+func CheckEPUB(path string) (err error) {
+	defer caught(path, &err)
 	zr, err := openWholeZip(path)
 	if err != nil {
 		return err
@@ -655,12 +656,17 @@ func (b *epubBook) thumb(f *zip.File) []float64 {
 	}
 	rc = open()
 	defer rc.Close()
-	img, _, err := image.Decode(rc)
+	data, err := readPage(rc, f.UncompressedSize64)
 	if err != nil {
 		return nil
 	}
 	small := image.NewGray(image.Rect(0, 0, epubThumb, epubThumb))
-	draw.BiLinear.Scale(small, small.Rect, img, img.Bounds(), draw.Src, nil)
+	if err := WithPicture(data, func(img image.Image) error {
+		draw.BiLinear.Scale(small, small.Rect, img, img.Bounds(), draw.Src, nil)
+		return nil
+	}); err != nil {
+		return nil
+	}
 	out := make([]float64, len(small.Pix))
 	for i, v := range small.Pix {
 		out[i] = float64(v)

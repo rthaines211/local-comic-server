@@ -36,6 +36,7 @@ var (
 	ErrIncomplete  = errors.New("cut off, so pages are missing")
 
 	errDamagedPage = errors.New("damaged page")
+	errTripped     = errors.New("damaged in a way that trips its reader")
 
 	errPDFEngine = errors.New("starting pdfium") // not the file's fault
 	errDiskFull  = syscall.ENOSPC
@@ -52,7 +53,7 @@ func Problem(path string, err error) string {
 	if fi, serr := os.Stat(path); serr == nil && fi.Size() == 0 {
 		return Empty
 	}
-	if p := problemOf(err); p != Damaged || errors.Is(err, errDamagedPage) {
+	if p := problemOf(err); p != Damaged || errors.Is(err, errDamagedPage) || errors.Is(err, errTripped) {
 		return p
 	}
 	if deeper := lookDeeper(path); deeper != nil {
@@ -241,6 +242,7 @@ func Inspect(path string) (comicInfo []byte, err error) {
 // InspectPages is Inspect, with how many pages the comic has. That is 0 when it
 // can't be told without unpacking: for one that was cut off, in some formats.
 func InspectPages(path string) (comicInfo []byte, pages int, err error) {
+	defer caught(path, &err)
 	f := formatOf(path)
 	if f.unpacks(path) {
 		return inspectUnpacked(path)

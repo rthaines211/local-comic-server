@@ -20,7 +20,10 @@ type Reader interface {
 func IsPDF(name string) bool { return strings.EqualFold(filepath.Ext(name), ".pdf") }
 
 // Open returns the appropriate Reader for the given comic file path.
-func Open(path string) (Reader, error) { return openAs(formatOf(path), path) }
+func Open(path string) (r Reader, err error) {
+	defer caught(path, &err)
+	return openAs(formatOf(path), path)
+}
 
 func openAs(f format, path string) (Reader, error) {
 	if f.unpacks(path) {

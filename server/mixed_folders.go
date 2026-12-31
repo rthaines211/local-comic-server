@@ -120,6 +120,7 @@ func seriesTag(path string) (series string, read bool) {
 	}
 	ch := make(chan result, 1)
 	go func() {
+		defer caught("scanner: reading "+path, func() { ch <- result{} })
 		data, err := archive.ReadDetails(path)
 		if err != nil {
 			ch <- result{err: err}

@@ -60,8 +60,9 @@ type Config struct {
 	APIKey   string `yaml:"api_key,omitempty"`
 	AuthOff  bool   `yaml:"-"`
 
-	mu   sync.RWMutex
-	path string
+	mu     sync.RWMutex
+	saveMu sync.Mutex
+	path   string
 	// fileVals undoes env overrides, keyed by env var: Save applies them to
 	// the copy it writes so env values (secrets included) never reach the file.
 	fileVals map[string]func(*Config)
@@ -178,6 +179,8 @@ func (c *Config) Validate() error {
 }
 
 func (c *Config) Save() error {
+	c.saveMu.Lock() // so the last change is the last one written
+	defer c.saveMu.Unlock()
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	// Marshal the Config itself so a new field can't be forgotten here
@@ -204,10 +207,7 @@ func (c *Config) Save() error {
 	if c.Damage != nil && c.Damage.Kept == "" {
 		return fmt.Errorf("the damaged settings file could not be copied, so it isn't overwritten: %w", c.Damage.KeepErr)
 	}
-	if err := os.WriteFile(c.path, data, 0o600); err != nil {
-		return err
-	}
-	return os.Chmod(c.path, 0o600) // WriteFile keeps an existing file's mode
+	return replaceFile(c.path, data)
 }
 
 // SetWritebackEnabled flips the opt-in and persists it.
