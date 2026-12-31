@@ -178,7 +178,7 @@ func TestCoverFromTheNextGoodPageOrComic(t *testing.T) {
 	wantCover(t, srv, "/library/page/cover", "green 700x1000")
 	for range 2 { // asked for before the keeper gets there, and after
 		wantCover(t, srv, "/library/comic/cover", "green 700x1000")
-		os.Remove(k.file("series_comic"))
+		os.Remove(k.file("series_comic.jpg"))
 		k.makeSeries()
 	}
 	for id, code := range map[string]string{"none": archive.Empty, "allbad": archive.Damaged} {
@@ -215,7 +215,7 @@ func TestNoStandInForAComicThatIsAway(t *testing.T) {
 	os.Rename(filepath.Join(root, "S", "1.cbz"), filepath.Join(root, "1.away"))
 	k := keeper(t, srv)
 	k.makeSeries()
-	if _, ok := noteOf(k.file("series_s")); ok {
+	if _, ok := noteOf(k.file("series_s.jpg")); ok {
 		t.Error("made a cover from another comic")
 	}
 	os.Rename(filepath.Join(root, "1.away"), filepath.Join(root, "S", "1.cbz"))
@@ -256,9 +256,9 @@ func TestOldCoversAreMadeAgain(t *testing.T) {
 	}
 
 	// Once is enough.
-	was, _ := os.Stat(k.file("series_a"))
+	was, _ := os.Stat(k.file("series_a.jpg"))
 	k.makeSeries()
-	if is, _ := os.Stat(k.file("series_a")); !is.ModTime().Equal(was.ModTime()) {
+	if is, _ := os.Stat(k.file("series_a.jpg")); !is.ModTime().Equal(was.ModTime()) {
 		t.Error("made twice")
 	}
 }
@@ -272,13 +272,13 @@ func TestCoverKeeperGivesWayToAScan(t *testing.T) {
 	scanning.Store(true)
 	k := StartCoverKeeper(srv, scanning.Load)
 	time.Sleep(50 * time.Millisecond)
-	if _, ok := noteOf(k.file("series_a")); ok {
+	if _, ok := noteOf(k.file("series_a.jpg")); ok {
 		t.Error("made during a scan")
 	}
 	scanning.Store(false)
 	k.Wake()
 	for range 100 {
-		if _, ok := noteOf(k.file("series_a")); ok {
+		if _, ok := noteOf(k.file("series_a.jpg")); ok {
 			return
 		}
 		time.Sleep(20 * time.Millisecond)

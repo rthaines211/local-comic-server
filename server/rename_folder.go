@@ -153,9 +153,9 @@ func (s *Server) HandleRenameFolder(w http.ResponseWriter, r *http.Request) {
 
 	// 10. Remove stale cover thumbnails (best-effort).
 	if s.CoverDir != "" {
-		os.Remove(filepath.Join(s.CoverDir, "series_"+seriesID+".jpg"))
+		os.Remove(filepath.Join(s.CoverDir, store.CoverFile("series", seriesID)))
 		for _, iss := range issues {
-			os.Remove(filepath.Join(s.CoverDir, "comic_"+iss.ID+".jpg"))
+			os.Remove(filepath.Join(s.CoverDir, store.CoverFile("comic", iss.ID)))
 		}
 	}
 

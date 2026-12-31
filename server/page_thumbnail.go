@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+
+	"github.com/rthaines211/gutter-server/store"
 )
 
 // pageThumbDir is where a comic's page thumbnails are kept.
@@ -38,7 +40,8 @@ func pageThumbName(id string) string {
 func (s *Server) HandlePageThumbnail(w http.ResponseWriter, r *http.Request) {
 	s.notePageServed() // let the tagger worker yield while the user scrubs
 	id := r.PathValue("id")
-	num, err := strconv.Atoi(r.PathValue("num"))
+	numStr := r.PathValue("num")
+	num, err := strconv.Atoi(numStr)
 	if err != nil || num < 0 {
 		writeJSONError(w, http.StatusBadRequest, "invalid page number")
 		return
@@ -46,25 +49,25 @@ func (s *Server) HandlePageThumbnail(w http.ResponseWriter, r *http.Request) {
 	dir := s.pageThumbDir(id)
 	thumb := filepath.Join(dir, strconv.Itoa(num)+".jpg")
 
-	absPath, resolveErr := s.resolveComicPath(id)
-	if ts, err := os.Stat(thumb); err == nil {
-		// A missing archive with a cached thumbnail serves the cache.
-		fresh := resolveErr != nil
-		if !fresh {
-			if as, err := os.Stat(absPath); err == nil {
-				fresh = !as.ModTime().After(ts.ModTime())
-			}
-		}
-		if fresh {
+	// The preview says which file it is from. A better scan often has an older
+	// date than the one it replaces, so any other date or size counts. When the
+	// comic is away, or its drive slow to say, the preview will do.
+	if note, saved := noteOf(thumb); saved {
+		_, now, ok := s.fileNow(id)
+		if !ok || note == previewNote(now) {
 			notePreviewUsed(dir)
-			serveThumb(w, thumb)
+			if !keepFor(w, r, id, numStr, note) {
+				serveThumb(w, thumb)
+			}
 			return
 		}
 	}
-	if resolveErr != nil {
-		s.writeNotFound(w, id, resolveErr)
+	absPath, err := s.resolveComicPath(id)
+	if err != nil {
+		s.writeNotFound(w, id, err)
 		return
 	}
+	stamp := statStamp(absPath) // before it is read
 
 	cached, err := getArchive(absPath)
 	if err != nil {
@@ -84,6 +87,8 @@ func (s *Server) HandlePageThumbnail(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusUnprocessableEntity, "page is not a decodable image")
 		return
 	}
+	note := previewNote(stamp)
+	data = withNote(data, note)
 	err = os.MkdirAll(dir, 0o755)
 	if err == nil {
 		err = saveWhole(thumb, data)
@@ -93,9 +98,15 @@ func (s *Server) HandlePageThumbnail(w http.ResponseWriter, r *http.Request) {
 	} else {
 		s.previewSaved(len(data))
 	}
-	thumbHeaders(w)
+	if keepFor(w, r, id, numStr, note) {
+		return
+	}
+	w.Header().Set("Content-Type", "image/jpeg")
 	w.Write(data)
 }
+
+// previewNote is kept in a preview, as coverNote is in a cover.
+func previewNote(f store.FileStamp) string { return "lcs-page 1 " + noteStamp(f.Size, f.MTime) }
 
 func serveThumb(w http.ResponseWriter, path string) {
 	f, err := os.Open(path)
@@ -104,11 +115,6 @@ func serveThumb(w http.ResponseWriter, path string) {
 		return
 	}
 	defer f.Close()
-	thumbHeaders(w)
-	io.Copy(w, f)
-}
-
-func thumbHeaders(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "image/jpeg")
-	w.Header().Set("Cache-Control", "public, max-age=86400")
+	io.Copy(w, f)
 }

@@ -38,23 +38,35 @@ func (s *Server) serveSavedCover(w http.ResponseWriter, r *http.Request, name, s
 	if s.CoverDir == "" {
 		return false
 	}
-	path := filepath.Join(s.CoverDir, name+".jpg")
+	path := filepath.Join(s.CoverDir, name)
 	note, ok := noteOf(path)
 	if !ok {
 		return false
 	}
-	w.Header().Set("Cache-Control", "public, max-age=86400")
 	if !upToDate(note, stamp) {
 		w.Header().Set("Cache-Control", "no-cache")
 		refresh()
+	}
+	if keepFor(w, r, name, note) {
+		return true
 	}
 	http.ServeFile(w, r, path)
 	return true
 }
 
+// coverOfAnother reports whether the cover saved as name was made from another
+// file than the one with this stamp: the comic was swapped.
+func (s *Server) coverOfAnother(name, stamp string) bool {
+	if s.CoverDir == "" || stamp == "" {
+		return false
+	}
+	note, _ := noteOf(filepath.Join(s.CoverDir, name))
+	return upToDate(note, "") && !upToDate(note, stamp)
+}
+
 // serveNewCover makes a cover, saves it as name and sends it. path is where the
-// comic is, and errors are about it.
-func (s *Server) serveNewCover(w http.ResponseWriter, r *http.Request, name, path string, make func() (coverPicture, error)) {
+// comic is, and errors are about it; stamp is of its file, "" when not known.
+func (s *Server) serveNewCover(w http.ResponseWriter, r *http.Request, name, path, stamp string, make func() (coverPicture, error)) {
 	slot := coverSlot(path)
 	select {
 	case slot <- struct{}{}:
@@ -62,10 +74,13 @@ func (s *Server) serveNewCover(w http.ResponseWriter, r *http.Request, name, pat
 	case <-r.Context().Done():
 		return
 	}
-	if s.serveSavedCover(w, r, name, "", func() {}) { // someone else asked for it too
+	if !s.coverOfAnother(name, stamp) && s.serveSavedCover(w, r, name, "", func() {}) { // someone else asked for it too
 		return
 	}
 	cover, err := make()
+	if cover.data == nil && s.serveSavedCover(w, r, name, "unknown", func() {}) {
+		return // the old one is better than none
+	}
 	if cover.data == nil && strings.HasPrefix(name, "series_") && fileIsBad(path, err) {
 		// None of its comics can be read: there is no cover, and nothing failed.
 		code := whyNot(path, err)
@@ -80,13 +95,19 @@ func (s *Server) serveNewCover(w http.ResponseWriter, r *http.Request, name, pat
 		return
 	}
 	if cover.made && s.CoverDir != "" {
-		if err := saveWhole(filepath.Join(s.CoverDir, name+".jpg"), cover.data); err != nil {
+		if err := saveWhole(filepath.Join(s.CoverDir, name), cover.data); err != nil {
 			log.Printf("saving the cover of %s: %v", filepath.Base(path), err)
 		}
 	}
 	w.Header().Set("Content-Type", cover.contentType)
+	note, _ := splitNote(cover.data)
+	if note == "" {
+		note = stamp // a page as it is
+	}
+	if keepFor(w, r, name, note) {
+		return
+	}
 	w.Header().Set("Content-Length", strconv.Itoa(len(cover.data)))
-	w.Header().Set("Cache-Control", "public, max-age=86400")
 	w.Write(cover.data)
 }
 
@@ -159,7 +180,7 @@ func fileIsBad(path string, err error) bool {
 		return true
 	}
 	switch whyNot(path, err) {
-	case "", missing, driveAway, diskFull, archive.Slow:
+	case "", missing, driveAway, driveStuck, diskFull, archive.Slow:
 		return false
 	}
 	return true
@@ -263,15 +284,15 @@ func (k *CoverKeeper) makeAsked() {
 		if err != nil {
 			continue
 		}
-		note, _ := noteOf(k.file("comic_" + id))
+		note, _ := noteOf(k.file(store.CoverFile("comic", id)))
 		if upToDate(note, comicStamp(path)) {
 			continue
 		}
-		k.make("comic_"+id, func() (coverPicture, error) { return comicCover(path) })
+		k.make(store.CoverFile("comic", id), func() (coverPicture, error) { return comicCover(path) })
 	}
 }
 
-func (k *CoverKeeper) file(name string) string { return filepath.Join(k.s.CoverDir, name+".jpg") }
+func (k *CoverKeeper) file(name string) string { return filepath.Join(k.s.CoverDir, name) }
 
 // makeSeries goes over every series, in the order they last changed: a device
 // that gets one again must not find them in another order.
@@ -303,7 +324,7 @@ func (k *CoverKeeper) makeSeries() {
 		if sr.Cover != "" {
 			stamp = sr.CoverStamp
 		}
-		name := "series_" + sr.ID
+		name := store.CoverFile("series", sr.ID)
 		note, had := noteOf(k.file(name))
 		if len(files) == 0 || upToDate(note, stamp) || stamp != "" && k.gaveUp[sr.ID] == stamp {
 			continue
@@ -391,11 +412,11 @@ func cleanCovers(st *store.Store, coverDir string) (removed int, err error) {
 	}
 	keep := map[string]bool{}
 	for _, id := range series {
-		keep[store.FoldName("series_"+id+".jpg")] = true // a disk can store its accents another way
+		keep[store.FoldName(store.CoverFile("series", id))] = true // a disk can store its accents another way
 	}
 	for _, files := range issues {
 		for _, f := range files {
-			keep["comic_"+f.ID+".jpg"] = true
+			keep[store.CoverFile("comic", f.ID)] = true
 			keep[pageThumbName(f.ID)] = true
 		}
 	}

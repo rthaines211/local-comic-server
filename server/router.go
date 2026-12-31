@@ -47,6 +47,7 @@ type Server struct {
 	// the tagger worker yields while this is recent.
 	lastPageServed atomic.Int64
 	previews       previewGrowth
+	swaps          sync.Map // the comics that noticeSwap is busy with
 
 	// servedComics maps comic ID -> unix-nano time last served (page or
 	// download), for the enrichment app's active-file check.
@@ -97,19 +98,19 @@ func (s *Server) routes() []route {
 		{"GET /sources", s.HandleSources},
 		{"GET /browse", s.HandleBrowse},
 		{"GET /search", s.HandleSearch},
-		{"GET /comics/{id}/download", s.HandleDownloadComic},
-		{"GET /comics/{id}/info", s.HandleComicInfo},
-		{"GET /comics/{id}/manifest", s.HandleComicManifest},
+		{"GET /comics/{id}/download", s.minding(s.comicOfRequest, s.HandleDownloadComic)},
+		{"GET /comics/{id}/info", s.minding(s.comicOfRequest, s.HandleComicInfo)},
+		{"GET /comics/{id}/manifest", s.minding(s.comicOfRequest, s.HandleComicManifest)},
 		{"POST /comics/{id}/detect-chapters", s.HandleDetectChapters},
 		{"GET /comics/{id}/detect-chapters/status", s.HandleDetectChaptersStatus},
-		{"GET /comics/{id}/pages/{num}", s.HandleComicPage},
-		{"GET /comics/{id}/pages/{num}/thumbnail", s.HandlePageThumbnail},
-		{"GET /comics/{id}/pages/{num}/bubbles", s.HandlePageBubbles},
+		{"GET /comics/{id}/pages/{num}", s.minding(s.comicOfRequest, s.HandleComicPage)},
+		{"GET /comics/{id}/pages/{num}/thumbnail", s.minding(s.comicOfRequest, s.HandlePageThumbnail)},
+		{"GET /comics/{id}/pages/{num}/bubbles", s.minding(s.comicOfRequest, s.HandlePageBubbles)},
 		{"PUT /comics/{id}/pages/{num}/bubbles/order", s.HandlePutBubbleOrder},
 		{"PUT /comics/{id}/pages/{num}/flag", s.HandleFlagPage},
 		{"GET /page-flags", s.HandleListPageFlags},
-		{"GET /comics/{id}/bubbles", s.HandleComicBubbles},
-		{"GET /comics/{id}/cover", s.HandleComicCover},
+		{"GET /comics/{id}/bubbles", s.minding(s.comicOfRequest, s.HandleComicBubbles)},
+		{"GET /comics/{id}/cover", s.minding(s.comicOfRequest, s.HandleComicCover)},
 		{"PUT /comics/{id}/rename", s.HandleRenameComic},
 		{"PUT /comics/{id}/read-after", s.HandlePutReadAfter},
 		{"PATCH /comics/{id}/metadata", s.HandlePatchComicMetadata},
@@ -122,7 +123,7 @@ func (s *Server) routes() []route {
 		{"GET /settings", s.HandleGetSettings},
 		{"PUT /settings", s.HandlePutSettings},
 		{"GET /facets/{facet}", s.HandleListFacets},
-		{"GET /library/{id}/cover", s.HandleSeriesCover},
+		{"GET /library/{id}/cover", s.minding(s.firstOfSeries, s.HandleSeriesCover)},
 		{"GET /library/{id}/recap", s.HandleLibraryRecap},
 		{"GET /library/refresh/status", s.HandleScanStatus},
 		{"PUT /library/{id}/annual-of", s.HandlePutAnnualOf},
@@ -193,7 +194,7 @@ func (s *Server) routes() []route {
 		{"GET /opds/series/{id}", s.HandleOPDSSeries},
 		{"GET /opds/recent", s.HandleOPDSRecent},
 		{"GET /opds/reading", s.HandleOPDSReading},
-		{"GET /opds/download/{id}", s.HandleOPDSDownload},
+		{"GET /opds/download/{id}", s.minding(s.comicOfRequest, s.HandleOPDSDownload)},
 		// KOReader sync server (kosync_server.go)
 		{"GET /kosync/healthcheck", s.HandleKosyncHealthcheck},
 		{"POST /kosync/users/create", s.HandleKosyncCreateUser},

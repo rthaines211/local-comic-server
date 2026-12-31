@@ -220,9 +220,9 @@ func TestCoverFromFolder(t *testing.T) {
 
 	writeFile(t, filepath.Join(dir, "cover.jpg"), "no picture")
 	scan("red 400x600")
-	made, _ := os.Stat(k.file("series_saga"))
+	made, _ := os.Stat(k.file("series_saga.jpg"))
 	scan("red 400x600")
-	if again, _ := os.Stat(k.file("series_saga")); !again.ModTime().Equal(made.ModTime()) {
+	if again, _ := os.Stat(k.file("series_saga.jpg")); !again.ModTime().Equal(made.ModTime()) {
 		t.Error("a broken picture is tried in every scan")
 	}
 	os.Remove(filepath.Join(dir, "cover.jpg"))
@@ -233,7 +233,7 @@ func TestCoverFromFolder(t *testing.T) {
 	// Without a saved cover it is made when asked for.
 	writeFile(t, filepath.Join(dir, "poster.png"), string(picture(t, 400, 600, blue)))
 	rescan(t, srv)
-	os.Remove(k.file("series_saga"))
+	os.Remove(k.file("series_saga.jpg"))
 	wantCover(t, srv, "/library/saga/cover", "blue 400x600")
 
 	// The comic's own cover stays its own.

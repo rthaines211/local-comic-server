@@ -289,7 +289,7 @@ func adoptParts(st *store.Store, ids scanIDs, id string, head seriesEntry, parts
 				merged[pid] = true
 				note(fmt.Sprintf("joined %s to series %s", p.dir, head.name))
 				if coverDir != "" {
-					os.Remove(filepath.Join(coverDir, "series_"+pid+".jpg"))
+					os.Remove(filepath.Join(coverDir, store.CoverFile("series", pid)))
 				}
 			}
 		}
@@ -462,7 +462,7 @@ func adoptPathCase(st *store.Store, s *store.Series, files []comicFile, coverDir
 	}
 	for _, p := range pairs {
 		if coverDir != "" {
-			os.Remove(filepath.Join(coverDir, "comic_"+p.Old+".jpg"))
+			os.Remove(filepath.Join(coverDir, store.CoverFile("comic", p.Old)))
 		}
 	}
 	return nil

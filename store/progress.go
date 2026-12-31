@@ -210,3 +210,11 @@ func (s *Store) RecentFinishedReadings(seriesID string, limit int) ([]Progress, 
 	return out, rows.Err()
 }
 
+// FitPlace makes the reading place of a comic that isn't finished fit a file of
+// this many pages: a better copy can have another number of them. The place
+// stays the same page number, or becomes the last page when that isn't there.
+func (s *Store) FitPlace(comicID string, pages int) error {
+	_, err := s.db.Exec(`UPDATE reading_progress SET current_page = MIN(current_page, ?1 - 1), total_pages = ?1, updated_at = CURRENT_TIMESTAMP
+		WHERE comic_id = ?2 AND total_pages > 0 AND total_pages <> ?1 AND current_page < total_pages`, pages, comicID)
+	return err
+}

@@ -186,7 +186,7 @@ func (s *Server) HandleApplyTemplate(w http.ResponseWriter, r *http.Request) {
 
 		// Delete old thumbnail.
 		if s.CoverDir != "" {
-			thumbPath := filepath.Join(s.CoverDir, "comic_"+iss.ID+".jpg")
+			thumbPath := filepath.Join(s.CoverDir, store.CoverFile("comic", iss.ID))
 			os.Remove(thumbPath)
 		}
 

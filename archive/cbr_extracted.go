@@ -8,6 +8,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -170,6 +171,10 @@ func sanitizeName(name string) string {
 // under temporary names first, then renamed to page_%04d in name order, which is
 // what loadExtractedCBR expects.
 func extractCBRToDisk(archivePath, extractDir, stamp string) error {
+	// A crash can have left half of an earlier try.
+	if err := os.RemoveAll(extractDir); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(extractDir, 0755); err != nil {
 		return err
 	}
@@ -346,6 +351,7 @@ func StartCBRCacheEvictor(interval time.Duration) {
 // EvictCBRCache removes least-recently-used cache entries until total size is
 // under the limit. A comic that is open stays, even when it is over it alone.
 func EvictCBRCache() {
+	removeLeftovers(24 * time.Hour)
 	if cbrCacheMaxBytes <= 0 || cbrCacheDir == "" {
 		return
 	}
@@ -409,6 +415,43 @@ func EvictCBRCache() {
 			continue
 		}
 		totalSize -= entry.size
+	}
+}
+
+// pageFolder is what the folders of unpacked comics and drawn PDFs are called.
+// The PDF and AVIF engines keep folders of their own beside them.
+var pageFolder = regexp.MustCompile(`^(pdf_)?[0-9a-f]{12,16}_`)
+
+// removeLeftovers removes what a crash left half unpacked. Without a finish mark
+// nobody can use it, and it counts for no limit. Unpacking adds to its folder
+// all the time, so one that is as old as age isn't being filled.
+func removeLeftovers(age time.Duration) {
+	if cbrCacheDir == "" {
+		return
+	}
+	entries, _ := os.ReadDir(cbrCacheDir) // none yet
+	left := func(dir string) bool {
+		if _, err := os.Stat(filepath.Join(dir, ".extracted")); !os.IsNotExist(err) {
+			return false
+		}
+		fi, err := os.Stat(dir)
+		return err == nil && time.Since(fi.ModTime()) > age
+	}
+	for _, e := range entries {
+		dir := filepath.Join(cbrCacheDir, e.Name())
+		if !e.IsDir() || !pageFolder.MatchString(e.Name()) || !left(dir) {
+			continue
+		}
+		unlock := lockExtraction(dir)
+		if left(dir) { // still, now that nobody is at it
+			size := dirSize(dir)
+			if err := os.RemoveAll(dir); err != nil {
+				log.Printf("cbr cache: removing the half unpacked %s: %v", e.Name(), err)
+			} else {
+				log.Printf("cbr cache: removed the half unpacked %s, %d MB", e.Name(), size>>20)
+			}
+		}
+		unlock()
 	}
 }
 

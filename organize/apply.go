@@ -191,9 +191,9 @@ func (o *Organizer) applyRenameFolder(report *Report, op Op) error {
 		return nil
 	}
 
-	o.removeThumb("series_" + op.SeriesID + ".jpg")
+	o.removeThumb(store.CoverFile("series", op.SeriesID))
 	for _, iss := range issues {
-		o.removeThumb("comic_" + iss.ID + ".jpg")
+		o.removeThumb(store.CoverFile("comic", iss.ID))
 	}
 
 	// MigrateSeriesFolder doesn't bump series.updated_at itself; touch it so
@@ -263,7 +263,7 @@ func (o *Organizer) applyMoveFile(report *Report, op Op) error {
 		return nil
 	}
 
-	o.removeThumb("comic_" + op.IssueID + ".jpg")
+	o.removeThumb(store.CoverFile("comic", op.IssueID))
 
 	log.Printf("organize: %s %s -> %s", op.Kind, op.Old, op.New)
 	report.Applied++
@@ -314,7 +314,7 @@ func (o *Organizer) applyRenameFile(report *Report, op Op) error {
 		return nil
 	}
 
-	o.removeThumb("comic_" + op.IssueID + ".jpg")
+	o.removeThumb(store.CoverFile("comic", op.IssueID))
 
 	if filepath.Base(series.CoverPath) == op.Old {
 		newCoverPath := filepath.Join(folderBase, op.New)

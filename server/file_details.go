@@ -203,7 +203,7 @@ func readFileDetails(path string) (d store.FileDetails, ok bool) {
 		data, err := archive.Inspect(path)
 		problem := ""
 		if err != nil {
-			if problem = whyNot(path, err); problem == missing || problem == driveAway {
+			if problem = whyNot(path, err); problem == missing || problem == driveAway || problem == driveStuck {
 				ch <- result{}
 				return
 			}

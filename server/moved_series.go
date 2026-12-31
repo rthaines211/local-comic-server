@@ -315,7 +315,7 @@ func without[T any](items []T, marked []bool) []T {
 // that finds nothing changed makes none, and drops the comics', which are made
 // again when asked for.
 func moveCovers(coverDir string, moves []store.SeriesMove) {
-	path := func(kind, id string) string { return filepath.Join(coverDir, kind+"_"+id+".jpg") }
+	path := func(kind, id string) string { return filepath.Join(coverDir, store.CoverFile(kind, id)) }
 	for _, m := range moves { // aside first: folders can trade names
 		os.Rename(path("series", m.From), path("moving", m.From))
 		for _, p := range m.Issues {

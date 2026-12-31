@@ -20,6 +20,7 @@ import (
 // words by them, or shows ours. See docs/CONFIG.md, "When a comic won't open".
 const (
 	driveAway   = "drive_away"
+	driveStuck  = "drive_stuck"
 	missing     = "missing"
 	noAccess    = "no_access"
 	diskFull    = "disk_full"
@@ -35,6 +36,7 @@ var problemTexts = map[string]string{
 	archive.Unsupported: "This comic is packed in a way that can't be read here, or it needs a password. A CBZ of it would open.",
 	archive.Slow:        "This comic took too long to open. Try again in a while.",
 	driveAway:           "The drive this comic is on isn't connected to the computer that sends it.",
+	driveStuck:          "The drive this comic is on isn't responding. Check that it's awake and connected, or try again in a moment.",
 	missing:             "This comic's file isn't there any more. It was moved, renamed or deleted.",
 	noAccess:            "The server isn't allowed to read this comic's file.",
 	diskFull:            "The computer that sends this comic has no disk space left to open it.",
@@ -64,7 +66,11 @@ func whyNot(path string, err error) string {
 	case errors.Is(err, syscall.EMFILE), errors.Is(err, syscall.ENFILE):
 		return ""
 	}
-	if !fileReads(path) {
+	reads, late := driveGives(path)
+	if late || errors.Is(err, errDriveStuck) {
+		return driveStuck // slow, or about to go: nothing says that it's gone
+	}
+	if !reads {
 		if _, serr := os.Stat(path); errors.Is(serr, fs.ErrNotExist) {
 			return missing // the caller knows about drives
 		}
@@ -103,6 +109,10 @@ func (s *Server) away(dir string) bool {
 
 // writeNotFound answers for a comic that resolveComicPath didn't find.
 func (s *Server) writeNotFound(w http.ResponseWriter, id string, err error) {
+	if errors.Is(err, errDriveStuck) {
+		writeStuck(w)
+		return
+	}
 	if s.Store != nil {
 		if dir, _, derr := s.Store.ComicDir(id); derr == nil {
 			code := missing
@@ -128,6 +138,10 @@ func (s *Server) writeNotOpened(w http.ResponseWriter, path string, err error) {
 		return
 	}
 	log.Printf("can't open %s: %s: %v", path, code, err)
+	if code == driveStuck {
+		writeStuck(w)
+		return
+	}
 	writeProblem(w, http.StatusInternalServerError, code, path)
 }
 
@@ -155,6 +169,10 @@ func (s *Server) writeNoPage(w http.ResponseWriter, c *cachedArchive, num int, e
 		return
 	}
 	log.Printf("page %d of %s: %s: %v", num, c.path, code, err)
+	if code == driveStuck {
+		writeStuck(w)
+		return
+	}
 	writeProblem(w, http.StatusNotFound, code, c.path)
 }
 

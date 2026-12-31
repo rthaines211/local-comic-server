@@ -77,7 +77,7 @@ func (s *Server) detectCandidates(id string, exemplarPage *int) []metadata.Candi
 	}
 
 	// Merge OCR candidates if text is cached.
-	if v, ok := s.Cache.Get("ocrtext:" + id); ok {
+	if v, ok := s.Cache.Get(ocrTextKey(id, absPath)); ok {
 		if textMap, ok := v.(map[int]string); ok {
 			ocrCands := metadata.DetectTextDividers(textMap, exemplarPage)
 			primary = mergeByPage(primary, ocrCands)
@@ -146,7 +146,7 @@ func (s *Server) HandleDetectChapters(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// If OCR text is already cached, return merged candidates immediately.
-	if v, ok := s.Cache.Get("ocrtext:" + id); ok {
+	if v, ok := s.Cache.Get(ocrTextKey(id, absPath)); ok {
 		if textMap, ok := v.(map[int]string); ok {
 			ocrCands := metadata.DetectTextDividers(textMap, exemplarPage)
 			merged := mergeByPage(structuralCands, ocrCands)
@@ -184,6 +184,7 @@ func (s *Server) HandleDetectChapters(w http.ResponseWriter, r *http.Request) {
 		job.setTotal(pageCount)
 		runner := s.ocrRunner
 		capturedCands := structuralCands
+		textKey := ocrTextKey(id, absPath) // before it is read
 
 		go func() {
 			ctx := context.Background()
@@ -206,7 +207,7 @@ func (s *Server) HandleDetectChapters(w http.ResponseWriter, r *http.Request) {
 			}
 
 			// Cache the OCR text so a later re-detect is instant.
-			s.Cache.Set("ocrtext:"+id, textMap)
+			s.Cache.Set(textKey, textMap)
 
 			ocrCands := metadata.DetectTextDividers(textMap, exemplarPage)
 			merged := mergeByPage(capturedCands, ocrCands)

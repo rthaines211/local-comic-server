@@ -313,7 +313,7 @@ func followKinds(st *store.Store, seen fileSizes, entries []seriesEntry, coverDi
 	if coverDir != "" { // made again when asked for
 		for _, t := range list {
 			for _, id := range []string{t.Old, t.New} {
-				os.Remove(filepath.Join(coverDir, "comic_"+id+".jpg"))
+				os.Remove(filepath.Join(coverDir, store.CoverFile("comic", id)))
 				os.RemoveAll(pageThumbDir(coverDir, id))
 			}
 		}

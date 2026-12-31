@@ -273,13 +273,14 @@ sentence for the reader and a code for the app:
 | `unsupported` | Packed in a way LCS can't read. A CB7 with a password can end up here too. |
 | `slow` | It took too long. Looked at again after the next scan. |
 | `drive_away` | The drive or share it is on isn't connected. |
+| `drive_stuck` | The drive is connected as far as anyone can tell, but doesn't answer. Try again in a moment (`Retry-After`). |
 | `missing` | The drive is there and the file isn't. |
 | `no_access` | LCS may not read the file. |
 | `disk_full` | No space left to unpack it. |
 | `damaged_page` | This page only; the others open. |
 
-Statuses are 404 for a comic or page that isn't there and 500 for one that
-doesn't open. A comic with no pages still gives its `info` with status 200,
+Statuses are 404 for a comic or page that isn't there, 500 for one that
+doesn't open and 503 for `drive_stuck`. A comic with no pages still gives its `info` with status 200,
 with the code beside `page_count: 0`. An error without a code isn't about the
 comic. Treat a code you don't know as one without.
 
@@ -291,6 +292,18 @@ converted, and no details written to it. When a complete copy takes the place of
 an incomplete one, the reading place, bookmarks and chapters stay with their
 pages, and a comic that was read to the end goes on at the first new page.
 A cut off ePUB or CB7 doesn't open.
+
+A request about a comic answers within 20 seconds when its drive is stuck. After
+8 seconds LCS asks the drive for a few bytes: one that is only slow gives them,
+and the request goes on for as long as it needs. Saved covers and page previews
+don't need the drive. A download has no time limit while the device keeps taking
+it in; one that takes nothing for 5 minutes is ended.
+
+Pages, previews and covers carry an `ETag` and `max-age=300`. A comic that is
+swapped for another file of the same name has new ones at once, whatever the
+date of that file. LCS notices when someone opens the comic or looks at its
+cover, and else at the next scan. The reading place stays at the same page
+number, or goes to the last page of a shorter copy.
 
 `GET /library/refresh/status` lists the comics with something wrong in
 `unreadable_comics` (`id`, `series_id`, `path`, `code`, `text`), 200 at most,

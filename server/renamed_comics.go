@@ -153,7 +153,7 @@ func followRenames(st *store.Store, ids scanIDs, sizes fileSizes, entries []seri
 		}
 		if coverDir != "" { // made again when asked for
 			for _, id := range []string{m.Old, m.New} {
-				os.Remove(filepath.Join(coverDir, "comic_"+id+".jpg"))
+				os.Remove(filepath.Join(coverDir, store.CoverFile("comic", id)))
 				os.RemoveAll(pageThumbDir(coverDir, id))
 			}
 		}

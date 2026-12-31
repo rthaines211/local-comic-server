@@ -359,7 +359,7 @@ func settleRow(st *store.Store, ids scanIDs, e seriesEntry, row *store.Series, t
 			log.Printf("scanner: touch %s: %v", id, err)
 		}
 		if coverDir != "" {
-			os.Rename(filepath.Join(coverDir, "series_"+row.ID+".jpg"), filepath.Join(coverDir, "series_"+id+".jpg"))
+			os.Rename(filepath.Join(coverDir, store.CoverFile("series", row.ID)), filepath.Join(coverDir, store.CoverFile("series", id)))
 		}
 		note(fmt.Sprintf("%s holds other series now, the one it had is %s", e.dir, title))
 		row.ID = id
