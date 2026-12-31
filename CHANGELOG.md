@@ -145,6 +145,25 @@
 - **Bills and manuals stay out.** A PDF that is clearly a document isn't listed
   any more, unless you read, matched or named it. When it isn't clear, it stays.
   `list_all_pdfs: true` lists them all again.
+- **Keep a folder out of the library.** Put a file named `.lcsignore` in it, and
+  the next scan leaves out that folder and all that is in it. Delete the file and
+  the series come back, for 30 days with their matches and reading places. See
+  [Scanning](docs/CONFIG.md#scanning).
+- **A scan reads each folder once**, where it read them twice. That helps most
+  with comics on a network share.
+- **Bookmarks in a PDF and the contents of an ePUB are its chapters** in
+  SpinRack's Chapters. Bookmarks in the comic's own details (ComicInfo.xml) still
+  come first. A list with a line for nearly every page is left out.
+- **The page marked as front cover is the cover.** Tagging apps can mark one in
+  ComicInfo.xml; LCS always took the first page. The order of the pages stays.
+  All covers are made once more in the background.
+- **Details from MetronInfo.xml.** A comic with that file and no ComicInfo.xml
+  shows its title, date, credits and summary. When LCS writes details into such a
+  comic, the new ComicInfo.xml keeps what MetronInfo.xml says.
+- **Story arcs from the comics themselves.** Two or more comics that name the
+  same story arc in their details make a reading order, by the numbers they give,
+  else by date. One you made, or one from Mylar or ComicVine, with the same name
+  comes first.
 - **Folders inside a comic are its chapters.** A volume with its pages in folders
   such as `Chapter 1` and `Chapter 2` lists them by name in SpinRack's Chapters.
   Bookmarks in the comic's own details go first when it has some.

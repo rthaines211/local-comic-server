@@ -274,17 +274,17 @@ func inspectZip(path string) ([]byte, error) {
 }
 
 func inspectUnpacked(path string) ([]byte, error) {
-	var info []byte
+	var info details
 	hasInfo, pages := false, 0
 	// To the end, to see whether it is there. A 7z doesn't open without it.
 	toTheEnd := formatOf(path) != is7z
 	err := walkCBR(path, func(name string, write func(io.Writer) error) error {
 		switch {
-		case isComicInfo(name) && !hasInfo:
+		case isDetails(name) && !hasInfo:
 			var b bytes.Buffer
-			hasInfo = true
+			hasInfo = isComicInfo(name)
 			if write(&limitedBuffer{&b}) == nil {
-				info = b.Bytes()
+				info.set(name, b.Bytes())
 			}
 		case isImageName(name) && !isMacJunk(name):
 			if pages++; pages == 1 {
@@ -300,27 +300,27 @@ func inspectUnpacked(path string) ([]byte, error) {
 	})
 	if errors.Is(err, ErrIncomplete) {
 		if pages > 1 {
-			return info, err
+			return info.xml(), err
 		}
 		// The one page there can be cut off itself.
 		if _, _, _, err := walkPages(path, func(_ string, _ bool, write func(io.Writer) error) error { return write(io.Discard) }); err != nil {
-			return info, err
+			return info.xml(), err
 		}
-		return info, err
+		return info.xml(), err
 	}
 	if err != nil && !errors.Is(err, errFound) {
-		return info, err
+		return info.xml(), err
 	}
 	if pages == 0 {
 		if err := lookDeeper(path); err != nil && !errors.Is(err, ErrUnsupported) {
-			return info, err // unarr takes a lock for the end
+			return info.xml(), err // unarr takes a lock for the end
 		}
 		if names, err := pagesByContent(path); err == nil && len(names) > 0 {
-			return info, nil
+			return info.xml(), nil
 		}
-		return info, ErrEmpty
+		return info.xml(), ErrEmpty
 	}
-	return info, nil
+	return info.xml(), nil
 }
 
 // taste takes the start of a page and ends the reading with errFound. Not at the

@@ -519,6 +519,9 @@ func migrate(db *sql.DB) error {
 		// looked for yet.
 		"ALTER TABLE issue_file_dates ADD COLUMN vine_issue INTEGER",
 		"ALTER TABLE issue_file_dates ADD COLUMN vine_volume INTEGER NOT NULL DEFAULT 0",
+		// The story arcs the comic names, as JSON (store/filearcs.go), NULL = not
+		// looked for yet.
+		"ALTER TABLE issue_file_dates ADD COLUMN arcs TEXT",
 		"CREATE INDEX IF NOT EXISTS idx_issue_file_problem ON issue_file_dates(problem) WHERE problem <> ''",
 		// What is kept in and above a series' folder (store/folder_facts.go).
 		"ALTER TABLE series ADD COLUMN folder_name TEXT NOT NULL DEFAULT ''",
