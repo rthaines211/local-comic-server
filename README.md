@@ -131,6 +131,10 @@ folders; the status page and `/library/refresh/status` (`tucked_annuals`) say
 how many folders of annuals are shown inside other series. SpinRack older than 1.3 lists them last,
 under their file names.
 
+Specials named after a series do the same: `Giant-Size X-Men (1975)` and
+`Amazing Spider-Man King-Size Special`, `Batman 80-Page Giant (1998)`, and
+`Superman Special (1983)`.
+
 ## What LCS does
 
 | | |
