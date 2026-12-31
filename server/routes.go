@@ -32,6 +32,8 @@ var RouteRegistry = []RouteInfo{
 	{"GET", "/library/duplicates", "Library", "Comics that are there more than once, with the space they take"},
 	{"POST", "/library/duplicates", "Library", "Look for comics that are there more than once"},
 	{"DELETE", "/library/duplicates", "Library", "Stop looking for them"},
+	{"GET", "/library/hidden", "Library", "The series the user hid"},
+	{"PUT", "/library/hidden", "Library", "Hide series, or show them again"},
 	{"GET", "/library/why", "Library", "Why a file or folder isn't in the library (path=)"},
 	{"GET", "/comics/{id}/info", "Comics", "Get comic metadata"},
 	{"GET", "/comics/{id}/manifest", "Comics", "Per-page pixel sizes, indexed like /pages/{num}"},

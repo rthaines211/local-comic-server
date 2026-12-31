@@ -37,6 +37,12 @@ func startLive(t *testing.T, key string, folders ...string) *liveServer {
 
 func startLiveIn(t *testing.T, dir, key string, env []string, folders ...string) *liveServer {
 	t.Helper()
+	return startLiveSaying(t, dir, key, "writeback_disabled: true\n", env, folders...)
+}
+
+// startLiveSaying starts it with more lines in its settings.
+func startLiveSaying(t *testing.T, dir, key, settings string, env []string, folders ...string) *liveServer {
+	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -45,8 +51,8 @@ func startLiveIn(t *testing.T, dir, key string, env []string, folders ...string)
 	l.Close()
 	s := &liveServer{t: t, base: fmt.Sprintf("http://127.0.0.1:%d", port), dir: dir, out: &lockedBuffer{}}
 	cfg := filepath.Join(dir, "config.yaml")
-	os.WriteFile(cfg, []byte(fmt.Sprintf("port: %d\ndb_path: %s\ncover_dir: %s\nwriteback_disabled: true\n",
-		port, filepath.Join(dir, "gutter.db"), filepath.Join(dir, "covers"))), 0o600)
+	os.WriteFile(cfg, []byte(fmt.Sprintf("port: %d\ndb_path: %s\ncover_dir: %s\n%s",
+		port, filepath.Join(dir, "gutter.db"), filepath.Join(dir, "covers"), settings)), 0o600)
 	args := []string{"-config", cfg}
 	for _, b := range s.bookmarks(folders) {
 		args = append(args, "-bookmark", b)

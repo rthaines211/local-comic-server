@@ -124,7 +124,7 @@ func (s *Store) RemoveSeriesFromCollection(collectionID int, seriesID string) er
 
 func (s *Store) ListCollectionSeriesIDs(collectionID int) ([]string, error) {
 	rows, err := s.db.Query(
-		"SELECT series_id FROM collection_series WHERE collection_id = ? ORDER BY position ASC",
+		"SELECT series_id FROM collection_series WHERE collection_id = ? ORDER BY position ASC, rowid ASC",
 		collectionID,
 	)
 	if err != nil {
@@ -142,19 +142,31 @@ func (s *Store) ListCollectionSeriesIDs(collectionID int) ([]string, error) {
 	return ids, rows.Err()
 }
 
+// ReorderCollectionSeries puts a collection in the order of seriesIDs. A series in
+// it that isn't among them (a hidden one, or one that was added meanwhile) stays
+// after the one it followed.
 func (s *Store) ReorderCollectionSeries(collectionID int, seriesIDs []string) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	for i, sid := range seriesIDs {
+	ours, err := idsTx(tx, `SELECT series_id FROM collection_series WHERE collection_id = ? ORDER BY position ASC, rowid ASC`, collectionID)
+	if err != nil {
+		return err
+	}
+	here := setOf(ours)
+	order := only(distinct(seriesIDs, func(id string) string { return id }), func(id string) bool { return here[id] })
+	for i, sid := range addItems(order, ours) {
 		if _, err := tx.Exec(
 			"UPDATE collection_series SET position = ? WHERE collection_id = ? AND series_id = ?",
 			i, collectionID, sid,
 		); err != nil {
 			return err
 		}
+	}
+	if _, err := tx.Exec(`UPDATE collections SET updated_at = CURRENT_TIMESTAMP WHERE id = ?`, collectionID); err != nil {
+		return err
 	}
 	return tx.Commit()
 }

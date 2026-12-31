@@ -45,6 +45,8 @@ const (
 	whyScanning    = "scanning"
 	whyNotScanned  = "not_scanned"
 	whyEmptyFolder = "empty_folder"
+
+	whyHiddenSeries = "hidden_series" // the user hid it
 )
 
 // notListed is the answer to "why isn't this in the library?".
@@ -182,6 +184,15 @@ func (s *Server) whyComicNotListed(path, root string) (notListed, error) {
 		out.Listed, out.Code, out.SeriesID = true, whyListed, seriesID
 		out.Series = s.shownName(seriesID)
 		out.Text = fmt.Sprintf("This is in the library, in %s.", out.Series)
+		hidden, err := s.Store.HiddenSeriesIDs()
+		if err != nil {
+			return out, err
+		}
+		if hidden[seriesID] {
+			out.Listed, out.Code = false, whyHiddenSeries
+			out.Text = fmt.Sprintf("This is in %s, a series you hid. Show it again under Hidden, in the sidebar of LCS.", out.Series)
+			return out, nil
+		}
 		if _, problem, err := s.Store.FileRead(id); err == nil && problem != "" {
 			out.Code = problem
 			out.Text = fmt.Sprintf("This is in the library, in %s, but it can't be opened. %s", out.Series, problemText(problem, path))
@@ -319,9 +330,12 @@ func (s *Server) whyFolderNotListed(ctx context.Context, dir, root string) (notL
 		out.Code, out.Text = code, text
 		return out, nil
 	}
-	n, err := s.listedIn(dir)
+	n, hidden, err := s.listedIn(dir)
 	if err != nil {
 		return out, err
+	}
+	if n == 0 && hidden > 0 {
+		return because(whyHiddenSeries, fmt.Sprintf("%s here, in series you hid. Show them again under Hidden, in the sidebar of LCS.", isAre(hidden, "comic")))
 	}
 	if n > 0 {
 		out.Listed = true
@@ -417,25 +431,40 @@ func counted(n int, what string) string {
 	return fmt.Sprintf("%d %ss", n, what)
 }
 
-// listedIn counts the comics in the library that are in dir.
-func (s *Server) listedIn(dir string) (int, error) {
+func isAre(n int, what string) string {
+	if n == 1 {
+		return "There is 1 " + what
+	}
+	return "There are " + counted(n, what)
+}
+
+// listedIn counts the comics in the library that are in dir, those of hidden series
+// apart.
+func (s *Server) listedIn(dir string) (n, hidden int, err error) {
+	hides, err := s.Store.HiddenSeriesIDs()
+	if err != nil {
+		return 0, 0, err
+	}
 	all, err := s.Store.ListSeries()
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	issues, err := s.Store.ListIssueFiles()
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
-	n := 0
 	for _, sr := range all {
 		for _, iss := range issues[sr.ID] {
 			if inside(store.IssueDir(sr.FolderPath, iss.ID, iss.Filename, iss.Root), dir) {
-				n++
+				if hides[sr.ID] {
+					hidden++
+				} else {
+					n++
+				}
 			}
 		}
 	}
-	return n, nil
+	return n, hidden, nil
 }
 
 // HandleWhyNotListed serves GET /library/why?path=: see whyNotListed.
