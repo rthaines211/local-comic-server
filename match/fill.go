@@ -208,6 +208,12 @@ func (r *Runner) fillByHash(s store.Series, u unmatchedIssue, vid int64) (bool, 
 		return false, &Misfiled{IssueID: u.iss.ID, Filename: u.iss.Filename,
 			VolumeID: strconv.FormatInt(up.VolumeID, 10)}, nil
 	}
+	if u.file.Number != "" && !u.file.IsCollection && parse.NormalizeNumber(u.file.Number) != parse.NormalizeNumber(up.IssueNumber) {
+		// Whoever typed another number knows better.
+		if typed, err := r.st.NumberTyped(u.iss.ID); err != nil || typed {
+			return false, nil, err
+		}
+	}
 	folder := parse.ParseFolder(store.SeriesFolderName(&s))
 	v := Verify(folder, u.file, up)
 	return true, nil, r.st.UpsertIssueMatch(store.IssueMatch{

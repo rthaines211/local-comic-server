@@ -226,6 +226,11 @@ func (w *Worker) processOne() (bool, error) {
 		}
 		return false, err
 	}
+	if err != nil {
+		if gerr := w.Store.GiveUpEnrichment(state.SeriesID, err.Error()); gerr != nil {
+			log.Printf("enrichment: %v", gerr)
+		}
+	}
 	return true, err
 }
 
@@ -301,7 +306,7 @@ func (w *Worker) lookUp(state *store.EnrichmentState) error {
 	case d.Auto:
 		return w.applyFound(series, d.Volume.ID)
 	case len(d.Candidates) == 0 && state.Status == "pending_review":
-		return nil // what was found before is still worth a look
+		return w.Store.SetEnrichmentStatus(series.ID, "pending_review") // what was found before is still worth a look
 	case len(d.Candidates) == 0:
 		return w.Store.SetEnrichmentStatus(series.ID, "unmatched")
 	default:
@@ -321,21 +326,21 @@ func (w *Worker) lookUp(state *store.EnrichmentState) error {
 }
 
 // search is the volumes ComicVine finds for a series' name. ComicVine takes "&"
-// for a character like any other, so when none has the name, it is asked for once
-// more with the joiner written the other way.
+// for a character like any other, and "2000AD" for one word, so when none has the
+// name, it is asked for once more, written another way.
 func (w *Worker) search(name string) ([]comicvine.Volume, error) {
 	vols, err := w.Client.SearchVolumes(name)
 	if w.note(err) != nil {
 		return nil, err
 	}
-	other := parse.OtherJoiner(name)
-	if other == "" || slices.ContainsFunc(vols, func(v comicvine.Volume) bool { return nameScore(name, v.Name) == scoreExactName }) {
+	others := parse.OtherSpellings(name)
+	if len(others) == 0 || slices.ContainsFunc(vols, func(v comicvine.Volume) bool { return nameScore(name, v.Name) == scoreExactName }) {
 		return vols, nil
 	}
 	if err := w.room(comicvine.Searches); err != nil {
 		return nil, err
 	}
-	more, err := w.Client.SearchVolumes(other)
+	more, err := w.Client.SearchVolumes(others[0])
 	if w.note(err) != nil {
 		return nil, err
 	}

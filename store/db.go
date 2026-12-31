@@ -581,6 +581,8 @@ func migrate(db *sql.DB) error {
 		"ALTER TABLE series ADD COLUMN name_typed INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE enrichment_state ADD COLUMN refresh_tries INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE enrichment_state ADD COLUMN looked_for TEXT NOT NULL DEFAULT ''",
+		// Why looking the series up was given up (GiveUpEnrichment), '' when it wasn't.
+		"ALTER TABLE enrichment_state ADD COLUMN failure TEXT NOT NULL DEFAULT ''",
 	}
 	for _, stmt := range alters {
 		if err := addColumn(db, stmt, nil); err != nil {

@@ -58,7 +58,7 @@ func (s *Server) libraryCreators() (map[string]*creatorAgg, error) {
 		if err := json.Unmarshal([]byte(e.Creators), &credits); err != nil {
 			continue // malformed creators JSON is data, not a bug
 		}
-		for _, c := range credits {
+		for _, c := range onePerson(credits) {
 			// c.Role is ComicVine's raw field and can carry several
 			// comma-separated roles ("penciler, inker"); scope each one
 			// individually, same as the cv_credit index build does for
@@ -79,6 +79,30 @@ func (s *Server) libraryCreators() (map[string]*creatorAgg, error) {
 		}
 	}
 	return byKey, nil
+}
+
+// onePerson takes apart what older versions kept as one person: the names someone
+// typed into one box, "Tom King, Clay Mann". Those have no ComicVine number.
+func onePerson(credits []store.Creator) []store.Creator {
+	out := make([]store.Creator, 0, len(credits))
+	for _, c := range credits {
+		names := []string{c.Name}
+		if c.ID == 0 {
+			names = nil
+			for _, n := range splitCreators(c.Name) {
+				if last := len(names) - 1; last >= 0 && (strings.EqualFold(strings.TrimSuffix(n, "."), "jr") || strings.EqualFold(strings.TrimSuffix(n, "."), "sr")) {
+					names[last] += ", " + n // "John Romita, Jr."
+					continue
+				}
+				names = append(names, n)
+			}
+		}
+		for _, n := range names {
+			c.Name = n
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // creatorKey groups by ComicVine person ID when it's known (> 0), otherwise

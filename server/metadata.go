@@ -1,10 +1,13 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
+	"log"
 	"net/http"
 	"strings"
 
+	"github.com/rthaines211/gutter-server/match/parse"
 	"github.com/rthaines211/gutter-server/metadata"
 	"github.com/rthaines211/gutter-server/store"
 )
@@ -51,9 +54,20 @@ func (s *Server) HandlePatchComicMetadata(w http.ResponseWriter, r *http.Request
 		Writer:    req.Writer,
 		Penciller: req.Penciller,
 	}
+	renumbered := false
+	if req.Number != nil && s.Admin != nil {
+		was, err := s.Store.GetIssue(id)
+		renumbered = err == nil && parse.NormalizeNumber(was.Number) != parse.NormalizeNumber(*req.Number)
+	}
 	if err := s.Store.UpdateIssueMetadata(id, patch); err != nil {
 		writeInternalError(w, err)
 		return
+	}
+	if renumbered {
+		// The number is saved, so a failure here is no failure of the edit.
+		if err := s.Admin.Renumbered(context.WithoutCancel(r.Context()), seriesID, id); err != nil {
+			log.Printf("details for the new number of %s: %v", id, err)
+		}
 	}
 	if err := s.Store.EnqueueWriteback(id); err != nil {
 		writeInternalError(w, err)
