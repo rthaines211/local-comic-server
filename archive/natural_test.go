@@ -70,7 +70,7 @@ func TestExtractedCBRStaleMarkerReextracts(t *testing.T) {
 	os.MkdirAll(dir, 0o755)
 	os.WriteFile(filepath.Join(dir, ".extracted"), []byte("ok"), 0o644)
 	os.WriteFile(filepath.Join(dir, "page_9999.jpg"), []byte("stale"), 0o644)
-	if extractionCurrent(dir) {
+	if extractionCurrent(dir, extractMarkerVersion) {
 		t.Fatal("old-order extraction must not count as current")
 	}
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
@@ -79,7 +79,7 @@ func TestExtractedCBRStaleMarkerReextracts(t *testing.T) {
 
 	os.MkdirAll(dir, 0o755)
 	os.WriteFile(filepath.Join(dir, ".extracted"), []byte(extractMarkerVersion), 0o644)
-	if !extractionCurrent(dir) {
+	if !extractionCurrent(dir, extractMarkerVersion) {
 		t.Fatal("current-version extraction must be reused")
 	}
 }

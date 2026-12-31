@@ -16,6 +16,10 @@ func (s *Server) pageThumbDir(id string) string {
 	if root == "" {
 		root = os.TempDir()
 	}
+	return pageThumbDir(root, id)
+}
+
+func pageThumbDir(root, id string) string {
 	sum := sha256.Sum256([]byte(id))
 	return filepath.Join(root, "page_thumbs", hex.EncodeToString(sum[:]))
 }

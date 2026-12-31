@@ -244,6 +244,65 @@ func (s *Store) MoveSeries(moves []SeriesMove) error {
 	return tx.Commit()
 }
 
+// ComicMove is a comic whose file has another path now.
+type ComicMove struct {
+	Old, New string // comic ids
+	Filename string
+	From, To string // series ids; the same for a file renamed in its folder
+	// Number takes the place of WasNumber, the one that came from the old name.
+	WasNumber, Number string
+}
+
+// MoveComics gives each comic the id of its new path, with everything kept by
+// id, in one transaction. They go by way of ids nobody has, because files can
+// trade names (002 is 003 now, and 003 is 004). Every To must exist.
+func (s *Store) MoveComics(moves []ComicMove) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`PRAGMA defer_foreign_keys=ON`); err != nil {
+		return err
+	}
+	const via = "moving:" // no comic id has a colon
+	for _, m := range moves {
+		if _, err := tx.Exec(`UPDATE issues SET id = ? WHERE id = ?`, via+m.Old, m.Old); err != nil {
+			return err
+		}
+		if err := migrateComicIDTx(tx, m.Old, via+m.Old); err != nil {
+			return err
+		}
+	}
+	for _, m := range moves {
+		// Another comic had the path, and its file is gone.
+		if _, err := tx.Exec(`DELETE FROM issues WHERE id = ?`, m.New); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`UPDATE issues SET id = ?1, filename = ?2, series_id = ?3,
+				number = CASE WHEN ?4 <> '' AND ?5 <> '' AND number = ?4 THEN ?5 ELSE number END
+			WHERE id = ?6`, m.New, m.Filename, m.To, m.WasNumber, m.Number, via+m.Old); err != nil {
+			return err
+		}
+		if err := migrateComicIDTx(tx, via+m.Old, m.New); err != nil {
+			return err
+		}
+		if m.From != m.To {
+			if _, err := tx.Exec(`UPDATE reading_sessions SET series_id = ? WHERE comic_id = ?`, m.To, m.New); err != nil {
+				return err
+			}
+		}
+		// Bump so delta-sync clients pick up the new ID (see MigrateComicIDFull).
+		if _, err := tx.Exec(`UPDATE reading_progress SET updated_at = CURRENT_TIMESTAMP WHERE comic_id = ?`, m.New); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`UPDATE series SET updated_at = CURRENT_TIMESTAMP WHERE id IN (?, ?)`, m.From, m.To); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
 func issueIDsTx(tx *sql.Tx, seriesID string) ([]string, error) {
 	rows, err := tx.Query(`SELECT id FROM issues WHERE series_id = ?`, seriesID)
 	if err != nil {

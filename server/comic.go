@@ -22,6 +22,7 @@ import (
 // cachedArchive holds an open archive reader with an expiry.
 type cachedArchive struct {
 	path    string
+	stamp   string         // fileStamp when it was opened
 	reader  archive.Reader // replaced under mu when a page can't be read
 	expires time.Time
 	mu      sync.Mutex // per-archive lock for page reads
@@ -63,8 +64,19 @@ func (c *cachedArchive) close() {
 	c.reader.Close()
 }
 
+// fileStamp tells one file from another that took its name, or "" when it can't
+// be asked.
+func fileStamp(path string) string {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%d:%d", fi.Size(), fi.ModTime().UnixNano())
+}
+
 // getArchive returns a cached or freshly opened archive reader.
 func getArchive(absPath string) (*cachedArchive, error) {
+	stamp := fileStamp(absPath)
 	archiveMu.Lock()
 
 	// Clean expired entries
@@ -76,7 +88,10 @@ func getArchive(absPath string) (*cachedArchive, error) {
 		}
 	}
 
-	if cached, ok := archiveCache[absPath]; ok {
+	if cached, ok := archiveCache[absPath]; ok && stamp != "" && cached.stamp != stamp {
+		go cached.close() // another comic has its name now, or its details were written
+		delete(archiveCache, absPath)
+	} else if ok {
 		cached.expires = now.Add(20 * time.Minute)
 		archiveMu.Unlock()
 		return cached, nil
@@ -92,6 +107,7 @@ func getArchive(absPath string) (*cachedArchive, error) {
 
 	entry := &cachedArchive{
 		path:    absPath,
+		stamp:   stamp,
 		reader:  ar,
 		expires: now.Add(20 * time.Minute),
 	}
@@ -99,9 +115,12 @@ func getArchive(absPath string) (*cachedArchive, error) {
 	archiveMu.Lock()
 	// Check if another goroutine raced us
 	if existing, ok := archiveCache[absPath]; ok {
-		archiveMu.Unlock()
-		ar.Close()
-		return existing, nil
+		if existing.stamp == stamp {
+			archiveMu.Unlock()
+			ar.Close()
+			return existing, nil
+		}
+		go existing.close()
 	}
 	archiveCache[absPath] = entry
 	archiveMu.Unlock()
@@ -185,18 +204,18 @@ func (s *Server) seriesFolder(series *store.Series) string {
 
 // readComicInfo resolves the comic by id, opens (or reuses cached) the archive,
 // parses ComicInfo.xml, and returns the resolved metadata.ComicInfo. The result
-// is also cached under "info:<id>" so subsequent calls are cheap. Errors are
+// is also cached, for as long as it is the same file, so subsequent calls are cheap. Errors are
 // returned without HTTP context so callers can decide how to handle them.
 func (s *Server) readComicInfo(id string) (*metadata.ComicInfo, error) {
-	cacheKey := "info:" + id
+	absPath, err := s.resolveComicPath(id)
+	if err != nil {
+		return nil, err
+	}
+	cacheKey := "info:" + id + ":" + fileStamp(absPath)
 	if cached, ok := s.Cache.Get(cacheKey); ok {
 		if info, ok := cached.(*metadata.ComicInfo); ok {
 			return info, nil
 		}
-	}
-	absPath, err := s.resolveComicPath(id)
-	if err != nil {
-		return nil, err
 	}
 	cached, err := getArchive(absPath)
 	if err != nil {
@@ -213,9 +232,9 @@ func (s *Server) readComicInfo(id string) (*metadata.ComicInfo, error) {
 		log.Printf("comic info: %s: %v", filepath.Base(absPath), err)
 		info = &metadata.ComicInfo{}
 	}
-	if info.PageCount == 0 {
-		info.PageCount = pageCount
-	}
+	// Never the details' own count: a reader shows this many pages, and a wrong
+	// one would hide the last ones or add empty ones.
+	info.PageCount = pageCount
 	if epub != nil && epub.RightToLeft {
 		info.ReadingDirection = "rtl"
 	}

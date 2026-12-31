@@ -1,0 +1,160 @@
+package server
+
+import (
+	"fmt"
+	"log"
+	"os"
+	"path/filepath"
+
+	"github.com/rthaines211/gutter-server/store"
+)
+
+// followRenames finds the comics whose file was renamed, or moved to another
+// series, since the last scan, and moves what the database holds by comic id to
+// their new ids. A comic is known by its file's size to the byte: a file that
+// isn't where it was, and one that wasn't there before, are the same comic when
+// it is the same. followMoves has done the series that moved whole.
+//
+// It returns the series that gained or lost a comic, which the scan must go
+// through, and those of them that it made for it.
+func followRenames(st *store.Store, ids scanIDs, sizes fileSizes, entries []seriesEntry, coverDir string, protected func(*store.Series) bool, note func(string)) (touched, made map[string]bool, err error) {
+	all, err := st.ListSeries()
+	if err != nil {
+		return nil, nil, err
+	}
+	issues, err := st.ListIssueFiles()
+	if err != nil {
+		return nil, nil, err
+	}
+
+	// The comics that aren't where they were.
+	rows := make(map[string]*store.Series, len(all))
+	byFolder := make(map[string]string, len(all))
+	inPlace := map[string]store.IssueFile{} // by comicKey
+	var gone []store.IssueFile
+	var goneFrom []string // the series of each
+	for i := range all {
+		s := &all[i]
+		rows[s.ID] = s
+		byFolder[s.FolderPath] = s.ID
+		guarded := protected(s)
+		for _, iss := range issues[s.ID] {
+			key := comicKey(filepath.Join(store.IssueDir(s.FolderPath, iss.ID, iss.Filename), iss.Filename))
+			if size, seen := sizes[key]; guarded || seen && sameSize(size, iss.Size) {
+				inPlace[key] = iss
+			} else if iss.Size > 0 {
+				gone = append(gone, iss)
+				goneFrom = append(goneFrom, s.ID)
+			}
+		}
+	}
+
+	// The files that no comic was in.
+	var moves []store.ComicMove
+	var fresh []comicFile
+	var freshIn []int // the entry of each
+	for i, e := range entries {
+		id := ids.of(e)
+		if has, ok := byFolder[e.dir]; ok && has != id {
+			continue // listed under another id; two rows can't have one folder
+		}
+		if s := rows[id]; s != nil && protected(s) {
+			continue
+		}
+		for _, f := range e.files(func(string) {}) {
+			iss, ok := inPlace[comicKey(filepath.Join(f.dir, f.name))]
+			switch {
+			case !ok:
+				if sizes.of(f) > 0 {
+					fresh = append(fresh, f)
+					freshIn = append(freshIn, i)
+				}
+			case iss.Filename != f.name && rows[id] != nil && store.IssueDir(rows[id].FolderPath, iss.ID, iss.Filename) == f.dir:
+				// Only capitals changed, on a disk that ignores them. A folder
+				// whose own did is adoptCase's.
+				moves = append(moves, store.ComicMove{Old: iss.ID, New: f.id(), Filename: f.name, From: id, To: id})
+			}
+		}
+	}
+
+	touched, made = map[string]bool{}, map[string]bool{}
+	for _, p := range pairBySize(gone, fresh, sizes, func(g, f int) bool { return goneFrom[g] == ids.of(entries[freshIn[f]]) }) {
+		iss, f, e := gone[p[0]], fresh[p[1]], entries[freshIn[p[1]]]
+		to := ids.of(e)
+		if rows[to] == nil && !made[to] {
+			// The scan fills it in; the comic needs a series to be in until then.
+			if err := st.UpsertSeries(store.Series{ID: to, Name: e.name, FolderPath: e.dir, CreatedAt: oldestMtime(e)}); err != nil {
+				log.Printf("scanner: making %s for %s: %v", to, f.name, err)
+				continue
+			}
+			made[to] = true
+		}
+		moves = append(moves, store.ComicMove{Old: iss.ID, New: f.id(), Filename: f.name, From: goneFrom[p[0]], To: to})
+	}
+	if len(moves) == 0 {
+		return nil, nil, nil
+	}
+	names := map[string]string{} // id -> filename
+	for _, list := range issues {
+		for _, iss := range list {
+			names[iss.ID] = iss.Filename
+		}
+	}
+	for i := range moves {
+		m := &moves[i]
+		// The scan took the number from the name, so a new name can change it. A
+		// typed one stays.
+		m.WasNumber, m.Number = issueNumberFromFilename(names[m.Old]), issueNumberFromFilename(m.Filename)
+	}
+	if err := st.MoveComics(moves); err != nil {
+		return nil, nil, err
+	}
+	for _, m := range moves {
+		touched[m.From], touched[m.To] = true, true
+		if m.From == m.To {
+			note(fmt.Sprintf("%s is called %s now, keeping its match and reading progress", names[m.Old], m.Filename))
+		} else {
+			note(fmt.Sprintf("%s is %s in another series now, keeping its match and reading progress", names[m.Old], m.Filename))
+		}
+		if coverDir != "" { // made again when asked for
+			for _, id := range []string{m.Old, m.New} {
+				os.Remove(filepath.Join(coverDir, "comic_"+id+".jpg"))
+				os.RemoveAll(pageThumbDir(coverDir, id))
+			}
+		}
+	}
+	return touched, made, nil
+}
+
+// pairBySize pairs issues with files of the same size, as indexes. When several
+// have one size (copies of a comic), the same number in the same series goes
+// first, then the same number, then the same series.
+func pairBySize(issues []store.IssueFile, files []comicFile, sizes fileSizes, sameSeries func(issue, file int) bool) [][2]int {
+	bySize := map[int64][]int{}
+	for i, f := range files {
+		if size := sizes.of(f); size > 0 {
+			bySize[size] = append(bySize[size], i)
+		}
+	}
+	paired := make([]bool, len(issues))
+	taken := make([]bool, len(files))
+	var out [][2]int
+	for _, want := range []struct{ number, series bool }{{true, true}, {true, false}, {false, true}, {false, false}} {
+	next:
+		for i, iss := range issues {
+			if paired[i] || len(bySize[iss.Size]) == 0 {
+				continue
+			}
+			for _, j := range bySize[iss.Size] {
+				if taken[j] || want.series && !sameSeries(i, j) ||
+					want.number && issueNumberFromFilename(iss.Filename) != issueNumberFromFilename(files[j].name) {
+					continue
+				}
+				paired[i], taken[j] = true, true
+				out = append(out, [2]int{i, j})
+				continue next
+			}
+		}
+	}
+	return out
+}

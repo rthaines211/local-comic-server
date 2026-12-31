@@ -13,7 +13,7 @@ import (
 
 // Ids are made from paths, so a series folder renamed or moved in Finder looks
 // like one series gone and another one new. This file recognizes it by its
-// comics (the same file names and sizes) and moves what the database holds to
+// comics (files of the same sizes) and moves what the database holds to
 // the new folder's ids, before the scan would start over with an empty series.
 
 // fileSizes is the size of every comic a scan has seen, by comicKey of its path.
@@ -40,14 +40,6 @@ func (fs fileSizes) of(f comicFile) int64 { return fs[comicKey(filepath.Join(f.d
 // sameSize reports whether two sizes can be of one file; 0 is not known.
 func sameSize(a, b int64) bool { return a == 0 || b == 0 || a == b }
 
-// contentKey is what a comic keeps when its folder is renamed.
-type contentKey struct {
-	name string
-	size int64
-}
-
-func keyOf(name string, size int64) contentKey { return contentKey{strings.ToLower(name), size} }
-
 // movedFrom is a series that isn't where it was: a row, or one removed earlier
 // that is still kept.
 type movedFrom struct {
@@ -56,7 +48,8 @@ type movedFrom struct {
 }
 
 // followMoves finds the series among entries whose folder was renamed or moved
-// since the last scan, and moves their rows. Only a whole series is followed:
+// since the last scan, or whose comics all have other names, and moves their
+// rows. Only a whole series is followed:
 // none of its comics may be where they were, and more than half of them must be
 // in the new folder, where they are at least half of what's there.
 func followMoves(st *store.Store, ids scanIDs, sizes fileSizes, entries []seriesEntry, coverDir string, protected func(*store.Series) bool, note func(string)) error {
@@ -91,7 +84,7 @@ func followMoves(st *store.Store, ids scanIDs, sizes fileSizes, entries []series
 		files []comicFile
 	}
 	var open []newFolder
-	holders := map[contentKey][]int{} // -> indexes in open
+	holders := map[int64][]int{} // size -> indexes in open
 	quiet := func(string) {}
 	for _, e := range entries {
 		id := ids.of(e)
@@ -107,8 +100,8 @@ func followMoves(st *store.Store, ids scanIDs, sizes fileSizes, entries []series
 			continue // another library folder, same ids: the scan handles that
 		}
 		for _, f := range files {
-			k := keyOf(f.name, sizes.of(f))
-			if at := holders[k]; k.size > 0 && (len(at) == 0 || at[len(at)-1] != len(open)) {
+			k := sizes.of(f)
+			if at := holders[k]; k > 0 && (len(at) == 0 || at[len(at)-1] != len(open)) {
 				holders[k] = append(at, len(open))
 			}
 		}
@@ -134,7 +127,7 @@ func followMoves(st *store.Store, ids scanIDs, sizes fileSizes, entries []series
 				if iss.Size == 0 {
 					continue
 				}
-				for _, i := range holders[keyOf(iss.Filename, iss.Size)] {
+				for _, i := range holders[iss.Size] {
 					n[i]++
 				}
 			}
@@ -224,6 +217,10 @@ func followMoves(st *store.Store, ids scanIDs, sizes fileSizes, entries []series
 			From: s.ID, To: to.id, Folder: to.dir, Name: name, Cover: cover,
 			Issues: pairComics(s.FolderPath, m.from.issues, to.seriesEntry, to.files, sizes),
 		})
+		if s.FolderPath == to.dir {
+			note(fmt.Sprintf("the comics in %s have other names now, keeping their matches and reading progress", to.comicsDir()))
+			continue
+		}
 		note(fmt.Sprintf("%s is in %s now, keeping its matches and reading progress", store.DiskFolder(s.FolderPath), to.comicsDir()))
 	}
 	if err := st.RemoveSeries(inTheWay, time.Now()); err != nil {
@@ -253,8 +250,8 @@ func holdsItsIssues(files []comicFile, sizes fileSizes, issues []store.IssueFile
 }
 
 // pairComics finds each issue's file in the new folder: the same name and size,
-// in the same volume folder if there are several, else the same place in the
-// folder (LCS or a tagger wrote details into the file since).
+// in the same volume folder if there are several, else the same size, else the
+// same place in the folder (LCS or a tagger wrote details into the file since).
 func pairComics(oldFolder string, issues []store.IssueFile, to seriesEntry, files []comicFile, sizes fileSizes) []store.IDPair {
 	within := func(folder, dir string) string {
 		rel, err := filepath.Rel(folder, dir)
@@ -263,40 +260,57 @@ func pairComics(oldFolder string, issues []store.IssueFile, to seriesEntry, file
 		}
 		return strings.ToLower(rel)
 	}
-	oldDisk := store.DiskFolder(oldFolder)
-	used := make([]bool, len(files))
+	samePlace := func(iss store.IssueFile, f comicFile) bool {
+		return within(store.DiskFolder(oldFolder), store.IssueDir(oldFolder, iss.ID, iss.Filename)) == within(to.comicsDir(), f.dir)
+	}
+	sameContents := func(iss store.IssueFile, f comicFile) bool { return iss.Size > 0 && sizes.of(f) == iss.Size }
+
 	pairs := make([]store.IDPair, 0, len(issues))
-	left := issues
-	for _, same := range []func(iss store.IssueFile, f comicFile) bool{
-		func(iss store.IssueFile, f comicFile) bool {
-			return iss.Size > 0 && sizes.of(f) == iss.Size && within(oldDisk, store.IssueDir(oldFolder, iss.ID, iss.Filename)) == within(to.comicsDir(), f.dir)
-		},
-		func(iss store.IssueFile, f comicFile) bool { return iss.Size > 0 && sizes.of(f) == iss.Size },
-		func(iss store.IssueFile, f comicFile) bool {
-			return within(oldDisk, store.IssueDir(oldFolder, iss.ID, iss.Filename)) == within(to.comicsDir(), f.dir)
-		},
-	} {
-		byName := map[string][]int{}
+	take := func(iss store.IssueFile, f comicFile) {
+		pairs = append(pairs, store.IDPair{Old: iss.ID, New: f.id(), Filename: f.name})
+	}
+	byName := func(same func(iss store.IssueFile, f comicFile) bool) {
+		named := map[string][]int{}
 		for i, f := range files {
-			if !used[i] {
-				byName[strings.ToLower(f.name)] = append(byName[strings.ToLower(f.name)], i)
-			}
+			named[strings.ToLower(f.name)] = append(named[strings.ToLower(f.name)], i)
 		}
+		used := make([]bool, len(files))
 		var still []store.IssueFile
 	next:
-		for _, iss := range left {
-			for _, i := range byName[strings.ToLower(iss.Filename)] {
+		for _, iss := range issues {
+			for _, i := range named[strings.ToLower(iss.Filename)] {
 				if !used[i] && same(iss, files[i]) {
 					used[i] = true
-					pairs = append(pairs, store.IDPair{Old: iss.ID, New: files[i].id(), Filename: files[i].name})
+					take(iss, files[i])
 					continue next
 				}
 			}
 			still = append(still, iss)
 		}
-		left = still
+		issues, files = still, without(files, used)
 	}
+
+	byName(func(iss store.IssueFile, f comicFile) bool { return sameContents(iss, f) && samePlace(iss, f) })
+	byName(sameContents)
+	gone, used := make([]bool, len(issues)), make([]bool, len(files))
+	for _, p := range pairBySize(issues, files, sizes, func(i, j int) bool { return samePlace(issues[i], files[j]) }) {
+		gone[p[0]], used[p[1]] = true, true
+		take(issues[p[0]], files[p[1]])
+	}
+	issues, files = without(issues, gone), without(files, used)
+	byName(samePlace)
 	return pairs
+}
+
+// without returns the items that aren't marked, in their order.
+func without[T any](items []T, marked []bool) []T {
+	var out []T
+	for i, it := range items {
+		if !marked[i] {
+			out = append(out, it)
+		}
+	}
+	return out
 }
 
 // moveCovers gives the series' cover pictures their new names, since a scan

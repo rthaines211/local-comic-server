@@ -46,6 +46,17 @@ func SetCBRCacheMaxGB(gb float64) {
 
 var cbrExtracting sync.Map // extraction folder -> *sync.Mutex
 
+// lockExtraction keeps others from filling, reading in or clearing an
+// extraction folder until the function it returns is called.
+func lockExtraction(extractDir string) (unlock func()) {
+	mu, _ := cbrExtracting.LoadOrStore(extractDir, new(sync.Mutex))
+	mu.(*sync.Mutex).Lock()
+	return mu.(*sync.Mutex).Unlock
+}
+
+// evictSoon runs EvictCBRCache in the background; a var so a test can wait for it.
+var evictSoon = func() { go EvictCBRCache() }
+
 // openExtractedCBR extracts a CBR archive to a cache directory and returns
 // a reader that serves pages from disk. If already extracted, reuses the cache.
 func openExtractedCBR(archivePath string) (*ExtractedCBRReader, error) {
@@ -60,12 +71,16 @@ func openExtractedCBR(archivePath string) (*ExtractedCBRReader, error) {
 
 	// A reader asks for several pages of a new comic at once. Two extractions
 	// into one folder would spoil each other, so the later ones wait.
-	mu, _ := cbrExtracting.LoadOrStore(extractDir, new(sync.Mutex))
-	mu.(*sync.Mutex).Lock()
-	defer mu.(*sync.Mutex).Unlock()
+	defer lockExtraction(extractDir)()
 
-	// Check if already extracted (in the current page order)
-	if extractionCurrent(extractDir) {
+	// The pages kept are this file's only as long as it is the same file: a
+	// better scan can take its place under the same name.
+	stamp := extractMarkerVersion
+	if fi, err := os.Stat(archivePath); err == nil {
+		stamp += fmt.Sprintf(" %d %d", fi.Size(), fi.ModTime().UnixNano())
+	}
+
+	if extractionCurrent(extractDir, stamp) {
 		// Touch marker to update access time for LRU tracking
 		now := time.Now()
 		os.Chtimes(markerFile, now, now)
@@ -73,14 +88,14 @@ func openExtractedCBR(archivePath string) (*ExtractedCBRReader, error) {
 	}
 
 	// Extract to disk
-	if err := extractCBRToDisk(archivePath, extractDir); err != nil {
+	if err := extractCBRToDisk(archivePath, extractDir, stamp); err != nil {
 		// Clean up partial extraction
 		os.RemoveAll(extractDir)
 		return nil, fmt.Errorf("extracting cbr to disk: %w", err)
 	}
 
 	// Evict old entries if cache exceeds size limit
-	go EvictCBRCache()
+	evictSoon()
 
 	return loadExtractedCBR(extractDir)
 }
@@ -115,7 +130,7 @@ func sanitizeName(name string) string {
 // got the container OOM-killed at its 1 GiB cap, 2026-09-17.) Entries are written
 // under temporary names first, then renamed to page_%04d in name order, which is
 // what loadExtractedCBR expects.
-func extractCBRToDisk(archivePath, extractDir string) error {
+func extractCBRToDisk(archivePath, extractDir, stamp string) error {
 	if err := os.MkdirAll(extractDir, 0755); err != nil {
 		return err
 	}
@@ -163,7 +178,7 @@ func extractCBRToDisk(archivePath, extractDir string) error {
 
 	// Write marker file to signal extraction is complete
 	marker := filepath.Join(extractDir, ".extracted")
-	if err := os.WriteFile(marker, []byte(extractMarkerVersion), 0644); err != nil {
+	if err := os.WriteFile(marker, []byte(stamp), 0644); err != nil {
 		return err
 	}
 
@@ -309,7 +324,14 @@ func EvictCBRCache() {
 		}
 		log.Printf("cbr cache evicting %s (last accessed %s, %d MB)",
 			filepath.Base(entry.path), entry.accessTime.Format("2006-01-02"), entry.size/(1024*1024))
-		if err := os.RemoveAll(entry.path); err != nil {
+		unlock := lockExtraction(entry.path)
+		if fi, err := os.Stat(filepath.Join(entry.path, ".extracted")); err == nil && fi.ModTime().After(entry.accessTime) {
+			unlock()
+			continue // opened since we looked
+		}
+		err := os.RemoveAll(entry.path)
+		unlock()
+		if err != nil {
 			log.Printf("cbr cache eviction failed for %s: %v", entry.path, err)
 			continue
 		}
@@ -332,18 +354,19 @@ func dirSize(path string) int64 {
 	return total
 }
 
-// extractMarkerVersion is the .extracted marker's content. Bump it when the
+// extractMarkerVersion starts the .extracted marker's content; the size and time
+// of the file follow. Bump it when the
 // extracted layout or page order changes so old extractions are redone.
-const extractMarkerVersion = "v3-no-mac-junk"
+const extractMarkerVersion = "v4-no-mac-junk"
 
-// extractionCurrent reports whether extractDir holds a finished extraction of
-// the current version. An older one is removed so it can be redone cleanly.
-func extractionCurrent(extractDir string) bool {
+// extractionCurrent reports whether extractDir holds a finished extraction with
+// this stamp. Any other is removed so it can be redone cleanly.
+func extractionCurrent(extractDir, stamp string) bool {
 	b, err := os.ReadFile(filepath.Join(extractDir, ".extracted"))
 	if err != nil {
 		return false
 	}
-	if string(b) != extractMarkerVersion {
+	if string(b) != stamp {
 		os.RemoveAll(extractDir)
 		return false
 	}
