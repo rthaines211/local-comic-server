@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -20,6 +21,46 @@ type Progress struct {
 }
 
 var ErrStaleWrite = errors.New("stale progress write")
+
+// ErrImpossiblePlace is a reading place no comic can have. The text is for who
+// sent it.
+var ErrImpossiblePlace = errors.New("impossible reading place")
+
+// check refuses what no reader can mean. A page past the end is let through: it
+// means finished, for a comic that had more pages when the device last saw it.
+func (p Progress) check() error {
+	switch {
+	case p.ComicID == "":
+		return fmt.Errorf("%w: no comic_id", ErrImpossiblePlace)
+	case p.TotalPages <= 0:
+		return fmt.Errorf("%w: total_pages is %d, and a comic has at least one", ErrImpossiblePlace, p.TotalPages)
+	case p.CurrentPage < 0:
+		return fmt.Errorf("%w: current_page is %d", ErrImpossiblePlace, p.CurrentPage)
+	case p.ReadAt != nil && *p.ReadAt < 0:
+		return fmt.Errorf("%w: read_at is %d, and it is in milliseconds since 1970", ErrImpossiblePlace, *p.ReadAt)
+	}
+	return nil
+}
+
+// repairPlaces mends the places that got in before they were checked. 0 of 0
+// says nothing and showed as finished, so it goes; with chapters, which a device
+// gets along with the place, it becomes the start of the comic.
+func repairPlaces(db *sql.DB) error {
+	for _, q := range []string{
+		`DELETE FROM reading_progress WHERE total_pages <= 0 AND current_page <= 0
+			AND comic_id NOT IN (SELECT comic_id FROM chapters)`,
+		`UPDATE reading_progress SET updated_at = CURRENT_TIMESTAMP, current_page = MAX(current_page, 0),
+			total_pages = MAX(total_pages, current_page + 1, 1,
+				COALESCE((SELECT MAX(page_num) + 1 FROM chapters c WHERE c.comic_id = reading_progress.comic_id), 1))
+			WHERE total_pages <= 0`,
+		`UPDATE reading_progress SET updated_at = CURRENT_TIMESTAMP, current_page = 0 WHERE current_page < 0`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 // placeTime is when a stored reading place was read, in unix ms. One without a
 // read_at counts from when it arrived.
@@ -70,6 +111,9 @@ func notAhead(readAt *int64) *int64 {
 // and the stored place isn't older, the write is rejected with ErrStaleWrite
 // (study rec 4). Writes without read_at always apply (legacy clients).
 func (s *Store) UpsertProgress(p Progress) error {
+	if err := p.check(); err != nil {
+		return err
+	}
 	if err := realPages(s.db, &p); err != nil {
 		return err
 	}
@@ -168,6 +212,11 @@ func (s *Store) ListInProgress() ([]Progress, error) {
 func (s *Store) BatchUpsertProgress(items []Progress) error {
 	if len(items) == 0 {
 		return nil
+	}
+	for i, p := range items {
+		if err := p.check(); err != nil {
+			return fmt.Errorf("item %d: %w", i+1, err)
+		}
 	}
 	tx, err := s.db.Begin()
 	if err != nil {
