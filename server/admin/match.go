@@ -872,7 +872,7 @@ func (a *Admin) buildMatchSeriesDetail(id string) (*MatchSeriesDetailData, error
 	content := &MatchSeriesDetailData{
 		SeriesID:    series.ID,
 		Name:        series.Name,
-		FolderPath:  series.FolderPath,
+		FolderPath:  store.DiskFolder(series.FolderPath),
 		FolderName:  filepath.Base(series.FolderPath),
 		State:       m.State,
 		Method:      m.Method,

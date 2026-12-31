@@ -3,6 +3,7 @@ package server
 import (
 	"net/http"
 	"os"
+	"path/filepath"
 
 	"github.com/rthaines211/gutter-server/store"
 	"github.com/rthaines211/gutter-server/writeback"
@@ -18,6 +19,18 @@ type sourceInfo struct {
 // HandleSources reports each configured library folder, in registered-root order (ComicDirs if none registered),
 // with its online/writable state and series count.
 func (s *Server) HandleSources(w http.ResponseWriter, r *http.Request) {
+	// The roots the scanner uses (admin add/remove-dir applies on restart).
+	dirs := store.LibraryRoots()
+	if len(dirs) == 0 {
+		dirs = s.ComicDirs
+	}
+	// A folder inside another isn't a root (UseLibraryRoots), but the user
+	// chose it, so it is listed, with the series in it.
+	for _, d := range s.ComicDirs {
+		if root, ok := store.RootOf(d); ok && root != filepath.Clean(d) {
+			dirs = append(dirs, filepath.Clean(d))
+		}
+	}
 	counts := map[string]int{}
 	if s.Store != nil {
 		all, err := s.Store.ListShownSeries()
@@ -26,15 +39,14 @@ func (s *Server) HandleSources(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for _, se := range all {
-			if root, ok := store.RootOf(se.FolderPath); ok {
-				counts[root]++
+			in := ""
+			for _, d := range dirs {
+				if rel, err := filepath.Rel(d, se.FolderPath); err == nil && filepath.IsLocal(rel) && len(d) > len(in) {
+					in = d
+				}
 			}
+			counts[in]++
 		}
-	}
-	// The roots the scanner uses (admin add/remove-dir applies on restart).
-	dirs := store.LibraryRoots()
-	if len(dirs) == 0 {
-		dirs = s.ComicDirs
 	}
 	out := make([]sourceInfo, 0, len(dirs))
 	for _, dir := range dirs {

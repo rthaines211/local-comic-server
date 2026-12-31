@@ -169,16 +169,16 @@ func TestScanAllFoldersOffline(t *testing.T) {
 	wantRows(t, srv.Store, "beta", 2)
 }
 
-// Not declared offline: today's behaviour, abort and prune nothing.
-func TestScanUndeclaredMissingFolderAborts(t *testing.T) {
+// Not declared offline, but not there: its series stay, and the other folder is
+// scanned as always.
+func TestScanUndeclaredMissingFolderKeepsItsRows(t *testing.T) {
 	srv, a, b := twoFolders(t)
 	os.RemoveAll(b)
 	os.RemoveAll(filepath.Join(a, "Gone"))
-	if err := ScanLibrary([]string{a, b}, srv.Store, t.TempDir(), nil); err == nil {
-		t.Error("expected the scan to abort")
-	}
+	scanAgain(t, srv, a, b)
 	wantRows(t, srv.Store, "beta", 2)
-	wantRows(t, srv.Store, "gone", 1)
+	wantRows(t, srv.Store, "alpha", 1)
+	wantGone(t, srv.Store, "gone")
 }
 
 // serveOffline is twoFolders with b declared offline and its mount point left

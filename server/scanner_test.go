@@ -87,8 +87,8 @@ func TestScanLibrary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(series) != 2 {
-		t.Fatalf("expected 2 series, got %d", len(series))
+	if len(series) != 3 { // "loose" is the comic in no folder
+		t.Fatalf("expected 3 series, got %d", len(series))
 	}
 
 	batman, err := srv.Store.GetSeries("batman-2016")
@@ -207,7 +207,7 @@ func TestScanLibraryMultipleDirs(t *testing.T) {
 }
 
 // A root inside another root (~/Comics and ~/Comics/Marvel) is scanned once,
-// as its own root, not again as a nested folder of the outer one.
+// as a folder of the outer one.
 func TestScanLibraryNestedRootScannedOnce(t *testing.T) {
 	outer := t.TempDir()
 	inner := filepath.Join(outer, "Marvel")
@@ -228,8 +228,8 @@ func TestScanLibraryNestedRootScannedOnce(t *testing.T) {
 	for _, s := range list {
 		got[s.ID] = true
 	}
-	if len(list) != 2 || !got["saga"] || !got["x-men"] {
-		t.Fatalf("want series saga and x-men (inner root's own ids), got %v", got)
+	if len(list) != 2 || !got["saga"] || !got["marvel--x-men"] {
+		t.Fatalf("want series saga and marvel--x-men, got %v", got)
 	}
 }
 
@@ -533,13 +533,13 @@ func TestSetScanFileDelay(t *testing.T) {
 
 func TestScanAbortsOnConsecutiveFailures(t *testing.T) {
 	dir := t.TempDir()
-	// Six new series whose only file is an unreadable archive. Each fails
-	// extractMetadataAndCover; the run should abort once the threshold (5)
-	// consecutive failures is hit.
+	// Six new series whose only file can't be read at all (a damaged one can,
+	// see TestScanGoesOnPastDamagedComics). The run should abort once the
+	// threshold (5) of failures in a row is hit.
 	for i := 0; i < 6; i++ {
 		sdir := filepath.Join(dir, fmt.Sprintf("Series%02d", i))
 		os.MkdirAll(sdir, 0755)
-		os.WriteFile(filepath.Join(sdir, "issue 001.cbz"), []byte("not a zip"), 0644)
+		os.Symlink("/nowhere/x.cbz", filepath.Join(sdir, "issue 001.cbz"))
 	}
 
 	srv := newTestServer(t)

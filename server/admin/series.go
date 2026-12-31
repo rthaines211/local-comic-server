@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+
+	"github.com/rthaines211/gutter-server/store"
 )
 
 type SeriesDetailData struct {
@@ -132,7 +134,7 @@ func (a *Admin) handleSeries(w http.ResponseWriter, r *http.Request) {
 	data.Content = SeriesDetailData{
 		ID:         series.ID,
 		Name:       series.Name,
-		FolderPath: series.FolderPath,
+		FolderPath: store.DiskFolder(series.FolderPath),
 		IssueCount: series.IssueCount,
 		ReadCount:  readCount,
 		CoverURL:   coverURL,

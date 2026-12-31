@@ -206,7 +206,7 @@ func (s *Server) HandleListLibrary(w http.ResponseWriter, r *http.Request) {
 		entry := LibrarySeriesResponse{
 			ID:         series.ID,
 			Name:       series.Name,
-			FolderPath: series.FolderPath,
+			FolderPath: store.DiskFolder(series.FolderPath),
 			IssueCount: series.IssueCount,
 			ReadCount:  readCount,
 			CoverURL:   coverURL,
@@ -308,7 +308,7 @@ func (s *Server) HandleGetSeries(w http.ResponseWriter, r *http.Request) {
 	detail := SeriesDetailResponse{
 		ID:         series.ID,
 		Name:       series.Name,
-		FolderPath: series.FolderPath,
+		FolderPath: store.DiskFolder(series.FolderPath),
 		IssueCount: series.IssueCount,
 		ReadCount:  readCount,
 		CoverURL:   coverURL,

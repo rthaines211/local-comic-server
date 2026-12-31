@@ -158,7 +158,7 @@ func (s *Server) HandleSmartFilterSeries(w http.ResponseWriter, r *http.Request)
 		result = append(result, LibrarySeriesResponse{
 			ID:         series.ID,
 			Name:       series.Name,
-			FolderPath: series.FolderPath,
+			FolderPath: store.DiskFolder(series.FolderPath),
 			IssueCount: series.IssueCount,
 			ReadCount:  readCount,
 			CoverURL:   coverURL,
