@@ -142,7 +142,23 @@ LCS looks at what the file really is.
 
 ## Pages
 
-Pages can be JPEG, PNG, GIF, WebP or AVIF pictures. AVIF pages are sent as they
+Pages can be JPEG, PNG, GIF, WebP, AVIF, JPEG XL, BMP, TIFF or HEIC pictures. LCS
+sends the last four as JPEG. HEIC needs LCS on a Mac, which has a reader for it,
+and so do TIFFs in CMYK or with JPEG inside; elsewhere those pages go out as they
+are, and get no cover.
+
+When no file in a comic is named like a picture, the files that are one by their
+contents are its pages.
+
+A page that unpacks to more than 256 MB isn't opened. A picture that would take
+more than 640 MB of memory to decode (160 megapixels) is sent, but gets no cover
+or preview.
+
+A CBZ with whole comics in it, and no more loose pictures than comics, is a pack:
+it opens as one comic with a chapter for each. It is unpacked into the disk cache
+like a CBR. A comic in it that can't be read is left out, with a line in the log.
+
+AVIF pages are sent as they
 are: iPads and iPhones show them, and so do Macs and today's browsers, but another
 reader app may not.
 
@@ -201,6 +217,10 @@ after the scan. To look up what each series is, LCS needs one of these:
   still comes out is looked up every month for titles and dates added since.
 - **Your own ComicVine dump** (`localcv_db_path`). It also knows many files by
   their contents. Metron, GCD and a key only add to it. LCS does not ship one.
+  With a new file LCS goes through the whole library once, and then through
+  what each scan finds, and lists its guesses for you to decide. A file that is
+  missing, damaged or something else is named in the log and at
+  `/admin/match/data`; restart LCS once it's in its place.
 
 You can change a match, take it off or undo it at any time. A match never
 renames, moves or changes a comic file unless you turned on writing (below),
@@ -310,6 +330,7 @@ sentence for the reader and a code for the app:
 | `no_access` | LCS may not read the file. |
 | `disk_full` | No space left to unpack it. |
 | `damaged_page` | This page only; the others open. |
+| `too_large_page` | This page only: it unpacks to more than 256 MB. |
 
 Statuses are 404 for a comic or page that isn't there and 500 for one that
 doesn't open. A comic with no pages still gives its `info` with status 200,
@@ -329,7 +350,27 @@ A cut off ePUB or CB7 doesn't open.
 `unreadable_comics` (`id`, `series_id`, `path`, `code`, `text`), 200 at most,
 and says how many there are in `unreadable_comic_count`. LCS looks at the start
 of each comic, once, and again when the file changes. It doesn't notice a page
-that is damaged further on.
+that is damaged further on: that takes a check of every page.
+
+### Checking every page
+
+`POST /library/check` reads every page of every comic, once. It changes nothing
+and needs no disk space, but reads your whole library, so it can take hours. It
+reads one comic at a time, and waits while a scan runs and until nobody has
+turned a page for 30 seconds. `DELETE /library/check` stops it, and answers when
+the drive isn't read any more. The next `POST` goes on from there, also after a
+restart. Once a check is done, a `POST` starts a new one.
+
+`GET /library/check` says how it goes: `state` (`never`, `running`, `waiting`,
+`stopped` or `done`), `waiting_for` (`scan` or `reading`), `checked`, `total`, and
+`skipped`: comics that couldn't be read now, because their drive isn't connected
+for example. After it is done, that also counts comics that are new or changed.
+
+What it finds is in `unreadable_comics`, until the file changes, with two more
+codes. `damaged_pages`: the comic opens, and the pages in `damaged_pages`, counted
+from 1, are damaged. `drive_error`: the drive is there and can't read the file.
+A comic is on the list only when it was wrong twice in a row. A picture that was
+already spoiled when the comic was made can pass, and so can a flaw in a PDF.
 
 A comic that is still being copied into the library is left for the next scan:
 one that was changed in the last two minutes, and that grows while the scan

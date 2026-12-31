@@ -934,7 +934,9 @@ func (r *Runner) tieBreakByFiles(cands []localcv.Volume, items []unmatchedIssue,
 		case it.file.IsCollection:
 			trades++
 		case it.file.Number != "":
-			numbers[parse.NormalizeNumber(it.file.Number)] = true
+			number := parse.NormalizeNumber(it.file.Number)
+			numbers[number] = true
+			numbers[parse.WithoutVariant(number)] = true
 		}
 	}
 	if len(numbers) > 0 {
@@ -1075,12 +1077,16 @@ func seriesTitle(s store.Series, issues []store.Issue) string {
 	return parse.SeriesTitle(store.SeriesFolderName(&s), names)
 }
 
-// fileOf reads a comic's file name, given its series and seriesTitle. A folder of
+// fileOf reads a comic's file name, given its series and seriesTitle, and takes
+// the number it is listed with. A folder of
 // collected editions says what is in it: "Batman/TPB/Batman 01.cbz" is no issue 1.
 func fileOf(s *store.Series, iss store.Issue, title string) parse.File {
 	f := parse.ParseFileIn(filepath.Base(iss.Filename), title)
 	if book := store.BookFormat(s.FolderPath); book != "" && !f.IsCollection {
 		f.IsCollection, f.Format = true, book
+	}
+	if !f.IsCollection && iss.Number != "" { // typed, or from the comic's own details
+		f.Number = iss.Number
 	}
 	return f
 }
@@ -1118,7 +1124,7 @@ func (r *Runner) bindByNumber(ctx context.Context, folder parse.Folder, items []
 		soleFileSoleIssue := len(items) == 1 && len(upIssues) == 1 && upIssues[0].VolumeIssueCount == 1
 		var up *localcv.Issue
 		if u.file.Number != "" && !(u.file.IsCollection && len(upIssues) == 1) && !soleFileSoleIssue {
-			up = byNumber[parse.NormalizeNumber(u.file.Number)]
+			up, _ = parse.ByNumber(byNumber, u.file.Number)
 		} else if len(upIssues) == 1 {
 			up = &upIssues[0]
 		}
@@ -1186,7 +1192,7 @@ func (r *Runner) liveBind(ctx context.Context, folder parse.Folder, items []unma
 		if it.file.Number == "" {
 			continue // unnumbered: no provider can number-bind it
 		}
-		up, ok := byNumber[parse.NormalizeNumber(it.file.Number)]
+		up, ok := parse.ByNumber(byNumber, it.file.Number)
 		if !ok {
 			leftover = append(leftover, it)
 			continue
@@ -1252,7 +1258,7 @@ func (r *Runner) metronBind(ctx context.Context, folder parse.Folder, items []un
 		if it.file.Number == "" {
 			continue
 		}
-		up, ok := byNumber[parse.NormalizeNumber(it.file.Number)]
+		up, ok := parse.ByNumber(byNumber, it.file.Number)
 		if !ok {
 			continue
 		}

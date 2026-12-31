@@ -4,6 +4,20 @@
 
 ### New
 
+- **More kinds of pages.** Comics scanned as JPEG XL, BMP, TIFF or HEIC open and
+  have covers. LCS sends those pages as JPEG, so every device shows them. HEIC,
+  and a few rare kinds of TIFF, are turned into JPEG only on a Mac.
+- **Pages with an odd name.** Pages ending in `.jfif` or `.jpe` count. When
+  nothing in a comic is named like a picture, LCS looks at what the files are.
+  Reading places and bookmarks move along when such pages were missing before.
+- **Packs of comics.** A CBZ with whole comics in it (CBZ, CBR, CB7 or CBT) opens
+  as one comic, with a chapter for each.
+- **Upright covers for scrolling comics.** The cover of a long strip is its top,
+  in the shape of a cover, and so is its page preview.
+- **Giant pictures can't use up the memory.** A page that unpacks to more than
+  256 MB isn't opened, and the other pages are. A picture that would take over
+  640 MB to decode gets no cover or preview; the page itself is still sent. One
+  picture 1 pixel wide and 60,000 tall could stop the server before.
 - **A damaged library file no longer stops LCS.** It checks the file at each
   start. When it is damaged, LCS goes back to its newest good copy, brings over
   the reading places it can still read from the damaged file, and scans again.
@@ -39,6 +53,24 @@
   and less often. One you took a match off, or said has none, is left alone.
 - **Titles and dates added later show up.** A series that still comes out is looked
   up again every month. What you typed stays, and a finished series is left alone.
+- **The Inbox fills by itself with a ComicVine dump.** LCS matches the whole
+  library once with a new file, and after each scan what is new. It only makes
+  guesses for you to check: no file is renamed or moved, and nothing you chose
+  changes. Titles of new comics in series you confirmed are filled in, too.
+- **Accept every likely match at once.** `/review` marks the guesses LCS is
+  nearly sure of (`likely`). `POST /review/accept` takes up to 100 of them, only
+  as you saw them, and `POST /review/accept/undo` takes them back.
+- **Why the Inbox stands still.** `/review` gives `problem` ("key", "limit" or
+  "down") and `continues_at`, when LCS tries ComicVine again.
+- **"and", "&" and "+" are the same word** when LCS matches: Batman & Robin.
+- **More series match by themselves with a key:** one without a year when
+  ComicVine has exactly one series by that name with enough issues, and a few
+  issues of a series that ComicVine also lists as books. A series that waits in
+  the Inbox is looked up again when it gets more comics or a publisher.
+- **A dump that is a bit behind still matches.** A series with a few issues more
+  than the dump has gets a guess instead of no match.
+- **A dump that can't be read is named.** `/admin/match/data` says which file and
+  why, and LCS no longer asks for a ComicVine key instead.
 - **How far ComicVine lookups have come.** `/enrichment/status` also gives
   `total` and `waiting` series, `problem` ("key" when ComicVine refuses the API
   key, "limit" or "down") and `continues_at` while the lookups are paused.
@@ -49,6 +81,10 @@
 - **Rescan one series.** `POST /library/{id}/refresh` looks only through that
   series' own folders. When something in it was moved or deleted, LCS looks
   through the whole library, so that no reading place or match is lost.
+- **Check every page.** On request LCS reads all your comics to the end and names
+  the ones with damaged pages, and which pages. It changes nothing, makes way for
+  anyone who reads, and can be stopped and go on later. See
+  [Checking every page](docs/CONFIG.md#checking-every-page).
 - **What a scan found.** `/library/refresh/status` counts the series and comics
   that came and left in the last scan, and gives a reason for each folder that
   had to be skipped.
@@ -93,6 +129,15 @@
   drive came back as series from its recycle bin. LCS no longer looks into those
   bins, nor into the drives' system folders. A comic put back within 30 days has
   its match and reading place again.
+- **New means new to your library.** Series and issues now carry the day LCS
+  first saw them, not the age of the file, so an old comic you add today counts
+  as added today in "Recently added" and in smart lists. `/sync` and
+  `/library/{id}` give it for each issue as `added_at`. A first scan and the
+  library you already have stay in the order of their files, so nothing floods
+  in after the update. Renamed, moved and returning comics keep their day.
+- **Smart lists read what the Library shows.** After a match, a rule about a
+  writer or artist goes by the match, as the Library's own filters do, and no
+  longer also by the older details in the files.
 - **Linked folders are followed.** A series folder that is a link (`ln -s`) is
   listed like any other. Links in a circle end, and a folder is listed once. When
   the drive a link leads to is away, its series stay.
@@ -261,9 +306,32 @@
 - **More volume folders join their series.** Band 2, Tomo 1, Libro 2, T01,
   Book 3 and Chapter 5 do what Volume 1 did. One you matched to another book, or
   named yourself, stays apart.
+- **Unusual issue numbers.** -1, ½ and 1,000,000 are kept and sorted right, and
+  so are the letters of 1A, 4AU and 18.HU. Variants without an issue of their own
+  on ComicVine take the details of the plain number.
+- **Japanese, Chinese and Korean volumes.** `第01巻`, `第12卷` and `5권` are volumes 1,
+  12 and 5, and `第003話` is chapter 3.
+- **The number in a comic's details goes first.** When ComicInfo.xml says 5 and
+  the file is called 001, the comic is number 5. A number you typed still wins,
+  and details that were copied from one comic to the next don't count. After
+  this update LCS reads the details of every comic once more, in the background.
+- **Search without accents.** "asterix" finds "Astérix", and "lodz" finds "Łódź",
+  in LCS's own search, OPDS and Claude. The same goes for matching, where
+  "Œdipus" is "Oedipus" now, and "Sandman, The" is "The Sandman".
+- **One spelling for a publisher.** Viz Media and VIZ Media are "Viz", Titan is
+  "Titan Comics", Oni is "Oni Press", and so on for some thirty publishers, so
+  that each has one section and one filter. A smart list saved with another
+  spelling keeps working.
+- **Who is reading what.** `GET /now` tells LCS's menu bar which comic and page
+  each device is on, how many series each folder has, the newest ones, and the
+  pages read on each of the last seven days. It goes by the pages a device
+  saves, so a comic read in SpinRack's private reading isn't in it.
 
 ### Fixed
 
+- **A scan no longer drops a series' comics while LCS is busy.** When a scan, the
+  reading of details and the ComicVine lookups saved something at the same moment,
+  one of them could fail with "database is locked". Now they wait for each other.
 - **Typing a writer changes only the writer.** Someone who wrote and drew a series
   stays as its artist, and colorists, letterers and the rest stay too. The same
   goes for the artist.

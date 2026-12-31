@@ -381,6 +381,27 @@ func (a *Admin) reviewCount() int {
 	return len(q)
 }
 
+// InboxCount is how many series GET /review lists, 0 while matching is off.
+func (a *Admin) InboxCount() int {
+	if a.Match != nil {
+		return a.reviewCount()
+	}
+	if a.Vine == nil {
+		return 0
+	}
+	states, err := a.Store.ListUnsureEnrichment()
+	if err != nil {
+		return 0
+	}
+	n := 0
+	for _, st := range states {
+		if ok, err := a.Store.SeriesExists(st.SeriesID); err == nil && ok {
+			n++
+		}
+	}
+	return n
+}
+
 func formatDuration(d time.Duration) string {
 	days := int(d.Hours()) / 24
 	hours := int(d.Hours()) % 24

@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -334,7 +335,10 @@ func main() {
 			srv.Enrichment.Kick() // it waited for these
 		}
 	})
-	reading := func() bool { return scanState.IsScanning() || details.Busy() }
+	// From the start of a scan until the reader knows of what it found, so that
+	// the worker never sees a gap between them.
+	var scanned atomic.Bool
+	reading := func() bool { return scanned.Load() || details.Busy() }
 	if w := srv.Enrichment; w != nil {
 		w.Reading, w.Pages = reading, server.PagesOf
 		w.Start()
@@ -347,7 +351,11 @@ func main() {
 	// afterLock scans the library, or only the series id. The caller has scanMu.
 	afterLock := func(id string) {
 		log.Println("scheduled scan starting...")
-		defer details.Wake()
+		scanned.Store(true)
+		defer func() {
+			details.Wake()
+			scanned.Store(false)
+		}()
 		defer covers.Wake()
 		if cfg.AutoPipeline {
 			// Spans scan + pipeline so status polls never see an idle gap between them.
@@ -370,6 +378,7 @@ func main() {
 		}
 		log.Println("scheduled scan complete")
 		details.Wake() // before the worker looks up what's new
+		scanned.Store(false)
 		if srv.Enrichment != nil {
 			srv.Enrichment.Kick() // look up what's new now, not at the next poll
 		}

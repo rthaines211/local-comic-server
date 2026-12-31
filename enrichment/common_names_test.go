@@ -101,3 +101,24 @@ func TestANameThatFillsAPage(t *testing.T) {
 		}
 	}
 }
+
+// Tasks 118 and 119: another way to write a name isn't another name.
+func TestMatchingByItselfWithNamesWrittenAnotherWay(t *testing.T) {
+	site := &testvine.Site{}
+	sandman := site.Add("The Sandman", 1989, 75, "DC Comics")
+	lodz := site.Add("Łódź", 2019, 4, "Timof")
+	client := site.Client(t)
+	for _, c := range []struct {
+		name, ask    string
+		year, issues int
+		want         int
+	}{{"Sandman, The", "The Sandman", 1989, 75, sandman}, {"Lodz", "Łódź", 2019, 4, lodz}} {
+		vols, err := client.SearchVolumes(c.ask)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d := enrichment.Match(enrichment.Wanted{Name: c.name, Year: c.year, YearNamed: true, Issues: c.issues}, vols); !d.Auto || d.Volume.ID != c.want {
+			t.Errorf("%s: %+v", c.name, d)
+		}
+	}
+}

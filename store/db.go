@@ -14,7 +14,10 @@ type Store struct {
 }
 
 func NewStore(dbPath string) (*Store, error) {
-	db, err := sql.Open("sqlite3", dbPath+"?_journal_mode=WAL&_busy_timeout=5000&_foreign_keys=on")
+	// immediate: a transaction that reads first and writes later can't wait for
+	// another writer, it fails at once with "database is locked". Taking its turn at
+	// the start, it waits for up to the busy timeout.
+	db, err := sql.Open("sqlite3", dbPath+"?_journal_mode=WAL&_txlock=immediate&_busy_timeout=5000&_foreign_keys=on")
 	if err != nil {
 		return nil, fmt.Errorf("opening database: %w", err)
 	}
@@ -410,6 +413,14 @@ func migrate(db *sql.DB) error {
 		first_seen INTEGER NOT NULL,
 		last_seen  INTEGER NOT NULL
 	);
+	-- What each device read last, for LCS's menu bar panel (store/device_reading.go).
+	CREATE TABLE IF NOT EXISTS device_reading (
+		device_id TEXT PRIMARY KEY,
+		comic_id  TEXT NOT NULL,
+		page      INTEGER NOT NULL,
+		total     INTEGER NOT NULL,
+		read_at   INTEGER NOT NULL
+	);
 	CREATE TABLE IF NOT EXISTS pipeline_runs (
 		id             INTEGER PRIMARY KEY AUTOINCREMENT,
 		started_at     INTEGER NOT NULL,
@@ -437,7 +448,7 @@ func migrate(db *sql.DB) error {
 	if err != nil {
 		return err
 	}
-	if _, err := db.Exec(removedSchema + looksSchema + leftOutSchema + matchBeforeSchema); err != nil {
+	if _, err := db.Exec(removedSchema + looksSchema + leftOutSchema + matchBeforeSchema + pageChecksSchema); err != nil {
 		return err
 	}
 	if err := migrateAnnounced(db); err != nil {
@@ -541,6 +552,13 @@ func migrate(db *sql.DB) error {
 			return err
 		}
 	}
+	// Which comics are new (tracking.go). Those of a library from before stay 0,
+	// or an update would call all of them new.
+	if _, err := db.Exec("ALTER TABLE issues ADD COLUMN added_at INTEGER NOT NULL DEFAULT 0"); err == nil {
+		if _, err := db.Exec(startTracking + ` WHERE EXISTS (SELECT 1 FROM series)`); err != nil {
+			return err
+		}
+	}
 	// Issues that landed in a matched series before this column existed were
 	// never looked up. Added once, so this runs once.
 	if _, err := db.Exec("ALTER TABLE enrichment_state ADD COLUMN refresh_at INTEGER NOT NULL DEFAULT 0"); err == nil {
@@ -592,6 +610,9 @@ func migrate(db *sql.DB) error {
 	}
 
 	if err := once(db, "reread_numbers", rereadNumbers); err != nil {
+		return err
+	}
+	if err := once(db, "unusual_numbers", rereadUnusualNumbers); err != nil {
 		return err
 	}
 

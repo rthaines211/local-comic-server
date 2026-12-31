@@ -89,7 +89,7 @@ func titleKey(title string) string {
 // related reports whether one of two titles starts with the other, word by
 // word: the folder "Civil War" and "Civil War - Front Line".
 func related(a, b string) bool {
-	x, y := parse.Words(a), parse.Words(b)
+	x, y := parse.Words(parse.ArticleFirst(a)), parse.Words(parse.ArticleFirst(b))
 	for _, w := range []*[]string{&x, &y} {
 		if len(*w) > 1 && slices.Contains([]string{"the", "a", "an"}, (*w)[0]) {
 			*w = (*w)[1:]
@@ -157,7 +157,7 @@ func seriesTag(path string) (series string, read bool) {
 // for such a folder as one series goes with its comics: see store.SplitSeries.
 // It stays whole when that would lose a match or something typed in. made has
 // the series it added.
-func splitMixed(st *store.Store, ids scanIDs, entries []seriesEntry, isRoot map[string]bool, coverDir string, protected func(*store.Series) bool, note func(string)) (out []seriesEntry, made map[string]bool, err error) {
+func splitMixed(st *store.Store, ids scanIDs, entries []seriesEntry, isRoot map[string]bool, coverDir string, news arrivals, protected func(*store.Series) bool, note func(string)) (out []seriesEntry, made map[string]bool, err error) {
 	all, err := st.ListSeries()
 	if err != nil {
 		return nil, nil, err
@@ -193,7 +193,7 @@ func splitMixed(st *store.Store, ids scanIDs, entries []seriesEntry, isRoot map[
 			out = append(out, e)
 			continue
 		}
-		parts, err := splitFolder(st, ids, e, apart[comicKey(e.dir)], apartIDs[entryID(e)], coverDir, protected, note, made)
+		parts, err := splitFolder(st, ids, e, apart[comicKey(e.dir)], apartIDs[entryID(e)], coverDir, news, protected, note, made)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -207,7 +207,7 @@ func splitMixed(st *store.Store, ids scanIDs, entries []seriesEntry, isRoot map[
 
 // splitFolder is splitMixed for one folder. rows are the series it was split
 // into before.
-func splitFolder(st *store.Store, ids scanIDs, e seriesEntry, rows []*store.Series, split bool, coverDir string, protected func(*store.Series) bool, note func(string), made map[string]bool) ([]seriesEntry, error) {
+func splitFolder(st *store.Store, ids scanIDs, e seriesEntry, rows []*store.Series, split bool, coverDir string, news arrivals, protected func(*store.Series) bool, note func(string), made map[string]bool) ([]seriesEntry, error) {
 	whole := []seriesEntry{e}
 	row, err := st.GetSeries(ids.of(e))
 	if errors.Is(err, store.ErrNotFound) {
@@ -245,7 +245,17 @@ func splitFolder(st *store.Store, ids scanIDs, e seriesEntry, rows []*store.Seri
 	}
 	in := map[string]*seriesEntry{} // comicKey -> its series
 	for _, s := range rows {
-		g := group(filepath.Base(s.FolderPath))
+		name := filepath.Base(s.FolderPath)
+		g := byKey[titleKey(name)]
+		if g == nil {
+			g = group(name)
+		} else if g.dir != s.FolderPath {
+			// "Sandman, The" and "The Sandman" were two series before their names
+			// were read as one. They stay two, with what each has.
+			g = &seriesEntry{name: name, dir: s.FolderPath, root: e.root, loose: true}
+			groups = append(groups, g)
+			byKey["id:"+ids.of(*g)] = g
+		}
 		issues, err := st.ListIssues(s.ID)
 		if err != nil {
 			return nil, err
@@ -301,7 +311,7 @@ func splitFolder(st *store.Store, ids scanIDs, e seriesEntry, rows []*store.Seri
 		if row == nil {
 			continue
 		}
-		p := store.SeriesPart{Series: store.Series{ID: ids.of(*g), Name: store.SeriesName(g.name), FolderPath: g.dir, CreatedAt: oldestMtime(*g)}}
+		p := store.SeriesPart{Series: store.Series{ID: ids.of(*g), Name: store.SeriesName(g.name), FolderPath: g.dir, CreatedAt: news.series(*g)}}
 		for _, c := range g.comics {
 			p.Comics = append(p.Comics, comicFile{root: e.root, dir: e.dir, name: c}.id())
 		}

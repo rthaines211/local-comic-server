@@ -8,16 +8,11 @@ import (
 )
 
 var (
-	numExtRe  = regexp.MustCompile(`(?i)\.(cbz|cbr|cb7|cbt|pdf|epub)$`)
-	numVolRe  = regexp.MustCompile(`(?i)\b(?:v|vol\.?|volume)\s*(\d+)\b`)
-	numHashRe = regexp.MustCompile(`#\s*(\d+(?:\.\d+)?)`)
-	numAnyRe  = regexp.MustCompile(`\d{1,4}(?:\.\d+)?`)
+	numExtRe = regexp.MustCompile(`(?i)\.(cbz|cbr|cb7|cbt|pdf|epub)$`)
+	numVolRe = regexp.MustCompile(`(?i)\b(?:v|vol\.?|volume)\s*(\d+)\b`)
 	// "3 of 6" is number 3, and so is "(3 of 6)".
 	numOfRe      = regexp.MustCompile(`(?i)(\d{1,4})(\s+of\s+\d+)\b`)
 	numOfParenRe = regexp.MustCompile(`(?i)[(\[]\s*(\d{1,4})\s+of\s+\d+\s*[)\]]`)
-	// "Batman 125 - Part 2".
-	numDashRe = regexp.MustCompile(`\s(\d{1,4}(?:\.\d+)?)\s+[-–]\s`)
-	numLastRe = regexp.MustCompile(`\s(\d{1,4}(?:\.\d+)?)\s*$`)
 	// "Saga 01-06", "Saga 001 - 006": several issues in one file.
 	numRangeRe = regexp.MustCompile(`\d[-–]\d|\b0\d+\s*[-–]\s*0\d`)
 	// "Naruto v01 c003".
@@ -74,23 +69,27 @@ func blank(s string, re *regexp.Regexp) string {
 	return re.ReplaceAllStringFunc(s, func(m string) string { return strings.Repeat(" ", len(m)) })
 }
 
-func padded(n string) bool { return len(n) > 1 && n[0] == '0' && n[1] != '.' }
+func padded(n string) bool { return len(n) > 1 && n[0] == '0' && n[1] >= '0' && n[1] <= '9' }
 
 // findNumber finds the issue's number in a name without its ending and tags.
 func findNumber(s, series string) (found, bool) {
 	var of []int
 	group := func(m []int, sure bool) (found, bool) {
 		raw := s[m[2]:m[3]]
-		plain := padded(raw) || of != nil && of[2] == m[2] || strings.HasSuffix(strings.TrimRight(s[:m[2]], " "), "#")
-		if d := numDashRe.FindAllStringSubmatchIndex(s, -1); len(d) == 1 && d[0][2] == m[2] {
+		hash := strings.HasSuffix(strings.TrimRight(s[:m[2]], " "), "#")
+		plain := hash || padded(raw) || of != nil && of[2] == m[2]
+		if d := beforeDash(s, 0); len(d) == 1 && d[0][2] == m[2] {
 			plain = true
 		}
-		return found{raw, m[2], m[3], sure, plain}, true
+		// The - of "Batman -1" can also be there to part the title from a 1.
+		return found{raw, m[2], m[3], sure && (hash || raw[0] != '-'), plain}, true
 	}
 	vols := numVolRe.FindAllStringIndex(s, -1)
 	s = blank(s, numVolRe)
-	if m := numHashRe.FindStringSubmatchIndex(s); m != nil {
-		return group(m, true)
+	for _, m := range numbersIn(s) {
+		if strings.HasSuffix(strings.TrimRight(s[:m[2]], " "), "#") {
+			return group(m, true)
+		}
 	}
 	if of = numOfRe.FindStringSubmatchIndex(s); of != nil {
 		s = s[:of[4]] + strings.Repeat(" ", of[5]-of[4]) + s[of[5]:]
@@ -105,10 +104,11 @@ func findNumber(s, series string) (found, bool) {
 			}
 		}
 	}
-	var nums [][]int // like FindStringSubmatchIndex, the number as group 1
-	for _, m := range numAnyRe.FindAllStringIndex(s[from:], -1) {
-		m = []int{0, 0, m[0] + from, m[1] + from}
-		nums = append(nums, m)
+	var nums [][]int
+	for _, m := range numbersIn(s) {
+		if m[2] >= from {
+			nums = append(nums, m)
+		}
 	}
 	if len(nums) == 0 {
 		return found{}, false
@@ -157,8 +157,8 @@ func findNumber(s, series string) (found, bool) {
 	if titled {
 		title := ParseFolder(series).Series
 		rest, _ := afterTitle(s, title)
-		at := len(s) - len(strings.TrimLeftFunc(rest, notWord))
-		if m := nums[0]; m[2] == at && !isFourDigitYear(text(m)) {
+		at := len(s) - len(rest)
+		if m := nums[0]; m[2] >= at && strings.TrimFunc(s[at:m[2]], notWord) == "" && !isFourDigitYear(text(m)) {
 			return group(m, false)
 		}
 	}
@@ -168,11 +168,11 @@ func findNumber(s, series string) (found, bool) {
 	if m := numChapterRe.FindStringSubmatchIndex(s); m != nil && m[2] >= from {
 		return group(m, true)
 	}
-	if m := numDashRe.FindAllStringSubmatchIndex(s[from:], -1); len(m) == 1 {
-		return group([]int{0, 0, m[0][2] + from, m[0][3] + from}, false)
+	if m := beforeDash(s, from); len(m) == 1 {
+		return group(m[0], false)
 	}
-	if m := numLastRe.FindStringSubmatchIndex(s[from:]); m != nil && !isFourDigitYear(s[from:][m[2]:m[3]]) {
-		return group([]int{0, 0, m[2] + from, m[3] + from}, false)
+	if m := nums[len(nums)-1]; m[2] > from && s[m[2]-1] == ' ' && strings.TrimSpace(s[m[3]:]) == "" && !isFourDigitYear(text(m)) {
+		return group(m, false)
 	}
 	return found{}, false
 }
@@ -193,11 +193,24 @@ func SeriesTitle(folder string, filenames []string) string {
 }
 
 // afterTitle returns what follows title at the start of name. Only letters and
-// digits are compared, word by word. A title that ends in a number with a
-// leading zero can be a folder named after one issue ("Batman 001"): then it
-// counts only when another number follows ("James Bond 007 012").
+// digits are compared, word by word, in their plain form. A title that ends in a
+// number with a leading zero can be a folder named after one issue ("Batman
+// 001"): then it counts only when another number follows ("James Bond 007 012").
+// "Sandman, The" is also followed in "The Sandman 001" and "Sandman 001".
 func afterTitle(name, title string) (rest string, ok bool) {
-	words := Words(title)
+	if rest, ok = afterWords(name, Words(title)); ok {
+		return rest, true
+	}
+	if the := ArticleFirst(title); the != title {
+		words := Words(the)
+		if rest, ok = afterWords(name, words); !ok && len(words) > 1 {
+			rest, ok = afterWords(name, words[1:])
+		}
+	}
+	return rest, ok
+}
+
+func afterWords(name string, words []string) (rest string, ok bool) {
 	if len(words) == 0 {
 		return "", false
 	}
@@ -208,12 +221,12 @@ func afterTitle(name, title string) (rest string, ok bool) {
 		if end < 0 {
 			end = len(rest)
 		}
-		if !strings.EqualFold(rest[:end], w) {
+		if Fold(rest[:end]) != w {
 			return "", false
 		}
 		rest = rest[end:]
 	}
-	if last := words[len(words)-1]; padded(last) && numAnyRe.FindString(last) == last && !numAnyRe.MatchString(rest) {
+	if last := words[len(words)-1]; padded(last) && allNumber(last) && len(numbersIn(rest)) == 0 {
 		return "", false
 	}
 	return rest, true
@@ -221,27 +234,13 @@ func afterTitle(name, title string) (rest string, ok bool) {
 
 func notWord(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !unicode.IsMark(r) }
 
-// Words are the words of a title in lower case, without punctuation.
-func Words(title string) []string { return strings.FieldsFunc(strings.ToLower(title), notWord) }
-
-// TrimNumber strips leading zeros while keeping decimals intact
-// ("004" → "4", "012.5" → "12.5", "0" → "0").
-func TrimNumber(s string) string {
-	whole, frac, dot := strings.Cut(s, ".")
-	if whole = strings.TrimLeft(whole, "0"); whole == "" {
-		whole = "0"
-	}
-	if dot {
-		return whole + "." + frac
-	}
-	return whole
-}
+// Words are the words of a title in plain lowercase letters, without punctuation.
+func Words(title string) []string { return strings.FieldsFunc(Fold(title), notWord) }
 
 // BareNumber reports whether a file name is only a number ("052.cbz"), so that
 // it says nothing of the series.
 func BareNumber(filename string) bool {
-	s := strings.TrimSpace(tagRe.ReplaceAllString(strings.TrimSuffix(filename, filepath.Ext(filename)), " "))
-	return s != "" && numAnyRe.FindString(s) == s
+	return allNumber(strings.TrimSpace(tagRe.ReplaceAllString(numerals(strings.TrimSuffix(filename, filepath.Ext(filename))), " ")))
 }
 
 // IssueFolder is a folder named after the one issue in it: "Saga 001 (2012)".

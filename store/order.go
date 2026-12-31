@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"database/sql"
 	"encoding/base64"
 	"path/filepath"
@@ -21,7 +22,7 @@ var (
 	// "01 - Avengers 5.cbz", "001 Thor 7.cbz": someone numbered the files in
 	// the order to read them.
 	orderLeadRe = regexp.MustCompile(`^(?:(0\d{1,3})|(\d{1,3})\s*[-–.:_])\s`)
-	orderNumRe  = regexp.MustCompile(`^(\d+(?:\.\d+)?)(.*)$`)
+	orderNumRe  = regexp.MustCompile(`^(-?\d*(?:\.\d+)?)(½?)(.*)$`)
 	// A year with the number after it: "Batman (2011) 001.cbz".
 	orderYearRe = regexp.MustCompile(`\(((?:19|20)\d{2})[^)]*\)(.*)$`)
 )
@@ -99,7 +100,7 @@ func inOwnSubfolder(seriesFolder string, iss Issue) bool {
 	return false
 }
 
-// issueNum is a number to sort by: "12.1", "8AU".
+// issueNum is a number to sort by: "-1", "½", "12.1", "18.HU".
 type issueNum struct {
 	n    float64
 	rest string
@@ -107,15 +108,18 @@ type issueNum struct {
 
 func parseIssueNum(s string) (issueNum, bool) {
 	s = strings.TrimSpace(s)
-	if s == "½" {
-		return issueNum{n: 0.5}, true
+	if s == "1/2" {
+		s = "½"
 	}
 	m := orderNumRe.FindStringSubmatch(s)
-	if m == nil {
+	if m == nil || m[1] == "" && m[2] == "" {
 		return issueNum{}, false
 	}
-	n, err := strconv.ParseFloat(m[1], 64)
-	return issueNum{n, strings.ToLower(strings.TrimSpace(m[2]))}, err == nil
+	n, err := strconv.ParseFloat(cmp.Or(m[1], "0"), 64)
+	if m[2] != "" {
+		n += 0.5
+	}
+	return issueNum{n, strings.TrimPrefix(strings.ToLower(strings.TrimSpace(m[3])), ".")}, err == nil
 }
 
 // sortRun sorts comics of one folder that are in file name order.
