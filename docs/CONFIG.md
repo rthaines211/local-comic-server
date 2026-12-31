@@ -641,7 +641,8 @@ other folders shared. For a folder that was renamed while no server ran, the app
 sets `LCS_MOVED` to `{"where it was": "where it is"}`.
 
 `next_scan_at` is when the next scan by itself is, quiet hours counted in, and null
-when LCS only scans when asked.
+when LCS only scans when asked. `waits_for_power` is true when a scan is due and starts
+once this Mac is plugged in.
 
 `POST /library/refresh?folder=<path>` scans one comics folder and leaves the others
 alone. It answers 202, 404 when that isn't one of the comics folders, 503 when its
