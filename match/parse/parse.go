@@ -236,6 +236,8 @@ func collapseSpaces(s string) string {
 // (Fold), everything but letters, digits, + and ! removed, and an article
 // dropped, whether it is first or last ("Sandman, The").
 //
+// Dr., Mr. and Vol. are Doctor, Mister and Volume (InFull).
+//
 // "&" is deleted rather than expanded to "and" — every surveyed comic tagger
 // does this, because expanding it breaks more titles than it fixes.
 func CanonicalKey(s string) string {
@@ -246,7 +248,7 @@ func CanonicalKey(s string) string {
 			break
 		}
 	}
-	return nonKeyRe.ReplaceAllString(s, "")
+	return nonKeyRe.ReplaceAllString(strings.ToLower(InFull(s)), "")
 }
 
 // NormalizeGCDNumber maps the Grand Comics Database's issue-number shapes to

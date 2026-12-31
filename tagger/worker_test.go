@@ -93,3 +93,50 @@ func TestWorkerYieldsWhenReaderActive(t *testing.T) {
 		t.Fatal("must not OCR while reader active")
 	}
 }
+
+type awayDetector struct {
+	fakeDetector
+	away map[string]bool
+}
+
+func (d *awayDetector) PageMeta(id string) (int, []string, error) {
+	if d.away[id] {
+		return 0, nil, ErrAway
+	}
+	return d.fakeDetector.PageMeta(id)
+}
+
+func TestWorkerTriesAComicAgainWhoseDriveWasAway(t *testing.T) {
+	s := newStore(t)
+	seed(t, s, "a-away")
+	seed(t, s, "b-here")
+	chapters := []DetectedChapter{{Page: 0, Title: "A"}, {Page: 100, Title: "B"}}
+	d := &awayDetector{away: map[string]bool{"a-away": true}, fakeDetector: fakeDetector{
+		pages:  map[string]int{"a-away": 300, "b-here": 300},
+		detect: map[string][]DetectedChapter{"a-away": chapters, "b-here": chapters}}}
+	w := NewWorker(s, d, Options{MinPages: 60, Now: time.Now})
+	round := func() {
+		t.Helper()
+		for n := 0; ; n++ {
+			did, err := w.processOne()
+			if err != nil || n > 5 {
+				t.Fatal(n, err)
+			}
+			if !did {
+				return
+			}
+		}
+	}
+	round()
+	if chs, _ := s.ListChapters("b-here"); len(chs) != 2 {
+		t.Fatal("one that is away held up the next")
+	}
+	if chs, _ := s.ListChapters("a-away"); len(chs) != 0 {
+		t.Fatal(chs)
+	}
+	d.away = nil
+	round()
+	if chs, _ := s.ListChapters("a-away"); len(chs) != 2 {
+		t.Fatal("it wasn't tried again")
+	}
+}

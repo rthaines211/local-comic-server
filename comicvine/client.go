@@ -502,18 +502,46 @@ var (
 	coversRe = regexp.MustCompile(`(?i)\blist of covers and their creators\s*:?`)
 )
 
-// StripHTML turns ComicVine HTML descriptions into trimmed plain text. Many issues
-// have a table of covers and who drew them under the story, which isn't part of it.
+var (
+	paragraphRe = regexp.MustCompile(`(?i)</?(?:p|div|h[1-6]|ul|ol|blockquote|hr|table|figure|section)\b[^>]*>`)
+	lineRe      = regexp.MustCompile(`(?i)<(?:br|li|tr)\b[^>]*>`)
+	besideRe    = regexp.MustCompile(`[^\S\n]*\n[^\S\n]*`)
+	inLineRe    = regexp.MustCompile(`[^\S\n]+`)
+	emptyRe     = regexp.MustCompile(`\n{3,}`)
+)
+
+// StripHTML turns ComicVine HTML descriptions into trimmed plain text, with an empty
+// line between paragraphs. Text that is plain keeps its lines.
 func StripHTML(s string) string {
 	if s == "" {
 		return ""
 	}
+	s = withoutCovers(s)
+	if tagRe.MatchString(s) {
+		s = spaceRe.ReplaceAllString(s, " ") // where HTML's own lines end means nothing
+		s = paragraphRe.ReplaceAllString(s, "\n\n")
+		s = lineRe.ReplaceAllString(s, "\n")
+		s = tagRe.ReplaceAllString(s, " ")
+	}
+	s = strings.ReplaceAll(html.UnescapeString(s), "\u00a0", " ")
+	s = strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
+	s = inLineRe.ReplaceAllString(besideRe.ReplaceAllString(s, "\n"), " ")
+	return strings.TrimSpace(emptyRe.ReplaceAllString(s, "\n\n"))
+}
+
+// StripToLine is StripHTML with all of it on one line.
+func StripToLine(s string) string {
+	s = tagRe.ReplaceAllString(withoutCovers(s), " ")
+	return strings.TrimSpace(spaceRe.ReplaceAllString(html.UnescapeString(s), " "))
+}
+
+// withoutCovers leaves out the table of covers and who drew them that many issues
+// have under the story, which isn't part of it.
+func withoutCovers(s string) string {
 	if tableRe.MatchString(s) {
 		s = coversRe.ReplaceAllString(tableRe.ReplaceAllString(s, " "), " ")
 	} else if at := coversRe.FindStringIndex(s); at != nil {
 		s = s[:at[0]] // saved by an older version, with the table's words after it
 	}
-	s = tagRe.ReplaceAllString(s, " ")
-	s = html.UnescapeString(s)
-	return strings.TrimSpace(spaceRe.ReplaceAllString(s, " "))
+	return s
 }

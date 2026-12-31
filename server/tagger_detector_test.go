@@ -1,6 +1,13 @@
 package server
 
-import "testing"
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/rthaines211/gutter-server/tagger"
+)
 
 // PageMeta reads page count/names from the archive central directory.
 func TestPageMetaReadsCentralDir(t *testing.T) {
@@ -24,5 +31,27 @@ func TestRecentlyActive(t *testing.T) {
 	srv.notePageServed()
 	if !srv.RecentlyActive() {
 		t.Error("should be active right after a page serve")
+	}
+}
+
+// A comic whose drive is away says so, one that is broken doesn't.
+func TestAwayIsNotBroken(t *testing.T) {
+	srv, comicFile := setupComicTest(t)
+	id := pathToID(comicFile)
+	comicFile = filepath.Join(srv.ComicDirs[0], comicFile)
+	if err := os.WriteFile(comicFile, []byte("no comic"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := srv.PageMeta(id); err == nil || errors.Is(err, tagger.ErrAway) {
+		t.Errorf("broken: %v", err)
+	}
+	if err := os.Remove(comicFile); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := srv.PageMeta(id); !errors.Is(err, tagger.ErrAway) {
+		t.Errorf("away: %v", err)
+	}
+	if _, err := srv.Detect(id); !errors.Is(err, tagger.ErrAway) {
+		t.Errorf("away: %v", err)
 	}
 }

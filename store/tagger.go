@@ -6,16 +6,18 @@ import (
 )
 
 // NextTaggableComic returns the next issue id that has not been processed by
-// the tagger and has no chapters yet. ok=false when the queue is empty.
-func (s *Store) NextTaggableComic() (string, bool, error) {
+// the tagger and has no chapters yet, of those after the id after ("" for all).
+// ok=false when there is none.
+func (s *Store) NextTaggableComic(after string) (string, bool, error) {
 	var id string
 	err := s.db.QueryRow(`
 		SELECT i.id FROM issues i
 		WHERE i.id NOT IN (SELECT comic_id FROM tagger_state)
 		  AND i.id NOT IN (SELECT DISTINCT comic_id FROM chapters)
+		  AND i.id > ?
 		ORDER BY i.id ASC
 		LIMIT 1
-	`).Scan(&id)
+	`, after).Scan(&id)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return "", false, nil
@@ -33,6 +35,13 @@ func (s *Store) MarkTagged(comicID, status string) error {
 		VALUES (?, ?, CURRENT_TIMESTAMP)
 		ON CONFLICT(comic_id) DO UPDATE SET status = excluded.status, processed_at = CURRENT_TIMESTAMP
 	`, comicID, status)
+	return err
+}
+
+// retryFailedChapters has comics looked at once more that older versions gave up on
+// for good, also when only their drive was away.
+func retryFailedChapters(db *sql.DB) error {
+	_, err := db.Exec(`DELETE FROM tagger_state WHERE status = 'failed'`)
 	return err
 }
 

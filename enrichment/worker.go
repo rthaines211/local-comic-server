@@ -7,6 +7,7 @@ import (
 	"log"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -58,7 +59,11 @@ type Worker struct {
 	Reading func() bool
 	// Pages is how many pages a comic has, 0 when it can't be told. Set it before
 	// Start; without it no series is taken for single issues (Wanted.Singles).
-	Pages    func(s *store.Series, i store.Issue) int
+	Pages func(s *store.Series, i store.Issue) int
+	// Rival, when set, is whether a matching data file takes the series for another
+	// volume: then a person is asked. Found is called once a series has its details.
+	Rival    func(seriesID string, volumeID int) bool
+	Found    func(seriesID string)
 	writes   sync.Mutex // one match is saved at a time: the worker's or a person's
 	problem  atomic.Pointer[error]
 	wakes    atomic.Int64 // unix ms of the next look for work; 0 while working
@@ -89,6 +94,9 @@ func (w *Worker) Start() {
 		log.Printf("enrichment: %v", err)
 	}
 	if err := w.fixExtras(); err != nil {
+		log.Printf("enrichment: %v", err)
+	}
+	if err := w.fixParagraphs(); err != nil {
 		log.Printf("enrichment: %v", err)
 	}
 	go func() {
@@ -307,6 +315,9 @@ func (w *Worker) lookUp(state *store.EnrichmentState) error {
 	if !w.stillQueued(series.ID) {
 		return nil
 	}
+	if d.Auto && w.Rival != nil && w.Rival(series.ID, d.Volume.ID) {
+		d = MatchDecision{Candidates: []comicvine.Volume{d.Volume}}
+	}
 	switch {
 	case d.Auto:
 		return w.applyFound(series, d.Volume.ID)
@@ -339,7 +350,8 @@ func (w *Worker) search(name string) ([]comicvine.Volume, error) {
 		return nil, err
 	}
 	others := parse.OtherSpellings(name)
-	if len(others) == 0 || slices.ContainsFunc(vols, func(v comicvine.Volume) bool {
+	// ComicVine looks for words, so Dr. finds no Doctor.
+	if len(others) == 0 || parse.InFull(name) == name && slices.ContainsFunc(vols, func(v comicvine.Volume) bool {
 		return nameScore(name, v.Name) == scoreExactName || volumeFacts(v).aliased(name)
 	}) {
 		return vols, nil
@@ -391,7 +403,7 @@ func (w *Worker) areSingles(s *store.Series, want Wanted, found []comicvine.Volu
 
 // rules goes up when Match got better at being sure, so that what waits in the
 // Inbox is looked up once more.
-const rules = 2
+const rules = 3
 
 func knownOf(w Wanted) string { return fmt.Sprintf("%d %+v", rules, w) }
 
@@ -481,12 +493,18 @@ func (w *Worker) apply(series *store.Series, volumeID int, status string) error 
 }
 
 func (w *Worker) fetch(volumeID int) (*comicvine.VolumeDetail, []comicvine.Issue, error) {
+	note := func(err error) error {
+		if spent(err) { // nobody was asked
+			return err
+		}
+		return w.note(err)
+	}
 	vd, err := w.Client.GetVolume(volumeID)
 	if err != nil {
-		return nil, nil, w.note(err)
+		return nil, nil, note(err)
 	}
 	vines, err := w.Client.ListVolumeIssues(volumeID)
-	return vd, vines, w.note(err)
+	return vd, vines, note(err)
 }
 
 // save writes a volume's details to a series. Callers hold w.writes.
@@ -530,10 +548,14 @@ func (w *Worker) save(seriesID string, vd *comicvine.VolumeDetail, vines []comic
 		return err
 	}
 	w.toFiles(ids)
+	if w.Found != nil {
+		w.Found(seriesID)
+	}
 	return w.Store.TouchSeries(seriesID)
 }
 
 func snippet(s string, max int) string {
+	s = strings.Join(strings.Fields(s), " ")
 	r := []rune(s)
 	if len(r) <= max {
 		return s

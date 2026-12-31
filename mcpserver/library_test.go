@@ -283,6 +283,16 @@ func TestSeriesOrderIsStable(t *testing.T) {
 	}
 }
 
+// oneFirstSync checks that everything was asked for once. When that sync ends just
+// before someone asks again, a second one for what's new is right.
+func oneFirstSync(t *testing.T, f *fake) {
+	t.Helper()
+	got := f.calls()
+	if len(got) == 0 || got[0] != "0" || slices.Contains(got[1:], "0") {
+		t.Fatalf("calls %v", got)
+	}
+}
+
 func TestSlowFirstSync(t *testing.T) {
 	release := make(chan struct{})
 	f := newFake(t, func(n int, since string) (int, string) {
@@ -299,9 +309,7 @@ func TestSlowFirstSync(t *testing.T) {
 	if s := snap(t, l); len(s.Series) != 1 {
 		t.Fatalf("series %d", len(s.Series))
 	}
-	if got := f.calls(); !reflect.DeepEqual(got, []string{"0"}) {
-		t.Fatalf("calls %v", got)
-	}
+	oneFirstSync(t, f)
 }
 
 func TestCancelledCallerReturnsAtOnceAndSyncCarriesOn(t *testing.T) {
@@ -320,9 +328,7 @@ func TestCancelledCallerReturnsAtOnceAndSyncCarriesOn(t *testing.T) {
 	if s := snap(t, l); len(s.Series) != 1 {
 		t.Fatalf("series %d", len(s.Series))
 	}
-	if got := f.calls(); !reflect.DeepEqual(got, []string{"0"}) {
-		t.Fatalf("calls %v", got)
-	}
+	oneFirstSync(t, f)
 }
 
 func TestFailedFirstSyncIsRetried(t *testing.T) {

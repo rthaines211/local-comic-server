@@ -148,8 +148,8 @@ func (a *Admin) syncDirs() {
 // FoldersChanged has the rest of the program go by the config's folders.
 func (a *Admin) FoldersChanged() error {
 	dirs := a.libraryDirs()
-	if a.Match != nil {
-		a.Match.SetRoots(dirs)
+	if m := a.matcher(); m != nil {
+		m.SetRoots(dirs)
 	}
 	return a.Store.UseLibraryRoots(dirs)
 }

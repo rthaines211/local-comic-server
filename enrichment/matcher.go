@@ -69,6 +69,7 @@ func spelled(s string) string {
 	s = parenRe.ReplaceAllString(s, " ")
 	s = volRe.ReplaceAllString(s, " ")
 	s = parse.ArticleFirst(strings.TrimSpace(s))
+	s = strings.ToLower(parse.InFull(s)) // "Dr. Strange" is Doctor Strange
 	s = parse.Joined(s)
 	s = punctRe.ReplaceAllString(s, " ")
 	s = parse.SplitNumbers(s) // "2000AD" is 2000 AD

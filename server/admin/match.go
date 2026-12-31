@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -143,8 +144,8 @@ func (a *Admin) handleMatch(w http.ResponseWriter, r *http.Request) {
 		}
 		if fm, ok := firstIssues[m.SeriesID]; ok {
 			row.LocalCoverURL = "/comics/" + pathEscape(fm.IssueID) + "/cover"
-			if a.Match != nil {
-				if cvIssue, lookupErr := a.Match.LookupIssue(fm.Source, fm.UpstreamID); lookupErr == nil {
+			if a.matcher() != nil {
+				if cvIssue, lookupErr := a.matcher().LookupIssue(fm.Source, fm.UpstreamID); lookupErr == nil {
 					row.CVImageURL = cvIssue.ImageURL
 				}
 			}
@@ -161,7 +162,7 @@ func (a *Admin) handleMatch(w http.ResponseWriter, r *http.Request) {
 		Counts:    counts,
 		State:     state,
 		Rows:      rows,
-		Enabled:   a.Match != nil,
+		Enabled:   a.matcher() != nil,
 		Running:   a.matchRunning.Load(),
 		Busy:      r.URL.Query().Get("busy"),
 		Writeback: writebackCounts,
@@ -178,7 +179,7 @@ func (a *Admin) handleMatch(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *Admin) handleMatchRun(w http.ResponseWriter, r *http.Request) {
-	if a.Match == nil {
+	if a.matcher() == nil {
 		http.Error(w, "matching is disabled: set localcv_db_path", http.StatusPreconditionFailed)
 		return
 	}
@@ -196,13 +197,13 @@ func (a *Admin) handleMatchRun(w http.ResponseWriter, r *http.Request) {
 // reports false, starting nothing, when another file-mutating subsystem holds
 // the gate, or when there is no matching data file.
 func (a *Admin) startMatchRun() bool {
-	if a.Match == nil && a.runMatch == nil || !a.canStartMatchRun() {
+	if a.matcher() == nil && a.runMatch == nil || !a.canStartMatchRun() {
 		return false
 	}
 	run := a.runMatch
 	if run == nil {
 		run = func(ctx context.Context) error {
-			res, err := a.Match.Run(ctx)
+			res, err := a.matcher().Run(ctx)
 			a.queueWriteback(res.Filled)
 			return err
 		}
@@ -338,7 +339,7 @@ func (e notInVolumeError) Is(target error) bool { return target == ErrNotInVolum
 // picker isn't rendered there, and flipping the volume under applied metadata
 // would desync what the app shows from what the match says.
 func (a *Admin) handleMatchSetVolume(w http.ResponseWriter, r *http.Request) {
-	if a.Match == nil {
+	if a.matcher() == nil {
 		http.Error(w, "matching is disabled: set localcv_db_path", http.StatusPreconditionFailed)
 		return
 	}
@@ -357,7 +358,7 @@ func (a *Admin) handleMatchSetVolume(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unknown source", http.StatusBadRequest)
 		return
 	}
-	if source == store.SourceGCD && !a.Match.HasGCD() {
+	if source == store.SourceGCD && !a.matcher().HasGCD() {
 		http.Error(w, "gcd pick refused: gcd_db_path is not configured", http.StatusInternalServerError)
 		return
 	}
@@ -379,7 +380,7 @@ func (a *Admin) setVolume(ctx context.Context, id, source, vol string) error {
 	if source != store.SourceComicVine && source != store.SourceGCD {
 		return ErrBadSource
 	}
-	if source == store.SourceGCD && !a.Match.HasGCD() {
+	if source == store.SourceGCD && !a.matcher().HasGCD() {
 		return ErrBadSource
 	}
 	m, err := a.Store.GetSeriesMatch(id)
@@ -402,6 +403,12 @@ func (a *Admin) setVolume(ctx context.Context, id, source, vol string) error {
 	if err != nil {
 		return err
 	}
+	if len(ims) > 0 && source == m.Source && vol != m.VolumeID {
+		// Those that are the volume's already stay as they are, some by hand.
+		if theirs := a.tiedTo(ims, source, vol); len(theirs) < len(ims) {
+			return a.rebind(ctx, id, source, vol, m, ims, theirs)
+		}
+	}
 	if len(ims) == 0 || source != m.Source {
 		// A cross-source pin invalidates the existing issue rows: the id
 		// spaces overlap, so a comicvine issue id is meaningless under a gcd
@@ -414,12 +421,60 @@ func (a *Admin) setVolume(ctx context.Context, id, source, vol string) error {
 				return err
 			}
 		}
-		return a.Match.Rematch(ctx, id, source, vol)
+		if err := a.matcher().Rematch(ctx, id, source, vol); err != nil {
+			return err
+		}
+		return a.Store.TouchSeries(id)
 	}
-	if err := a.Store.SetSeriesMatchVolume(id, source, vol, time.Now().UnixMilli()); err != nil {
+	if err := a.Store.SetSeriesMatchVolume(id, source, vol, match.MethodHumanVolume, time.Now().UnixMilli()); err != nil {
 		return err
 	}
-	return a.Match.Reverify(id)
+	if err := a.matcher().Reverify(id); err != nil {
+		return err
+	}
+	return a.Store.TouchSeries(id)
+}
+
+// tiedTo is which of the ties are to issues of a volume.
+func (a *Admin) tiedTo(ims []store.IssueMatch, source, vol string) []store.IssueMatch {
+	return slices.DeleteFunc(slices.Clone(ims), func(im store.IssueMatch) bool {
+		up, err := a.matcher().LookupIssue(im.Source, im.UpstreamID)
+		return err != nil || im.Source != source || strconv.FormatInt(up.VolumeID, 10) != vol
+	})
+}
+
+// rebind ties a series' comics to the issues of another volume than they were tied
+// to, or they'd be given the old one's titles and dates. Those in keep stay. A
+// volume that has none of them leaves everything as it was.
+func (a *Admin) rebind(ctx context.Context, id, source, vol string, before *store.SeriesMatch, ims, keep []store.IssueMatch) error {
+	err := a.bindAnew(ctx, id, source, vol)
+	for _, im := range keep {
+		if err == nil {
+			err = a.Store.ReplaceIssueMatch(im)
+		}
+	}
+	if err == nil && len(keep) > 0 {
+		err = a.matcher().Reverify(id)
+	}
+	if err == nil {
+		err = a.pickTook(id, source, vol)
+	}
+	if err != nil {
+		if err := a.Store.RestoreSeriesMatch(id, before, ims); err != nil {
+			log.Printf("match: put back %s: %v", id, err)
+		}
+		return err
+	}
+	return a.Store.TouchSeries(id)
+}
+
+// bindAnew takes a series' ties off and ties its comics to a volume's issues.
+func (a *Admin) bindAnew(ctx context.Context, id, source, vol string) error {
+	if err := a.Store.RestoreSeriesMatch(id, &store.SeriesMatch{Source: source,
+		State: store.MatchStateNoMatch, Candidates: "[]", Penalties: "{}", UpdatedAt: time.Now().UnixMilli()}, nil); err != nil {
+		return err
+	}
+	return a.matcher().Rematch(ctx, id, source, vol)
 }
 
 // handleMatchMarkCollection is the manual counterpart to the runner's
@@ -482,7 +537,10 @@ func (a *Admin) markCollection(id string) error {
 	if len(ims) == 0 {
 		return ErrNoIssueMatches
 	}
-	return a.Store.UpdateSeriesMatchReview(id, "", store.MatchStateCollection, "{}", time.Now().UnixMilli())
+	if err := a.Store.UpdateSeriesMatchReview(id, "", store.MatchStateCollection, "{}", time.Now().UnixMilli()); err != nil {
+		return err
+	}
+	return a.Store.TouchSeries(id)
 }
 
 // decodeRepinVolume splits the picker's "<source>:<id>" value. The two dumps'
@@ -508,7 +566,7 @@ func decodeRepinVolume(raw, fallbackSource string) (source, volumeID string, ok 
 // template only offers same-number issues in the series' chosen volume), then
 // recomputes the series' penalties/state.
 func (a *Admin) handleMatchRepin(w http.ResponseWriter, r *http.Request) {
-	if a.Match == nil {
+	if a.matcher() == nil {
 		http.Error(w, "matching is disabled: set localcv_db_path", http.StatusPreconditionFailed)
 		return
 	}
@@ -531,7 +589,7 @@ func (a *Admin) handleMatchRepin(w http.ResponseWriter, r *http.Request) {
 
 // repin rebinds one issue to a chosen upstream issue (upstreamID), or, when
 // repinVolume is set, to the issue in that "<source>:<id>" volume matching the
-// file's number, then rescores the series. Needs a.Match.
+// file's number, then rescores the series. Needs a.matcher().
 func (a *Admin) repin(seriesID, issueID, upstreamID, repinVolume string) error {
 	if upstreamID == "" && repinVolume == "" {
 		return ErrRepinTarget
@@ -571,19 +629,22 @@ func (a *Admin) repin(seriesID, issueID, upstreamID, repinVolume string) error {
 		// collected edition as a one-issue volume numbered 1, so a file
 		// numbered 5 never matches by number into the volume that actually
 		// holds it. With exactly one issue there is nothing to disambiguate.
-		target, err := a.Match.LookupIssueInVolume(src, volID, number)
+		target, err := a.matcher().LookupIssueInVolume(src, volID, number)
 		if err != nil {
-			target, err = a.Match.SoleIssueInVolume(src, volID)
+			target, err = a.matcher().SoleIssueInVolume(src, volID)
 		}
 		if err != nil {
 			return notInVolumeError{volume: volID, number: number}
 		}
 		upstreamID, m.Source = strconv.FormatInt(target.IssueID, 10), src
 	}
-	if err := a.Match.RepinIssue(issueID, m.Source, upstreamID); err != nil {
+	if err := a.matcher().RepinIssue(issueID, m.Source, upstreamID); err != nil {
 		return err
 	}
-	return a.Match.Reverify(seriesID)
+	if err := a.matcher().Reverify(seriesID); err != nil {
+		return err
+	}
+	return a.Store.TouchSeries(seriesID)
 }
 
 func (a *Admin) handleMatchDontMatch(w http.ResponseWriter, r *http.Request) {
@@ -592,7 +653,11 @@ func (a *Admin) handleMatchDontMatch(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "series_id required", http.StatusBadRequest)
 		return
 	}
-	if err := a.Store.SetDontMatch(id, true); err != nil {
+	err := a.Store.SetDontMatch(id, true)
+	if err == nil {
+		err = a.Store.TouchSeries(id)
+	}
+	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -627,7 +692,10 @@ func (a *Admin) unconfirm(seriesID string) error {
 	if err := a.Store.ClearMatchDetails(seriesID); err != nil {
 		return err
 	}
-	return a.toGuess(*m)
+	if err := a.toGuess(*m); err != nil {
+		return err
+	}
+	return a.Store.TouchSeries(seriesID)
 }
 
 // deriveUnconfirmState re-derives which queue an unconfirmed series should
@@ -677,10 +745,10 @@ func (a *Admin) confirmBy(seriesID, by string) error {
 	if m.VolumeID == "" && m.State != store.MatchStateCollection {
 		return fmt.Errorf("cannot confirm %s: %w — use Don't match to exclude it", seriesID, ErrNoVolume)
 	}
-	if a.Match == nil { // it would be matched without a title, date or writer
+	if a.matcher() == nil { // it would be matched without a title, date or writer
 		return fmt.Errorf("cannot confirm %s: %w", seriesID, match.ErrDataFile)
 	}
-	if err := a.Match.Apply(seriesID); err != nil {
+	if err := a.matcher().Apply(seriesID); err != nil {
 		return err
 	}
 	if err := a.Store.ConfirmSeriesMatchBy(seriesID, by, time.Now().UnixMilli()); err != nil {
@@ -693,7 +761,7 @@ func (a *Admin) confirmBy(seriesID, by string) error {
 	} else if err := a.Store.EnqueueWriteback(ids...); err != nil {
 		log.Printf("writeback enqueue %s: %v", seriesID, err)
 	}
-	return nil
+	return a.Store.TouchSeries(seriesID)
 }
 
 // handleMatchWriteback enqueues a writeback job for every confirmed series'
@@ -715,13 +783,13 @@ func (a *Admin) handleMatchWriteback(w http.ResponseWriter, r *http.Request) {
 // enqueueWriteback re-applies series confirmed before the backfills existed,
 // then queues every confirmed series' issues. Returns the rows queued.
 func (a *Admin) enqueueWriteback() (int, error) {
-	if a.Match != nil {
+	if a.matcher() != nil {
 		ids, err := a.Store.ConfirmedSeriesMissingVolumeName()
 		if err != nil {
 			return 0, err
 		}
 		for _, id := range ids {
-			if err := a.Match.Apply(id); err != nil {
+			if err := a.matcher().Apply(id); err != nil {
 				log.Printf("writeback backfill: apply %s: %v", id, err)
 			}
 		}
@@ -731,7 +799,7 @@ func (a *Admin) enqueueWriteback() (int, error) {
 			return 0, err
 		}
 		for _, id := range creatorIDs {
-			if err := a.Match.Apply(id); err != nil {
+			if err := a.matcher().Apply(id); err != nil {
 				log.Printf("writeback backfill: apply (creator ids) %s: %v", id, err)
 			}
 		}
@@ -905,9 +973,9 @@ func (a *Admin) buildMatchSeriesDetail(id string) (*MatchSeriesDetailData, error
 			LocalCoverURL: "/comics/" + pathEscape(iss.ID) + "/cover",
 			Method:        methodByIssue[iss.ID],
 		}
-		if up, ok := upstreamByIssue[iss.ID]; ok && a.Match != nil {
+		if up, ok := upstreamByIssue[iss.ID]; ok && a.matcher() != nil {
 			src := sourceByIssue[iss.ID]
-			if cvIssue, lookupErr := a.Match.LookupIssue(src, up); lookupErr == nil {
+			if cvIssue, lookupErr := a.matcher().LookupIssue(src, up); lookupErr == nil {
 				row.HasCV = true
 				row.CVNumber = cvIssue.IssueNumber
 				row.CVTitle = cvIssue.IssueName
@@ -935,8 +1003,8 @@ func (a *Admin) buildMatchSeriesDetail(id string) (*MatchSeriesDetailData, error
 		}
 		// Offer a re-pin target for rows that are unmatched or matched into
 		// another volume, when the chosen volume has this local number.
-		if a.Match != nil && m.VolumeID != "" && iss.Number != "" && (!row.HasCV || row.OtherVolume) {
-			if target, err := a.Match.LookupIssueInVolume(m.Source, m.VolumeID, iss.Number); err == nil {
+		if a.matcher() != nil && m.VolumeID != "" && iss.Number != "" && (!row.HasCV || row.OtherVolume) {
+			if target, err := a.matcher().LookupIssueInVolume(m.Source, m.VolumeID, iss.Number); err == nil {
 				row.RepinID = strconv.FormatInt(target.IssueID, 10)
 				row.RepinNumber = target.IssueNumber
 			}
@@ -982,10 +1050,10 @@ func (a *Admin) handleMatchSeriesDetail(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	applyIssueCap(content, r.URL.Query().Get("all") == "1")
-	content.Searchable = a.Match != nil
-	if q := strings.TrimSpace(r.URL.Query().Get("q")); q != "" && a.Match != nil {
+	content.Searchable = a.matcher() != nil
+	if q := strings.TrimSpace(r.URL.Query().Get("q")); q != "" && a.matcher() != nil {
 		content.Query = q
-		vols, err := a.Match.SearchVolumes(q, 25, nil)
+		vols, _, err := a.dataSearch(q, nil)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return

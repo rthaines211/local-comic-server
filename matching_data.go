@@ -1,0 +1,136 @@
+package main
+
+import (
+	"context"
+	"log"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/rthaines211/gutter-server/arcsync"
+	"github.com/rthaines211/gutter-server/comicvine"
+	"github.com/rthaines211/gutter-server/config"
+	"github.com/rthaines211/gutter-server/creators"
+	"github.com/rthaines211/gutter-server/match"
+	"github.com/rthaines211/gutter-server/match/gcd"
+	"github.com/rthaines211/gutter-server/match/localcv"
+	"github.com/rthaines211/gutter-server/metron"
+	"github.com/rthaines211/gutter-server/server"
+	"github.com/rthaines211/gutter-server/store"
+)
+
+// matchingData is the matching data file and all that reads it.
+type matchingData struct {
+	cfg  *config.Config
+	db   *store.Store
+	srv  *server.Server
+	vine *comicvine.Client
+
+	mu     sync.Mutex
+	cv     *localcv.DB
+	index  *creators.Index
+	closed []func() // what to do at the end, the last first
+}
+
+func (d *matchingData) close() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for i := len(d.closed) - 1; i >= 0; i-- {
+		d.closed[i]()
+	}
+}
+
+// open opens the file and starts what works with it.
+func (d *matchingData) open() (*match.Runner, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	cvDB, err := localcv.Open(d.cfg.LocalCVDBPath)
+	if err != nil {
+		return nil, err
+	}
+	d.cv = cvDB
+	d.closed = append(d.closed, func() { cvDB.Close() })
+	d.openIndex()
+
+	cvRebuilder := arcsync.NewCVRebuilder(d.db, cvDB)
+	if d.vine != nil {
+		cvRebuilder.SetDescriptionSource(d.vine)
+	}
+	cvRebuilder.Start()
+	d.closed = append(d.closed, cvRebuilder.Stop)
+	log.Printf("arcsync: comicvine arc rebuilder started")
+
+	runner := match.NewRunner(d.db, cvDB, d.cfg.Snapshot().ComicDirs, func() int64 { return time.Now().UnixMilli() })
+	if d.vine != nil {
+		runner.SetLive(d.vine)
+		log.Printf("match: enabled (%s) with live ComicVine fill", d.cfg.LocalCVDBPath)
+	} else {
+		log.Printf("match: enabled (%s), live fill off (no comicvine_api_key)", d.cfg.LocalCVDBPath)
+	}
+
+	if d.cfg.MetronUser != "" && d.cfg.MetronPass != "" {
+		metronCacheDir := filepath.Join(filepath.Dir(d.cfg.CoverDir), "metron_cache")
+		if err := os.MkdirAll(metronCacheDir, 0755); err != nil {
+			log.Printf("metron: disabled (cache dir: %v)", err)
+		} else {
+			runner.SetMetron(metron.New(d.cfg.MetronUser, d.cfg.MetronPass, metronCacheDir))
+			log.Printf("metron: fallback enabled (cache: %s)", metronCacheDir)
+		}
+	} else {
+		log.Printf("metron: disabled (no metron_user/metron_pass)")
+	}
+
+	if d.cfg.GCDDBPath != "" {
+		gcdDB, err := gcd.Open(d.cfg.GCDDBPath)
+		if err != nil {
+			log.Printf("gcd: disabled (opening %s: %v)", d.cfg.GCDDBPath, err)
+		} else {
+			d.closed = append(d.closed, func() { gcdDB.Close() })
+			runner.SetGCD(gcdDB)
+			log.Printf("gcd: fallback enabled (%s)", d.cfg.GCDDBPath)
+		}
+	} else {
+		log.Printf("gcd: disabled (gcd_db_path not set)")
+	}
+	return runner, nil
+}
+
+// openIndex opens the index of who made what, and builds it in the background. The
+// caller has mu.
+func (d *matchingData) openIndex() {
+	x, err := creators.OpenIndex(filepath.Join(filepath.Dir(d.cfg.LocalCVDBPath), "creators_index.db"), d.cfg.LocalCVDBPath)
+	if err != nil {
+		log.Printf("creators: index disabled (opening: %v)", err)
+		return
+	}
+	d.index = x
+	d.closed = append(d.closed, func() { x.Close() })
+	d.srv.SetCreators(x)
+	go func() {
+		if err := x.Build(context.Background()); err != nil {
+			log.Printf("creators: index build failed: %v", err)
+		}
+	}()
+	log.Printf("creators: index build started")
+}
+
+// reopen takes up another file at the path of the one that is open.
+func (d *matchingData) reopen() error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if err := d.cv.Reopen(); err != nil {
+		return err
+	}
+	if d.index == nil {
+		d.openIndex()
+		return nil
+	}
+	x := d.index
+	go func() {
+		if err := x.Reload(context.Background()); err != nil {
+			log.Printf("creators: index build failed: %v", err)
+		}
+	}()
+	return nil
+}

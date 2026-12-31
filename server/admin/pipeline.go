@@ -38,7 +38,7 @@ func waitFor(ctx context.Context, try func() bool, d time.Duration) bool {
 // auto-confirm when the rule allows, enrich, queue writeback, organize.
 // One run row records what happened. Safe to call when nothing is pending.
 func (a *Admin) RunPipeline(ctx context.Context) error {
-	if a.Match == nil {
+	if a.matcher() == nil {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, pipelineRunCap)
@@ -119,7 +119,7 @@ func (a *Admin) RunPipeline(ctx context.Context) error {
 				continue
 			}
 			organize, before := false, len(run.Events)
-			_ = a.Match.Alone(ctx, func(ctx context.Context) error {
+			_ = a.matcher().Alone(ctx, func(ctx context.Context) error {
 				run.Events = run.Events[:before] // of a try that a person's decision broke off
 				organize = a.pipelineMatch(ctx, s, event)
 				return ctx.Err()
@@ -184,7 +184,7 @@ func (a *Admin) pipelineMatch(ctx context.Context, s *store.Series, event func(*
 	}
 
 	if m != nil && m.State == store.MatchStateConfirmed {
-		fr, err := a.Match.FillConfirmed(ctx, *s)
+		fr, err := a.matcher().FillConfirmed(ctx, *s)
 		if err != nil {
 			event(s, id, "error", "fill: "+err.Error())
 			return false
@@ -196,7 +196,7 @@ func (a *Admin) pipelineMatch(ctx context.Context, s *store.Series, event func(*
 			event(s, id, "misfiled", fmt.Sprintf("%s → volume %s", mf.Filename, mf.VolumeID))
 		}
 		if len(fr.Bound) > 0 {
-			if err := a.Match.Apply(id); err != nil {
+			if err := a.matcher().Apply(id); err != nil {
 				event(s, id, "error", "apply: "+err.Error())
 				return false
 			}
@@ -208,7 +208,7 @@ func (a *Admin) pipelineMatch(ctx context.Context, s *store.Series, event func(*
 		return true
 	}
 
-	if _, _, err := a.Match.MatchSeries(ctx, *s); err != nil {
+	if _, _, err := a.matcher().MatchSeries(ctx, *s); err != nil {
 		event(s, id, "error", "match: "+err.Error())
 		return false
 	}

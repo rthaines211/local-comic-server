@@ -46,6 +46,43 @@ func rereadUnusualNumbers(db *sql.DB) error {
 	return err
 }
 
+// rereadVolumeIssues does it for comics that were taken for books: "Batman Vol. 3
+// Issue 12" had the number 3 and the format of a collected edition.
+func rereadVolumeIssues(db *sql.DB) error {
+	if err := reread(db, func(number, filename, _ string) bool {
+		volume, was := parse.WasTakenForBook(filename)
+		return was && number == volume
+	}); err != nil {
+		return err
+	}
+	rows, err := db.Query(`SELECT i.id, i.filename FROM issues i LEFT JOIN issue_enrichment e ON e.issue_id = i.id
+		WHERE i.format = 'tpb' AND COALESCE(e.manual_fields, '') NOT LIKE '%"format"%'`)
+	if err != nil {
+		return err
+	}
+	var ids []string
+	for rows.Next() {
+		var id, filename string
+		if err := rows.Scan(&id, &filename); err != nil {
+			rows.Close()
+			return err
+		}
+		if _, was := parse.WasTakenForBook(filename); was {
+			ids = append(ids, id)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if _, err := db.Exec(`UPDATE issues SET format = '' WHERE id = ?`, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // reread gives the comics whose number wrong picks the one in their name now.
 func reread(db *sql.DB, wrong func(number, filename, title string) bool) error {
 	tx, err := db.Begin()

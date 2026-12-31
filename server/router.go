@@ -31,17 +31,18 @@ type Server struct {
 	Changes      *ChangeWatch   // nil: nobody tells of changes in the comics folders
 	// UseFolders serves other comics folders from now on; nil when the Mac app
 	// didn't start this. AppKey is what the app says to be let in.
-	UseFolders func(FolderChange) error
-	AppKey     string
-	Enrichment *enrichment.Worker
-	Details    *DetailsReader  // nil in tests
-	Creators   *creators.Index // nil when localcv isn't configured
-	ocrRunner  ocr.PageOCR
-	guesses    *guessGuard // wrong passwords, by device
-	detectOnce sync.Once
-	detectReg  *detectRegistry
-	remoteOnce sync.Once
-	remoteHubV *remoteHub
+	UseFolders   func(FolderChange) error
+	AppKey       string
+	Enrichment   *enrichment.Worker
+	Details      *DetailsReader                 // nil in tests
+	Creators     *creators.Index                // nil when localcv isn't configured
+	lateCreators atomic.Pointer[creators.Index] // SetCreators
+	ocrRunner    ocr.PageOCR
+	guesses      *guessGuard // wrong passwords, by device
+	detectOnce   sync.Once
+	detectReg    *detectRegistry
+	remoteOnce   sync.Once
+	remoteHubV   *remoteHub
 
 	// PushSecret gates /devices; "" means push is off and they 404.
 	PushSecret string

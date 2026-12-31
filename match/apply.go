@@ -341,7 +341,10 @@ func (r *Runner) mergeSecondaryEnrichment(seriesID string) error {
 	if err != nil {
 		return nil
 	}
-	folder := parse.ParseFolder(store.SeriesFolderName(series))
+	folder, err := r.st.MatchFolder(series)
+	if err != nil {
+		return nil
+	}
 	comics, err := r.st.ListIssues(seriesID)
 	if err != nil {
 		return nil

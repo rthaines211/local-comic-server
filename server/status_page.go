@@ -32,7 +32,7 @@ func (s *Server) HandleStatusPage(w http.ResponseWriter, r *http.Request) {
 		if s.Admin.ScanState != nil {
 			snap = s.Admin.ScanState.Snapshot()
 		}
-		match = s.Admin.Match != nil
+		match = s.Admin.MatchesFromFile()
 	}
 	count, tucked := 0, 0
 	var notices []store.Notice

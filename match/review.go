@@ -87,7 +87,10 @@ func (r *Runner) Reverify(seriesID string) error {
 	if err := r.st.NameFromFiles(&called); err != nil {
 		return err
 	}
-	folder := parse.ParseFolder(store.SeriesFolderName(&called))
+	folder, err := r.st.MatchFolder(&called)
+	if err != nil {
+		return err
+	}
 	title := seriesTitle(called, issues)
 	stateVote := map[string]int{}
 	volumeVotes := map[string]int{}
@@ -145,6 +148,11 @@ func (r *Runner) Reverify(seriesID string) error {
 	volumeID := m.VolumeID
 	if volumeID == "" {
 		volumeID = majority
+	}
+
+	if msg := r.yearOff(folder, m.Method, m.Source, volumeID); msg != "" && state == store.MatchStateHighConfidence {
+		penalties["year"] = msg
+		state = store.MatchStateAmbiguous
 	}
 
 	penJSON, _ := json.Marshal(penalties)
