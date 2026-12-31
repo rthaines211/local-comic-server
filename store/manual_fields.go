@@ -45,6 +45,12 @@ func markManual(tx *sql.Tx, table, keyCol, id string, cols ...string) error {
 	return err
 }
 
+// notTyped is whether nobody typed col, not even emptied it, of the comic in a
+// statement on issues.
+func notTyped(col string) string {
+	return `NOT EXISTS (SELECT 1 FROM issue_enrichment e WHERE e.issue_id = issues.id AND e.manual_fields LIKE '%"` + col + `"%')`
+}
+
 // YearTyped is whether someone typed the year a series began.
 func (s *Store) YearTyped(seriesID string) (bool, error) {
 	var typed bool

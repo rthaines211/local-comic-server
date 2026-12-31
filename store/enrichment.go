@@ -41,6 +41,7 @@ type IssueEnrichment struct {
 	PageCount  float64
 	Characters string // JSON: [{"name":…}], "[]" when empty
 	EnrichedAt int64
+	FilePages  int // pages in the comic's file, only from ListIssueDetails
 }
 
 type EnrichmentState struct {
