@@ -97,11 +97,30 @@ func (r *responseRecorder) Flush() {
 // recorder (SSE clears its write deadline that way).
 func (r *responseRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
 
+// statusChecks are what an open window or the Mac app asks every few seconds.
+// Logged, they pushed everything else out within minutes.
+var statusChecks = map[string]bool{
+	"/healthz":                true,
+	"/library/refresh/status": true,
+	"/enrichment/status":      true,
+	"/devices/seen":           true,
+	"/now":                    true,
+}
+
+// routine says that a request is a status check that went as it should. One that
+// fails is news.
+func routine(r *http.Request, status int) bool {
+	return r.Method == http.MethodGet && status < 400 && statusChecks[r.URL.Path]
+}
+
 func (rl *RequestLog) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		rec := &responseRecorder{ResponseWriter: w, status: 200}
 		next.ServeHTTP(rec, r)
+		if routine(r, rec.status) {
+			return
+		}
 		dur := time.Since(start)
 		reqLogger.Printf("%s %s %d %s", r.Method, r.URL.Path, rec.status, dur.Round(time.Millisecond))
 		rl.Add(LogEntry{
