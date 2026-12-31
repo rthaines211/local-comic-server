@@ -184,6 +184,7 @@ func (s *Server) routes() []route {
 		{"POST /remote/state", s.HandleRemoteState},
 		// Push notifications (iOS app device tokens)
 		{"GET /devices/seen", s.HandleSeenDevices},
+		{"GET /now", s.HandleNow},
 		{"POST /devices", s.HandleRegisterDevice},
 		{"DELETE /devices/{token}", s.HandleDeleteDevice},
 		// Creators (writer/artist/cover-artist pages)

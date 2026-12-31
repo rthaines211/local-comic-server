@@ -2,6 +2,7 @@ package archive
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -19,6 +20,8 @@ type cbrPage struct {
 	name    string
 	data    []byte
 	damaged bool // data is empty, or has a flaw
+
+	tooLarge bool
 }
 
 func openCBR(path string) (*CBRReader, error) {
@@ -26,12 +29,12 @@ func openCBR(path string) (*CBRReader, error) {
 	var found details
 	n, damaged, cut, err := walkPages(path, func(name string, info bool, write func(io.Writer) error) error {
 		var data bytes.Buffer
-		err := write(&data)
+		err := write(&pageLimit{w: &data})
 		if err != nil && !showsStill(data.Bytes(), err) {
-			data.Reset()
+			data = bytes.Buffer{}
 		}
 		if !info {
-			r.pages = append(r.pages, cbrPage{name: name, data: data.Bytes()})
+			r.pages = append(r.pages, cbrPage{name: name, data: data.Bytes(), tooLarge: errors.Is(err, ErrTooLarge)})
 		} else if err == nil {
 			found.set(name, data.Bytes())
 		}
@@ -80,12 +83,14 @@ func (r *CBRReader) PageAt(index int) (io.ReadCloser, string, error) {
 		return nil, "", fmt.Errorf("page index %d out of range (0-%d)", index, len(r.pages)-1)
 	}
 	page := r.pages[index]
+	if page.tooLarge {
+		return nil, "", fmt.Errorf("reading page %d: %w", index, ErrTooLarge)
+	}
 	if len(page.data) == 0 {
 		return nil, "", fmt.Errorf("page %d: %w", index, errDamagedPage)
 	}
-	ext := strings.ToLower(filepath.Ext(page.name))
-	contentType := imageExts[ext]
-	return io.NopCloser(bytes.NewReader(page.data)), contentType, nil
+	rc, contentType := servePage(page.data, imageExts[strings.ToLower(filepath.Ext(page.name))])
+	return rc, contentType, nil
 }
 
 func (r *CBRReader) ComicInfoXML() []byte { return r.comicXML }

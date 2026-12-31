@@ -1,25 +1,13 @@
 package archive
 
 import (
-	"bytes"
-	"compress/gzip"
-	"context"
 	_ "embed"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"image"
 	"image/color"
-	"io"
-	"log"
 	"math"
-	"path/filepath"
-	"sync"
-
-	"github.com/tetratelabs/wazero"
-	"github.com/tetratelabs/wazero/api"
-	"github.com/tetratelabs/wazero/experimental"
-	"github.com/tetratelabs/wazero/imports/wasi_snapshot_preview1"
 )
 
 // AVIF pages go to the reader as they are: an iPad, a Mac and a browser show
@@ -36,58 +24,9 @@ import (
 //go:embed avif/avif.wasm.gz
 var avifWasm []byte
 
-const (
-	avifAtOnce      = 2    // each can take a few hundred MB for a moment
-	avifMemoryPages = 8192 // 64 KiB each: 512 MiB
-)
-
 var errAVIF = errors.New("can't read this AVIF picture")
 
-type avifEngine struct {
-	rt  wazero.Runtime
-	mod wazero.CompiledModule
-}
-
-var avifSlots = make(chan struct{}, avifAtOnce)
-
-// The first use compiles the decoder, which takes a moment, and keeps it in the
-// cache folder.
-var avifEngineOnce = sync.OnceValues(func() (*avifEngine, error) {
-	ctx := context.Background()
-	rc := wazero.NewRuntimeConfig()
-	if !pdfJITAllowed() {
-		log.Print("avif: machine code not allowed here, making covers the slow way")
-		rc = wazero.NewRuntimeConfigInterpreter()
-	}
-	rc = rc.
-		WithCoreFeatures(api.CoreFeaturesV2 | experimental.CoreFeaturesThreads).
-		WithMemoryLimitPages(avifMemoryPages)
-	if cbrCacheDir != "" {
-		// The evictor only removes folders with an .extracted marker.
-		if c, err := wazero.NewCompilationCacheWithDir(filepath.Join(cbrCacheDir, "avif")); err == nil {
-			rc = rc.WithCompilationCache(c)
-		} else {
-			log.Printf("avif: no compile cache: %v", err)
-		}
-	}
-	zr, err := gzip.NewReader(bytes.NewReader(avifWasm))
-	if err != nil {
-		return nil, err
-	}
-	code, err := io.ReadAll(zr)
-	if err != nil {
-		return nil, err
-	}
-	rt := wazero.NewRuntimeWithConfig(ctx, rc)
-	if _, err := wasi_snapshot_preview1.Instantiate(ctx, rt); err != nil {
-		return nil, err
-	}
-	mod, err := rt.CompileModule(ctx, code)
-	if err != nil {
-		return nil, err
-	}
-	return &avifEngine{rt, mod}, nil
-})
+var avifDecoder = newWasmDecoder("avif", avifWasm)
 
 // readAVIF returns the size of the AVIF picture in data, and the picture itself
 // unless sizeOnly.
@@ -98,33 +37,14 @@ func readAVIF(data []byte, sizeOnly bool) (img image.Image, cfg image.Config, er
 	if len(data) == 0 {
 		return nil, cfg, errAVIF
 	}
-	e, err := avifEngineOnce()
+	m, err := avifDecoder.start()
 	if err != nil {
-		return nil, cfg, fmt.Errorf("starting the avif decoder: %w", err)
+		return nil, cfg, err
 	}
-	avifSlots <- struct{}{}
-	defer func() { <-avifSlots }()
+	defer m.close()
+	mem := m.mem
 
-	// A new instance for each picture, with memory of its own, so that a
-	// damaged one leaves nothing behind.
-	ctx := context.Background()
-	m, err := e.rt.InstantiateModule(ctx, e.mod, wazero.NewModuleConfig().WithName("").WithStartFunctions("_initialize"))
-	if err != nil {
-		return nil, cfg, fmt.Errorf("starting the avif decoder: %w", err)
-	}
-	defer m.Close(ctx)
-	mem := m.Memory()
-
-	alloc := func(n uint64) (uint32, error) {
-		if n > avifMemoryPages<<16 {
-			return 0, fmt.Errorf("%w: too large", errAVIF)
-		}
-		r, err := m.ExportedFunction("malloc").Call(ctx, n)
-		if err != nil || uint32(r[0]) == 0 {
-			return 0, fmt.Errorf("%w: too large", errAVIF)
-		}
-		return uint32(r[0]), nil
-	}
+	alloc := func(n uint64) (uint32, error) { return m.alloc(n, errAVIF) }
 	in, err := alloc(uint64(len(data)))
 	if err != nil {
 		return nil, cfg, err
@@ -140,7 +60,7 @@ func readAVIF(data []byte, sizeOnly bool) (img image.Image, cfg image.Config, er
 		return nil, cfg, errAVIF
 	}
 	decode := func(sizeOnly, out uint32) error {
-		r, err := m.ExportedFunction("decode").Call(ctx, uint64(in), uint64(len(data)), uint64(sizeOnly), 0,
+		r, err := m.decode(uint64(in), uint64(len(data)), uint64(sizeOnly), 0,
 			uint64(facts), uint64(facts+4), uint64(facts+8), uint64(facts+12), uint64(shown), uint64(out))
 		if err != nil {
 			return fmt.Errorf("%w: %v", errAVIF, err)
@@ -196,26 +116,4 @@ func readAVIF(data []byte, sizeOnly bool) (img image.Image, cfg image.Config, er
 	img8 := image.NewRGBA(bounds)
 	copy(img8.Pix, px)
 	return img8, cfg, nil
-}
-
-func init() {
-	decode := func(r io.Reader) (image.Image, error) {
-		data, err := io.ReadAll(r)
-		if err != nil {
-			return nil, err
-		}
-		img, _, err := readAVIF(data, false)
-		return img, err
-	}
-	config := func(r io.Reader) (image.Config, error) {
-		data, err := io.ReadAll(r)
-		if err != nil {
-			return image.Config{}, err
-		}
-		_, cfg, err := readAVIF(data, true)
-		return cfg, err
-	}
-	for _, brand := range []string{"avif", "avis", "mif1"} { // mif1: any picture kept this way, AVIF or HEIC
-		image.RegisterFormat("avif", "????ftyp"+brand, decode, config)
-	}
 }

@@ -78,6 +78,7 @@ func (s *Server) HandlePageThumbnail(w http.ResponseWriter, r *http.Request) {
 
 	data, err := thumbnail(rc)
 	if err != nil {
+		log.Printf("no preview of page %d of %s: %v", num, absPath, err)
 		writeJSONError(w, http.StatusUnprocessableEntity, "page is not a decodable image")
 		return
 	}

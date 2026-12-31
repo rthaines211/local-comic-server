@@ -16,19 +16,7 @@ type CBZReader struct {
 	pages    []*zip.File
 	comicXML []byte
 	types    map[*zip.File]string // for pages whose name doesn't say; see OpenEPUB
-}
-
-var imageExts = map[string]string{
-	".jpg":  "image/jpeg",
-	".jpeg": "image/jpeg",
-	".png":  "image/png",
-	".gif":  "image/gif",
-	".webp": "image/webp",
-	".avif": "image/avif",
-}
-
-func isImageName(name string) bool {
-	return imageExts[strings.ToLower(filepath.Ext(name))] != ""
+	inner    []*zip.File          // the comics in it, when it is a pack of them; see pack.go
 }
 
 // isMacJunk reports whether an archive entry is one of the hidden files a Mac
@@ -43,6 +31,27 @@ func isMacJunk(name string) bool {
 		}
 	}
 	return len(parts) > 0 && strings.HasPrefix(parts[len(parts)-1], "._")
+}
+
+// zipPagesByContent finds the pages of a comic in which nothing is named like a
+// picture. Only then: beside named pages, such a file is something else.
+func zipPagesByContent(files []*zip.File) (pages []*zip.File) {
+	for _, f := range files {
+		if isMacJunk(f.Name) || isDetails(f.Name) || f.FileInfo().IsDir() {
+			continue
+		}
+		rc, err := f.Open()
+		if err != nil {
+			continue
+		}
+		head := make([]byte, pictureHead)
+		n, _ := io.ReadFull(rc, head)
+		rc.Close()
+		if pictureType(head[:n]) != "" {
+			pages = append(pages, f)
+		}
+	}
+	return pages
 }
 
 // OpenCBZ opens a CBZ file and returns a CBZReader. Of one that was cut off it
@@ -62,25 +71,35 @@ func OpenCBZ(path string) (*CBZReader, error) {
 		if isDetails(f.Name) {
 			rc, err := f.Open()
 			if err == nil {
-				data, _ := io.ReadAll(rc)
-				info.set(name, data)
+				var b bytes.Buffer
+				io.Copy(&limitedBuffer{&b}, rc)
+				info.set(name, b.Bytes())
 				rc.Close()
 			}
 			continue
 		}
 		if isImageName(name) {
 			r.pages = append(r.pages, f)
+		} else if isInnerComic(name) {
+			r.inner = append(r.inner, f)
 		}
 	}
 	r.comicXML = info.xml()
+	if len(r.pages) > len(r.inner) {
+		r.inner = nil // a comic with something extra
+	}
+	if len(r.pages) == 0 && len(r.inner) == 0 {
+		r.pages = zipPagesByContent(zr.File)
+	}
 	sort.Slice(r.pages, func(i, j int) bool {
 		return PageLess(r.pages[i].Name, r.pages[j].Name)
 	})
+	sort.SliceStable(r.inner, func(i, j int) bool { return PageLess(r.inner[i].Name, r.inner[j].Name) })
 	if len(r.pages) > 0 && r.pages[0].Flags&1 != 0 {
 		zr.Close()
 		return nil, fmt.Errorf("opening cbz: %w", ErrLocked)
 	}
-	if len(r.pages) == 0 && zr.lost != nil {
+	if len(r.pages) == 0 && len(r.inner) == 0 && zr.lost != nil {
 		zr.Close()
 		return nil, fmt.Errorf("opening cbz: %w", zr.lost)
 	}
@@ -117,12 +136,13 @@ func (r *CBZReader) PageAt(index int) (io.ReadCloser, string, error) {
 	if err != nil {
 		return nil, "", fmt.Errorf("opening page %d: %w", index, err)
 	}
-	data, err := io.ReadAll(rc)
+	data, err := readPage(rc, f.UncompressedSize64)
 	rc.Close()
 	if err != nil {
 		return nil, "", fmt.Errorf("reading page %d: %w", index, err)
 	}
-	return io.NopCloser(bytes.NewReader(data)), contentType, nil
+	page, contentType := servePage(data, contentType)
+	return page, contentType, nil
 }
 
 // OpenPage is PageAt for who needs only the start of a page: the rest isn't read
@@ -132,7 +152,11 @@ func (r *CBZReader) OpenPage(index int) (io.ReadCloser, error) {
 	if index < 0 || index >= len(r.pages) {
 		return nil, fmt.Errorf("page index %d out of range (0-%d)", index, len(r.pages)-1)
 	}
-	return r.pages[index].Open()
+	f := r.pages[index]
+	if f.UncompressedSize64 > uint64(maxPageBytes) {
+		return nil, fmt.Errorf("opening page %d: %w", index, ErrTooLarge)
+	}
+	return f.Open()
 }
 
 // ComicInfoXML returns the raw bytes of ComicInfo.xml if present, else of

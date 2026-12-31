@@ -344,9 +344,11 @@ func (b *epubBook) find(dir, href string) *zip.File {
 	return nil
 }
 
+var epubPictures = map[string]bool{".jpg": true, ".jpeg": true, ".png": true, ".gif": true, ".webp": true}
+
 // picture reports whether f is a picture that can be a page.
 func (b *epubBook) picture(f *zip.File) bool {
-	if ext := strings.ToLower(path.Ext(f.Name)); imageExts[ext] != "" && ext != ".avif" { // SpinRack's import has the same list
+	if ext := strings.ToLower(path.Ext(f.Name)); epubPictures[ext] { // SpinRack's import has the same list
 		return true
 	}
 	switch m := b.mime[f]; m {
@@ -648,7 +650,7 @@ func (b *epubBook) thumb(f *zip.File) []float64 {
 	rc := open()
 	cfg, _, err := image.DecodeConfig(rc)
 	rc.Close()
-	if err != nil || cfg.Width*cfg.Height > epubMaxCoverPixels {
+	if err != nil || float64(cfg.Width)*float64(cfg.Height) > epubMaxCoverPixels {
 		return nil
 	}
 	rc = open()

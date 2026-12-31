@@ -3,11 +3,13 @@ package archive
 import (
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -28,6 +30,9 @@ type ExtractedCBRReader struct {
 type extractState struct {
 	Cut     bool  // its end is missing
 	Damaged []int // pages that are empty or have a flaw
+
+	TooLarge []int    `json:",omitempty"` // those of them that are empty for that
+	Names    []string `json:",omitempty"` // of a pack's pages, for the chapters
 }
 
 type extractedPage struct {
@@ -161,6 +166,10 @@ func sanitizeName(name string) string {
 	return name
 }
 
+// unnamedPage is the ending of an unpacked page whose name doesn't end as a
+// picture's. What else is in the name can be anything.
+const unnamedPage = ".page"
+
 // extractCBRToDisk extracts all image pages and ComicInfo.xml from a CBR archive.
 //
 // It streams each entry straight from the archive to disk, one at a time, so peak
@@ -177,6 +186,7 @@ func extractCBRToDisk(archivePath, extractDir, stamp string) error {
 	type rawPage struct {
 		name, tmp string
 		damaged   bool
+		tooLarge  bool
 	}
 	var pages []rawPage
 	n, damaged, cut, err := walkPages(archivePath, func(name string, info bool, write func(io.Writer) error) error {
@@ -185,14 +195,24 @@ func extractCBRToDisk(archivePath, extractDir, stamp string) error {
 		case info && isMetronInfo(name):
 			dst = filepath.Join(extractDir, "metroninfo.xml")
 		case !info:
-			dst = filepath.Join(extractDir, fmt.Sprintf(".raw_%06d%s", len(pages), strings.ToLower(filepath.Ext(name))))
+			ext := strings.ToLower(filepath.Ext(name))
+			if imageExts[ext] == "" {
+				ext = unnamedPage
+			}
+			dst = filepath.Join(extractDir, fmt.Sprintf(".raw_%06d%s", len(pages), ext))
 			pages = append(pages, rawPage{name: name, tmp: dst})
 		}
 		f, err := os.Create(dst)
 		if err != nil {
 			return err
 		}
-		bad := write(f)
+		bad := write(&pageLimit{w: f})
+		if errors.Is(bad, ErrTooLarge) {
+			log.Printf("unpacking %s: %s: %v", filepath.Base(archivePath), name, bad)
+			if !info {
+				pages[len(pages)-1].tooLarge = true
+			}
+		}
 		start := make([]byte, 512)
 		if bad != nil {
 			n, _ := f.ReadAt(start, 0)
@@ -222,12 +242,20 @@ func extractCBRToDisk(archivePath, extractDir, stamp string) error {
 	state := extractState{Cut: cut}
 	sort.SliceStable(pages, func(i, j int) bool { return PageLess(pages[i].name, pages[j].name) })
 	for i, p := range pages {
-		final := filepath.Join(extractDir, fmt.Sprintf("page_%04d%s", i, strings.ToLower(filepath.Ext(p.name))))
+		final := filepath.Join(extractDir, fmt.Sprintf("page_%04d%s", i, filepath.Ext(p.tmp)))
 		if err := os.Rename(p.tmp, final); err != nil {
 			return fmt.Errorf("naming page %d: %w", i, err)
 		}
 		if p.damaged {
 			state.Damaged = append(state.Damaged, i)
+		}
+		if p.tooLarge {
+			state.TooLarge = append(state.TooLarge, i)
+		}
+	}
+	if isPack(archivePath) {
+		for _, p := range pages {
+			state.Names = append(state.Names, p.name)
 		}
 	}
 	if b, err := json.Marshal(state); err != nil {
@@ -273,8 +301,7 @@ func loadExtractedCBR(extractDir string) (*ExtractedCBRReader, error) {
 			continue
 		}
 
-		ext := filepath.Ext(lower)
-		if _, ok := imageExts[ext]; ok && strings.HasPrefix(lower, "page_") {
+		if strings.HasPrefix(lower, "page_") {
 			r.pages = append(r.pages, extractedPage{
 				path: filepath.Join(extractDir, name),
 				name: name,
@@ -286,6 +313,11 @@ func loadExtractedCBR(extractDir string) (*ExtractedCBRReader, error) {
 	sort.Slice(r.pages, func(i, j int) bool {
 		return PageLess(r.pages[i].name, r.pages[j].name)
 	})
+	if len(r.state.Names) == len(r.pages) {
+		for i, name := range r.state.Names {
+			r.pages[i].name = name
+		}
+	}
 
 	return r, nil
 }
@@ -310,16 +342,18 @@ func (r *ExtractedCBRReader) PageAt(index int) (io.ReadCloser, string, error) {
 	}
 	page := r.pages[index]
 	ext := strings.ToLower(filepath.Ext(page.name))
-	contentType := imageExts[ext]
-	f, err := os.Open(page.path)
+	data, err := os.ReadFile(page.path)
 	if err != nil {
 		return nil, "", fmt.Errorf("opening page %d: %w", index, err)
 	}
-	if fi, err := f.Stat(); err == nil && fi.Size() == 0 {
-		f.Close()
+	if slices.Contains(r.state.TooLarge, index) {
+		return nil, "", fmt.Errorf("reading page %d: %w", index, ErrTooLarge)
+	}
+	if len(data) == 0 {
 		return nil, "", fmt.Errorf("page %d: %w", index, errDamagedPage)
 	}
-	return f, contentType, nil
+	rc, contentType := servePage(data, imageExts[ext])
+	return rc, contentType, nil
 }
 
 func (r *ExtractedCBRReader) ComicInfoXML() []byte { return r.comicXML }
@@ -435,7 +469,7 @@ func dirSize(path string) int64 {
 // extractMarkerVersion starts the .extracted marker's content; the size and time
 // of the file follow. Bump it when the
 // extracted layout or page order changes so old extractions are redone.
-const extractMarkerVersion = "v7-metroninfo"
+const extractMarkerVersion = "v9-metroninfo"
 
 // extractionCurrent reports whether extractDir holds a finished extraction with
 // this stamp. Any other is removed so it can be redone cleanly.

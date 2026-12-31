@@ -403,6 +403,14 @@ func migrate(db *sql.DB) error {
 		first_seen INTEGER NOT NULL,
 		last_seen  INTEGER NOT NULL
 	);
+	-- What each device read last, for LCS's menu bar panel (store/device_reading.go).
+	CREATE TABLE IF NOT EXISTS device_reading (
+		device_id TEXT PRIMARY KEY,
+		comic_id  TEXT NOT NULL,
+		page      INTEGER NOT NULL,
+		total     INTEGER NOT NULL,
+		read_at   INTEGER NOT NULL
+	);
 	CREATE TABLE IF NOT EXISTS pipeline_runs (
 		id             INTEGER PRIMARY KEY AUTOINCREMENT,
 		started_at     INTEGER NOT NULL,
@@ -530,6 +538,13 @@ func migrate(db *sql.DB) error {
 	if _, err := db.Exec("ALTER TABLE issue_file_dates ADD COLUMN partial_pages TEXT NOT NULL DEFAULT ''"); err == nil {
 		if _, err := db.Exec(`UPDATE issue_file_dates SET problem = NULL
 			WHERE problem = 'damaged' OR issue_id IN (SELECT id FROM issues WHERE filename LIKE '%.cbr')`); err != nil {
+			return err
+		}
+	}
+	// Which comics are new (tracking.go). Those of a library from before stay 0,
+	// or an update would call all of them new.
+	if _, err := db.Exec("ALTER TABLE issues ADD COLUMN added_at INTEGER NOT NULL DEFAULT 0"); err == nil {
+		if _, err := db.Exec(startTracking + ` WHERE EXISTS (SELECT 1 FROM series)`); err != nil {
 			return err
 		}
 	}

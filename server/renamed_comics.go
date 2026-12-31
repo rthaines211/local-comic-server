@@ -54,12 +54,13 @@ func followRenames(st *store.Store, ids scanIDs, sizes fileSizes, entries []seri
 
 	touched, made = map[string]bool{}, map[string]bool{}
 	// ready makes sure that series id has a row: a comic needs a series to be
-	// in, and the scan fills it in later.
-	ready := func(id string, e seriesEntry) bool {
+	// in, and the scan fills it in later. Its comics were here before, in series
+	// from, so it is as old as that one.
+	ready := func(id string, e seriesEntry, from string) bool {
 		if rows[id] != nil || made[id] {
 			return true
 		}
-		if err := st.UpsertSeries(store.Series{ID: id, Name: store.SeriesName(e.name), FolderPath: e.dir, CreatedAt: oldestMtime(e)}); err != nil {
+		if err := st.UpsertSeries(store.Series{ID: id, Name: store.SeriesName(e.name), FolderPath: e.dir, CreatedAt: rows[from].CreatedAt}); err != nil {
 			log.Printf("scanner: making %s: %v", id, err)
 			return false
 		}
@@ -103,7 +104,7 @@ func followRenames(st *store.Store, ids scanIDs, sizes fileSizes, entries []seri
 				moves = append(moves, store.ComicMove{Old: iss.ID, New: f.id(), Filename: f.name, From: id, To: id, Root: iss.Root})
 			case iss.Filename == f.name && iss.ID != f.id():
 				// The file is where it was, and its library folder is another one.
-				if s := rows[seriesOf[iss.ID]]; !protected(s) && store.IssueDir(s.FolderPath, iss.ID, iss.Filename, iss.Root) == f.dir && ready(id, e) {
+				if s := rows[seriesOf[iss.ID]]; !protected(s) && store.IssueDir(s.FolderPath, iss.ID, iss.Filename, iss.Root) == f.dir && ready(id, e, s.ID) {
 					moves = append(moves, store.ComicMove{Old: iss.ID, New: f.id(), Filename: f.name, From: s.ID, To: id, Root: rootIn(id, e, f)})
 				}
 			}
@@ -113,7 +114,7 @@ func followRenames(st *store.Store, ids scanIDs, sizes fileSizes, entries []seri
 	for _, p := range pairBySize(gone, fresh, sizes, func(g, f int) bool { return goneFrom[g] == ids.of(entries[freshIn[f]]) }) {
 		iss, f, e := gone[p[0]], fresh[p[1]], entries[freshIn[p[1]]]
 		to := ids.of(e)
-		if !ready(to, e) {
+		if !ready(to, e, goneFrom[p[0]]) {
 			continue
 		}
 		moves = append(moves, store.ComicMove{Old: iss.ID, New: f.id(), Filename: f.name, From: goneFrom[p[0]], To: to, Root: rootIn(to, e, f)})

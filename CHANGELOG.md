@@ -4,12 +4,20 @@
 
 ### New
 
-- **Keep a folder out of the library.** Put a file named `.lcsignore` in it, and
-  the next scan leaves out that folder and all that is in it. Delete the file and
-  the series come back, for 30 days with their matches and reading places. See
-  [Scanning](docs/CONFIG.md#scanning).
-- **A scan reads each folder once**, where it read them twice. That helps most
-  with comics on a network share.
+- **More kinds of pages.** Comics scanned as JPEG XL, BMP, TIFF or HEIC open and
+  have covers. LCS sends those pages as JPEG, so every device shows them. HEIC,
+  and a few rare kinds of TIFF, are turned into JPEG only on a Mac.
+- **Pages with an odd name.** Pages ending in `.jfif` or `.jpe` count. When
+  nothing in a comic is named like a picture, LCS looks at what the files are.
+  Reading places and bookmarks move along when such pages were missing before.
+- **Packs of comics.** A CBZ with whole comics in it (CBZ, CBR, CB7 or CBT) opens
+  as one comic, with a chapter for each.
+- **Upright covers for scrolling comics.** The cover of a long strip is its top,
+  in the shape of a cover, and so is its page preview.
+- **Giant pictures can't use up the memory.** A page that unpacks to more than
+  256 MB isn't opened, and the other pages are. A picture that would take over
+  640 MB to decode gets no cover or preview; the page itself is still sent. One
+  picture 1 pixel wide and 60,000 tall could stop the server before.
 - **A damaged library file no longer stops LCS.** It checks the file at each
   start. When it is damaged, LCS goes back to its newest good copy, brings over
   the reading places it can still read from the damaged file, and scans again.
@@ -99,6 +107,15 @@
   drive came back as series from its recycle bin. LCS no longer looks into those
   bins, nor into the drives' system folders. A comic put back within 30 days has
   its match and reading place again.
+- **New means new to your library.** Series and issues now carry the day LCS
+  first saw them, not the age of the file, so an old comic you add today counts
+  as added today in "Recently added" and in smart lists. `/sync` and
+  `/library/{id}` give it for each issue as `added_at`. A first scan and the
+  library you already have stay in the order of their files, so nothing floods
+  in after the update. Renamed, moved and returning comics keep their day.
+- **Smart lists read what the Library shows.** After a match, a rule about a
+  writer or artist goes by the match, as the Library's own filters do, and no
+  longer also by the older details in the files.
 - **Linked folders are followed.** A series folder that is a link (`ln -s`) is
   listed like any other. Links in a circle end, and a folder is listed once. When
   the drive a link leads to is away, its series stay.
@@ -110,9 +127,25 @@
 - **Bills and manuals stay out.** A PDF that is clearly a document isn't listed
   any more, unless you read, matched or named it. When it isn't clear, it stays.
   `list_all_pdfs: true` lists them all again.
+- **Keep a folder out of the library.** Put a file named `.lcsignore` in it, and
+  the next scan leaves out that folder and all that is in it. Delete the file and
+  the series come back, for 30 days with their matches and reading places. See
+  [Scanning](docs/CONFIG.md#scanning).
+- **A scan reads each folder once**, where it read them twice. That helps most
+  with comics on a network share.
 - **Bookmarks in a PDF and the contents of an ePUB are its chapters** in
   SpinRack's Chapters. Bookmarks in the comic's own details (ComicInfo.xml) still
   come first. A list with a line for nearly every page is left out.
+- **The page marked as front cover is the cover.** Tagging apps can mark one in
+  ComicInfo.xml; LCS always took the first page. The order of the pages stays.
+  All covers are made once more in the background.
+- **Details from MetronInfo.xml.** A comic with that file and no ComicInfo.xml
+  shows its title, date, credits and summary. When LCS writes details into such a
+  comic, the new ComicInfo.xml keeps what MetronInfo.xml says.
+- **Story arcs from the comics themselves.** Two or more comics that name the
+  same story arc in their details make a reading order, by the numbers they give,
+  else by date. One you made, or one from Mylar or ComicVine, with the same name
+  comes first.
 - **Folders inside a comic are its chapters.** A volume with its pages in folders
   such as `Chapter 1` and `Chapter 2` lists them by name in SpinRack's Chapters.
   Bookmarks in the comic's own details go first when it has some.
@@ -270,6 +303,10 @@
 - **More volume folders join their series.** Band 2, Tomo 1, Libro 2, T01,
   Book 3 and Chapter 5 do what Volume 1 did. One you matched to another book, or
   named yourself, stays apart.
+- **Who is reading what.** `GET /now` tells LCS's menu bar which comic and page
+  each device is on, how many series each folder has, the newest ones, and the
+  pages read on each of the last seven days. It goes by the pages a device
+  saves, so a comic read in SpinRack's private reading isn't in it.
 
 ### Fixed
 

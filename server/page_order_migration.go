@@ -10,13 +10,14 @@ import (
 	"github.com/rthaines211/gutter-server/store"
 )
 
-// Page numbers have changed three times: when pages went from byte order to
-// natural order, when a Mac's junk files stopped counting as pages, and when a
-// page named cover went to the front. A database can be from before any of them.
+// Page numbers have changed four times: when pages went from byte order to
+// natural order, when a Mac's junk files stopped counting as pages, when a page
+// named cover went to the front, and when more kinds of pictures became pages. A database can be from before any of them.
 const (
 	pageOrderMigration = "natural_page_order"
 	junkPageMigration  = "mac_junk_pages"
 	coverPageMigration = "cover_page_first"
+	morePagesMigration = "more_page_kinds"
 )
 
 // pageChanges are those changes, the earliest first, each with the way from the
@@ -28,6 +29,7 @@ var pageChanges = []struct {
 	{pageOrderMigration, archive.PageOrderMap},
 	{junkPageMigration, archive.JunkPageMap},
 	{coverPageMigration, archive.CoverPageMap},
+	{morePagesMigration, archive.MorePagesMap},
 }
 
 // MigratePageOrder moves stored page numbers (progress, bookmarks, chapters,
