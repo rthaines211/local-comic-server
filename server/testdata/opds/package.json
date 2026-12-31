@@ -1,0 +1,11 @@
+{
+  "name": "opds-readers",
+  "private": true,
+  "description": "What the catalog check runs Foliate's and Thorium's reading code with. LCS itself needs none of it.",
+  "type": "module",
+  "dependencies": {
+    "@xmldom/xmldom": "0.9.12",
+    "jsdom": "26.1.0",
+    "r2-opds-js": "1.0.48"
+  }
+}

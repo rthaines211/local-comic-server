@@ -31,6 +31,22 @@ jobs:
           go-version: "1.26"
       - run: sudo -E env "PATH=$PATH" SCAN_SPEED=1 go test ./internal/wholeserver -run ScanSpeed -v
 
+  # Every feed of the catalog against the official OPDS rules, and opened with the
+  # code of KOReader, Foliate and Thorium Reader.
+  opds:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: sudo apt-get update && sudo apt-get install -y jing luajit lua-socket
+      - run: server/testdata/opds/fetch.sh "$RUNNER_TEMP/readers"
+      - run: OPDS_READERS="$RUNNER_TEMP/readers" go test ./server -run OPDSInOtherReaders -v
+
   # What only a Mac does: HEIC pages, through macOS's own reader, and Finder
   # aliases. And the awkward library, on a Mac's own disk.
   # On an Intel Mac, because GitHub's others can take too long to be free.

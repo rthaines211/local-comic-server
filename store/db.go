@@ -486,7 +486,7 @@ func migrate(db *sql.DB) error {
 		return err
 	}
 	if _, err := db.Exec(removedSchema + looksSchema + copiesSchema + leftOutSchema + aliasesSchema + matchBeforeSchema + pageChecksSchema +
-		movedSchema + listsSchema + unreadSchema + syncClockSchema); err != nil {
+		movedSchema + listsSchema + unreadSchema + syncClockSchema + kosyncSchema); err != nil {
 		return err
 	}
 	if err := migrateAnnounced(db); err != nil {

@@ -162,6 +162,7 @@ func (s *Store) TakeOverComics(list []ComicTakeover) error {
 		do(`DELETE FROM issue_file_dates WHERE issue_id = ?`, t.Old)
 		do(`DELETE FROM page_checks WHERE issue_id = ?`, t.Old)
 		do(`DELETE FROM metadata_writeback WHERE comic_id = ?`, t.Old)
+		do(keepDigests, t.Old, t.New) // an e-reader has the old file
 		for _, c := range comicIDTables {
 			do(`UPDATE OR IGNORE `+c.table+` SET `+c.col+` = ? WHERE `+c.col+` = ?`, t.New, t.Old)
 		}

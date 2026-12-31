@@ -127,7 +127,11 @@ func TestOPDSSeriesOpensNoComics(t *testing.T) {
 		}
 	}
 	h := srv.NewRouter()
-	if n := strings.Count(get(h, "/opds/series/saga").Body.String(), `count="3"`); n != comics {
+	n := 0
+	for page := 1; page <= comics/opdsPageSize; page++ {
+		n += strings.Count(get(h, fmt.Sprintf("/opds/series/saga?page=%d", page)).Body.String(), `count="3"`)
+	}
+	if n != comics {
 		t.Errorf("%d comics have their pages, want %d", n, comics)
 	}
 	id := pathToID("Saga/Saga 001.cbz")

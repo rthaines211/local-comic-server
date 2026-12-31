@@ -17,10 +17,23 @@ Catalog URL: `https://<your-lcs-host>/opds/`
 | `/opds/reading` | Issues you've started (acquisition) |
 | `/opds/recent` | 50 newest series by add date |
 | `/opds/series?page=N` | All series, A to Z, 100 per page |
-| `/opds/series/{id}` | One series' issues (acquisition) |
-| `/opds/search?q=` | Series whose name, writer or publisher contain every word |
+| `/opds/series/{id}?page=N` | One series' issues, 100 per page (acquisition) |
+| `/opds/next-up` | The next issue of each series you're reading, newest first (acquisition) |
+| `/opds/collections`, `/opds/collections/{id}` | Your collections, and the series in one |
+| `/opds/queues`, `/opds/queues/{id}` | Your reading lists, and the series in one |
+| `/opds/arcs`, `/opds/arcs/{id}` | Story arcs, and the issues of one in order |
+| `/opds/publishers`, `/opds/writers`, `/opds/years` | Each with `?name=` for the series of one |
+| `/opds/search?q=` | Series whose name, writer or publisher contain every word, and a line that leads to the issues found. "batman 12" finds the issue at once |
+| `/opds/search/issues?q=` | Issues (acquisition) |
 | `/opds/opensearch.xml` | OpenSearch description for search |
 | `/opds/download/{id}` | The original CBZ, CBR, PDF or ePUB, byte for byte |
+
+Collections, Queues and Story arcs only show when there are any. Lists longer than
+100 have `next` and `previous` links, which reader apps follow by themselves.
+
+Next Up is what comes after the last issue you finished. A series isn't there while
+its last issue is half read: that one is under Continue reading. Guests don't get
+either.
 
 Each issue entry has:
 
@@ -30,6 +43,18 @@ Each issue entry has:
 - an OPDS-PSE stream link, `/comics/{id}/pages/{pageNumber}`, with
   `pse:count`, plus `pse:lastRead` (0-based) and `pse:lastReadDate` when you
   have progress on it.
+
+Add `?width=1000` to a page's address and it comes 1000 pixels wide. KOReader does
+that by itself, with the width of the e-reader's screen: only it gets a stream link
+that ends in `?width={maxWidth}`. Other apps can know a comic by its stream link,
+so theirs stays as it was.
+
+### Checked on every pull request
+
+`server/opds_readers_test.go` walks the whole catalog, checks each feed against the
+official OPDS 1.2 rules, and opens it with the code of KOReader, Foliate and Thorium
+Reader. To run it, see `server/testdata/opds/fetch.sh`. Making an app of your own?
+[READER-APPS.md](READER-APPS.md) is for you.
 
 ### Setting up clients
 
@@ -98,6 +123,18 @@ on its next sync. When KOReader pulls, LCS returns KOReader's last push.
 If the SpinRack app has saved progress since then, on a different page, LCS
 returns that instead, with device `SpinRack` and device_id `gutter-server`.
 
+### Late pushes
+
+KOReader doesn't say when a page was read. An e-reader that was away for weeks sends
+its old page as soon as it is back, and one for each day it was offline. So a push
+that goes back to an earlier page counts only from the device whose place it is.
+From another one it is held, and the newer place stays. If that device then sends a
+different page 20 seconds or more later, somebody is reading there, and it counts.
+Going forward always counts.
+
+So a finished comic that you start again on the e-reader is taken up at the second
+push, not the first.
+
 ### Known limits
 
 - **Page order**: the mapping assumes KOReader (MuPDF) and LCS count and
@@ -107,10 +144,11 @@ returns that instead, with device `SpinRack` and device_id `gutter-server`.
   gets a PSE stream link only once its page count is known (after someone
   has opened it). LCS doesn't extract a whole CBR just to build a feed.
   CBRs can always be downloaded.
-- **Re-packed files**: if a file changes on disk (for example after
-  ComicInfo writeback), its binary digest changes. A copy KOReader
-  downloaded earlier then no longer matches. Download it again or use the
-  filename method.
+- **Renamed and re-packed files**: LCS keeps the digests a comic had before, so
+  a copy on the e-reader still finds its place after a rename or after details
+  were written into the file. If another edition with a different number of pages
+  comes in its place, the old copy no longer counts for it. A rename from before
+  this version isn't known: download such a comic once more.
 - **Reflowable formats**: EPUB-style progress (xpointers) has no page
   number. For those LCS uses percentage × total pages. This only matters
   if a non-comic ends up matched to a comic.
