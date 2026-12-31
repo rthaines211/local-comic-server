@@ -65,7 +65,7 @@ func (s *Server) HandleListFacets(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if statusFilter != "" && statusFilter != "all" {
-			readCount := s.countReadIssues(series)
+			readCount := s.readBy(r, series)
 			match := false
 			switch statusFilter {
 			case "unread":

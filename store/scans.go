@@ -29,3 +29,25 @@ func (s *Store) LastScan() (time.Time, error) {
 	}
 	return time.UnixMilli(ms), nil
 }
+
+// CameBack notes that this library file took the place of a newer one: the next
+// scan is due now, and devices get everything again.
+func (s *Store) CameBack(at time.Time) error {
+	if _, err := s.db.Exec(`INSERT OR REPLACE INTO restored (one, at) VALUES (1, ?)`, at.UnixMilli()); err != nil {
+		return err
+	}
+	return s.ForgetLastScan()
+}
+
+// CameBackAt is when that was; zero for never.
+func (s *Store) CameBackAt() (time.Time, error) {
+	var ms int64
+	err := s.db.QueryRow(`SELECT at FROM restored`).Scan(&ms)
+	if err == sql.ErrNoRows {
+		return time.Time{}, nil
+	}
+	if err != nil {
+		return time.Time{}, err
+	}
+	return time.UnixMilli(ms), nil
+}

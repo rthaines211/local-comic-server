@@ -19,7 +19,7 @@ func newGuessing() *guessing {
 	g := &guessing{clock: time.Date(2027, 1, 1, 9, 0, 0, 0, time.UTC)}
 	guard := newGuessGuard()
 	guard.now = func() time.Time { return g.clock }
-	g.h = requireAuth(okHandler, "right", "", guard)
+	g.h = requireAuth(okHandler, "right", "", "guest", guard)
 	return g
 }
 
@@ -156,7 +156,7 @@ func TestGuessGuardForgetsWhenFull(t *testing.T) {
 	r := httptest.NewRequest("GET", "/", nil)
 	for i := range maxDevices + 50 {
 		r.RemoteAddr = fmt.Sprintf("10.%d.%d.%d:1", i>>16, i>>8&255, i&255)
-		g.check(r, "x", false)
+		g.check(r, "x", false, false)
 	}
 	if len(g.devices) > maxDevices {
 		t.Errorf("%d devices remembered", len(g.devices))

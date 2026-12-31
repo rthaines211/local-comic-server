@@ -87,7 +87,7 @@ func RecoverLibrary(dbPath string, now time.Time) (*Recovery, error) {
 		break
 	}
 
-	if r.Kept, err = keepDamagedLibrary(dbPath, now); err != nil {
+	if r.Kept, err = keepReplacedLibrary(dbPath, "damaged", now); err != nil {
 		return nil, fmt.Errorf("the library file is damaged (%s), and could not be kept: %w", damage, err)
 	}
 	if r.Copy == "" {
@@ -179,17 +179,17 @@ func libraryCopies(dbPath string) []libraryCopy {
 	return out
 }
 
-// keepDamagedLibrary gives the damaged file, with what SQLite had beside it, a
-// name in the copies' folder that nothing here ever removes. The file itself
+// keepReplacedLibrary gives the library file that another one is about to
+// replace, with what SQLite had beside it, a name in the copies' folder that nothing here ever removes. The file itself
 // also stays in its place until the good one replaces it, so that a start cut
-// short in between finds it damaged again, and not gone.
-func keepDamagedLibrary(dbPath string, now time.Time) (string, error) {
+// short in between finds it again, and not gone.
+func keepReplacedLibrary(dbPath, why string, now time.Time) (string, error) {
 	dir := filepath.Join(filepath.Dir(dbPath), updateBackupDir)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
 	base := filepath.Base(dbPath)
-	stem := strings.TrimSuffix(base, filepath.Ext(base)) + "-damaged-" + now.Format("2006-01-02-150405")
+	stem := strings.TrimSuffix(base, filepath.Ext(base)) + "-" + why + "-" + now.Format("2006-01-02-150405")
 	kept := filepath.Join(dir, stem+".db")
 	for n := 2; ; n++ {
 		if _, err := os.Lstat(kept); os.IsNotExist(err) {

@@ -50,13 +50,13 @@ func newGuessGuard() *guessGuard {
 
 // check takes a password a request came with, and whether it is right. It
 // returns whether to let the request in, or else how long the device has to
-// wait (0: the password was wrong).
-func (g *guessGuard) check(r *http.Request, secret string, right bool) (ok bool, wait time.Duration) {
+// wait (0: the password was wrong). guest says that it is the guest password.
+func (g *guessGuard) check(r *http.Request, secret string, right, guest bool) (ok bool, wait time.Duration) {
 	if g == nil { // a Server made by hand
 		return right, 0
 	}
 	addr := clientAddr(r)
-	tag, tagged := g.clientTag(r, addr)
+	tag, tagged := g.clientTag(r, addr, guest)
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	now := g.now()
@@ -159,11 +159,16 @@ func clientAddr(r *http.Request) string {
 	return host
 }
 
-// clientTag stands for a device that says which one it is, as SpinRack does.
-func (g *guessGuard) clientTag(r *http.Request, addr string) (uint64, bool) {
+// clientTag stands for a device that says which one it is, as SpinRack does. One
+// that signed in as a guest isn't known for the full password: it could guess
+// that at full speed.
+func (g *guessGuard) clientTag(r *http.Request, addr string, guest bool) (uint64, bool) {
 	id := r.Header.Get("X-Device-ID")
 	if id == "" {
 		return 0, false
+	}
+	if guest {
+		id = "guest\x00" + id
 	}
 	return maphash.String(g.seed, addr+"\x00"+id), true
 }
