@@ -173,6 +173,9 @@ func (s *Store) JoinSeries(from, to, folder, name string, carry bool) error {
 	exec(`UPDATE series SET updated_at = CURRENT_TIMESTAMP,
 		created_at = MIN(created_at, (SELECT created_at FROM series WHERE id = ?)) WHERE id = ?`, from, to)
 	exec(`DELETE FROM series WHERE id = ?`, from)
+	if err == nil {
+		err = noteMovedTx(tx, movedSeries, from, to)
+	}
 	if err != nil {
 		return err
 	}

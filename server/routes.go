@@ -59,6 +59,7 @@ var RouteRegistry = []RouteInfo{
 	{"PUT", "/reading/{id}", "Reading", "Update reading progress for a comic"},
 	{"PUT", "/reading/batch", "Reading", "Batch update reading progress"},
 	{"DELETE", "/reading/batch", "Reading", "Batch delete reading progress (mark unread)"},
+	{"POST", "/bookmarks", "Reading", "Add, note or remove bookmarks: {\"items\": [{comic_id, page_num, note, at, gone}]}"},
 	{"GET", "/sync", "Sync", "Delta sync for client mirrors"},
 	{"POST", "/reading/sessions", "Stats", "Create a reading session"},
 	{"GET", "/stats/summary", "Stats", "Get reading stats summary"},

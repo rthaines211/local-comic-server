@@ -38,14 +38,26 @@ type CollectionResponse struct {
 }
 
 func (s *Server) HandleListCollections(w http.ResponseWriter, r *http.Request) {
-	collections, err := s.Store.ListCollections()
+	result, err := s.collectionResponses()
 	if err != nil {
 		writeInternalError(w, err)
 		return
 	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(result)
+}
+
+func (s *Server) collectionResponses() ([]CollectionResponse, error) {
+	collections, err := s.Store.ListCollections()
+	if err != nil {
+		return nil, err
+	}
 	result := make([]CollectionResponse, 0, len(collections))
 	for _, c := range collections {
-		ids, _ := s.Store.ListCollectionSeriesIDs(c.ID)
+		ids, err := s.Store.ListCollectionSeriesIDs(c.ID)
+		if err != nil {
+			return nil, err
+		}
 		if ids == nil {
 			ids = []string{}
 		}
@@ -60,8 +72,7 @@ func (s *Server) HandleListCollections(w http.ResponseWriter, r *http.Request) {
 			UpdatedAt: c.UpdatedAt.Format("2006-01-02T15:04:05Z"),
 		})
 	}
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(result)
+	return result, nil
 }
 
 func (s *Server) HandleCreateCollection(w http.ResponseWriter, r *http.Request) {

@@ -111,7 +111,7 @@ func TestRestoreBringsAllBackAndLosesNoPlace(t *testing.T) {
 	if at, err := db.LastScan(); err != nil || !at.IsZero() {
 		t.Errorf("no scan is due: %v %v", at, err)
 	}
-	if at, err := db.CameBackAt(); err != nil || at.Before(then) {
+	if at, itsPlaces, err := db.CameBackAt(); err != nil || at.Before(then) || itsPlaces {
 		t.Errorf("came back at %v, %v", at, err)
 	}
 

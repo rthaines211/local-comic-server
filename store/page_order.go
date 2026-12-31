@@ -112,6 +112,10 @@ func (s *Store) MovePages(comicID string, moves []PageMove, doneKeys ...string) 
 
 // movePageRowsTx does what MovePages says for everything but the reading place.
 func movePageRowsTx(tx *sql.Tx, comicID string, moves []PageMove) error {
+	// Devices get the bookmarks of this comic again.
+	if _, err := tx.Exec(`UPDATE bookmarks SET changed_at = ? WHERE comic_id = ?`, time.Now().UnixMilli(), comicID); err != nil {
+		return err
+	}
 	for _, t := range pageTables {
 		type row struct{ id, v int64 }
 		var moved, gone []row

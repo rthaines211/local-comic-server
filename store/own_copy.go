@@ -131,7 +131,7 @@ func RestoreLibrary(dbPath, backup string, keepPlaces bool, now time.Time) (*Res
 				return err
 			}
 		}
-		if err := s.CameBack(now); err != nil {
+		if err := s.CameBack(now, !keepPlaces); err != nil {
 			return err
 		}
 		return inOneFile(s.db)
