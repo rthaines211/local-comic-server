@@ -283,7 +283,9 @@ func asBefore(t *testing.T, srv *Server, root string, folders ...string) {
 			t.Fatal(err)
 		}
 		e := seriesEntry{name: filepath.Base(dir), dir: dir, comics: comics, root: root}
-		if err := srv.Store.UpsertSeries(store.Series{ID: entryID(e), Name: e.name, FolderPath: dir, IssueCount: len(comics), CreatedAt: oldestMtime(e)}); err != nil {
+		times := map[string]int64{}
+		fileSizes{}.add(dir, comics, times)
+		if err := srv.Store.UpsertSeries(store.Series{ID: entryID(e), Name: e.name, FolderPath: dir, IssueCount: len(comics), CreatedAt: oldestMtime(e, times)}); err != nil {
 			t.Fatal(err)
 		}
 		var issues []store.Issue

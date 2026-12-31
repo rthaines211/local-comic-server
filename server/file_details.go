@@ -53,7 +53,13 @@ func readDetails(st *store.Store, atOnce int, stop func() bool) error {
 	}
 	type result struct {
 		store.FileDetails
-		ok bool
+		stamp store.FileStamp // of the file just before it was read
+		ok    bool
+	}
+	look := func(folder, id, path string) (r result) {
+		r.stamp = statStamp(path)
+		r.FileDetails, r.ok = readIssueDetails(folder, id, path)
+		return r
 	}
 	ahead := newReadAhead(len(comics), atOnce, func(i int) func() result {
 		c := comics[i]
@@ -62,8 +68,7 @@ func readDetails(st *store.Store, atOnce int, stop func() bool) error {
 		}
 		return func() result {
 			defer takeTurn(c.path)()
-			d, ok := readIssueDetails(c.folder, c.id, c.path)
-			return result{d, ok}
+			return look(c.folder, c.id, c.path)
 		}
 	})
 	begin := 0
@@ -81,7 +86,7 @@ func readDetails(st *store.Store, atOnce int, stop func() bool) error {
 			}
 			r, read := ahead.take(turn)
 			if !read || r.ok && r.Problem == archive.Slow { // it may have waited for the others
-				r.FileDetails, r.ok = readIssueDetails(sr.Folder, iss.ID, path)
+				r = look(sr.Folder, iss.ID, path)
 			}
 			d := r.FileDetails
 			if !r.ok {
@@ -92,9 +97,9 @@ func readDetails(st *store.Store, atOnce int, stop func() bool) error {
 			if d.Problem == "" || d.Problem == archive.Incomplete {
 				was, _, err := st.FileRead(iss.ID)
 				// Only another date is the same comic copied to another disk.
-				swapped := err == nil && was.Size > 0 && was.Size != statStamp(path).Size
+				swapped := err == nil && was.Size > 0 && was.Size != r.stamp.Size
 				pages = append(pages, func() {
-					notePages(st, iss.ID, path, statStamp(path), d.Problem == archive.Incomplete)
+					notePages(st, iss.ID, path, r.stamp, d.Problem == archive.Incomplete)
 					if swapped && d.Problem == "" {
 						fitPlace(st, iss.ID, path)
 					}

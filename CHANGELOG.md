@@ -4,6 +4,9 @@
 
 ### New
 
+- **A faster first scan of a network drive.** With 10,000 comics on a slow drive it
+  takes about a third less time: LCS asked the drive for the date of each comic
+  more than once.
 - **Comics you own twice.** The browser page lists comics that are there more than
   once in your folders, with their sizes, so you can clear space yourself. LCS
   deletes nothing.
