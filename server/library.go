@@ -661,6 +661,13 @@ func (s *Server) HandleScanStatus(w http.ResponseWriter, r *http.Request) {
 			snap.TuckedAnnuals = len(in)
 		}
 	}
+	if s.Store != nil {
+		if ns, err := s.Store.Notices(); err != nil {
+			log.Printf("scan status: reading notices: %v", err)
+		} else {
+			snap.Notices = ns
+		}
+	}
 	locked := lockedEPUBs(s.ComicDirs)
 	snap.LockedEPUBs = []string{}
 	for _, path := range locked {

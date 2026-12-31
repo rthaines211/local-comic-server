@@ -29,6 +29,7 @@ func (a *Admin) registerAdminAPI(mux *http.ServeMux) {
 	mux.HandleFunc("POST /admin/writeback/enqueue", a.apiWritebackEnqueue)
 	mux.HandleFunc("GET /admin/scan/schedule", a.apiScheduleGet)
 	mux.HandleFunc("PUT /admin/scan/schedule", a.apiScheduleSet)
+	mux.HandleFunc("DELETE /admin/notices/{id}", a.apiNoticeSeen)
 	mux.HandleFunc("GET /admin/dirs", a.apiDirsList)
 	mux.HandleFunc("POST /admin/dirs", a.apiDirsAdd)
 	mux.HandleFunc("DELETE /admin/dirs", a.apiDirsRemove)
@@ -132,6 +133,20 @@ func (a *Admin) apiScheduleSet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.apiScheduleGet(w, r)
+}
+
+// apiNoticeSeen drops a notice the user has read.
+func (a *Admin) apiNoticeSeen(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		apiError(w, http.StatusBadRequest, "id must be a number")
+		return
+	}
+	if err := a.Store.ForgetNotice(id); err != nil {
+		apiFail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (a *Admin) apiDirs(w http.ResponseWriter) {

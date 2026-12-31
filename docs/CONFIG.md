@@ -16,6 +16,29 @@ still wins at the next start.
 Every endpoint needs an `Authorization` header: Basic (any username plus the
 password) or `Bearer <GUTTER_API_KEY>`. Only `GET /healthz` is open.
 
+After ten different wrong passwords a device gets 429 with `Retry-After` for 30
+seconds, then longer after each wrong one, up to 15 minutes. An hour without a
+wrong one clears it. Trying the same wrong password again doesn't count. A
+device is its address; behind a proxy on the same computer, the last address in
+`X-Forwarded-For`. Behind a proxy on another computer or in another container,
+all devices share one address, and those that signed in before keep working if
+they send `X-Device-ID`, as SpinRack does.
+
+## Damaged files
+
+LCS checks its library file at each start. When it is damaged, the newest good
+copy in `db-backups` (beside the library) takes its place, with the reading
+places that could still be read. Without a good copy LCS makes a new library.
+The damaged file is kept as `gutter-damaged-<date>.db` in `db-backups`, and LCS
+never removes it.
+
+A `config.yaml` that can't be read is copied to `config-damaged-<date>.yaml`.
+LCS starts with the settings it can still read and the defaults for the rest.
+The next change to a setting writes a good file.
+
+Both are told on the status page and in `notices` of `GET
+/library/refresh/status` for 30 days, or until `DELETE /admin/notices/{id}`.
+
 ## Environment variables
 
 | Variable | Default | Meaning |
@@ -71,6 +94,11 @@ See [`config.example.yaml`](../config.example.yaml).
 
 An empty library scans on first start. `http://<host>:8081/` shows a status
 page with progress until the scan finishes.
+
+Scheduled scans are counted from the last scan that went well. One that came due
+while LCS was off starts about 20 seconds after LCS does. A failed scan is tried
+again after the same time, and `last_scan_error` in `GET
+/library/refresh/status` says why it failed.
 
 Every folder with comics in it is looked at, at any depth, except:
 

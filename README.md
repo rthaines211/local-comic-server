@@ -103,6 +103,10 @@ that was there first, or has more comics, is listed. Put the year in the
 folders' names to have both. Renaming and organizing a series over two comics
 folders isn't supported.
 
+Every other series can get a new folder name and new file names from LCS, also in
+a publisher's folder (`Marvel/Saga`). The admin console's Organize page puts the
+last batch of new names back.
+
 A comics folder inside another one is fine to add. Its comics are listed once,
 and series and reading progress stay when you add or remove either folder.
 

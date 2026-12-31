@@ -29,6 +29,7 @@ import (
 	"github.com/rthaines211/gutter-server/match/localcv"
 	"github.com/rthaines211/gutter-server/mcpserver"
 	"github.com/rthaines211/gutter-server/metron"
+	"github.com/rthaines211/gutter-server/moves"
 	"github.com/rthaines211/gutter-server/notify"
 	"github.com/rthaines211/gutter-server/push"
 	"github.com/rthaines211/gutter-server/server"
@@ -108,12 +109,15 @@ func main() {
 	// Skip directory validation — NAS may be slow/offline.
 	// The scanner will handle missing dirs gracefully.
 
-	db, err := store.NewStore(cfg.DBPath)
+	db, err := openLibrary(cfg, time.Now())
 	if err != nil {
 		log.Fatalf("failed to open database: %v", err)
 	}
 	defer db.Close()
 	go db.KeepNightlyCopies(cfg.DBPath)
+	if len(bookmarks)+len(offline) == 0 {
+		foldersAfterDamage(cfg, db)
+	}
 	go server.RecordRootDevices(db, cfg.ComicDirs) // a stat on a slow NAS must not hold the start
 	if err := db.UseLibraryRoots(cfg.ComicDirs); err != nil {
 		log.Fatalf("failed to read the library: %v", err)
@@ -250,11 +254,30 @@ func main() {
 
 	reqLog := admin.NewRequestLog(200)
 	scanState := admin.NewScanState()
+	if at, err := db.LastScan(); err != nil {
+		log.Printf("scan: when the last one was: %v", err)
+	} else {
+		scanState.SetLastScan(at)
+	}
+	scanState.OnScanned = func(at time.Time) {
+		if err := db.SetLastScan(at); err != nil {
+			log.Printf("scan: noting the time: %v", err)
+		}
+	}
 	adm, err := admin.New(db, srv.Cache, cfg.ComicDirs, cfg.CoverDir, cfg.DBPath, cfg.Port, reqLog, scanState)
 	if err != nil {
 		log.Fatalf("failed to initialize admin console: %v", err)
 	}
 	srv.Admin = adm
+	if cut, err := db.InterruptedRenames(); err == nil && len(cut) > 0 {
+		go func() { // a slow NAS must not hold the start
+			for !adm.BeginRename() {
+				time.Sleep(time.Second)
+			}
+			defer adm.EndRename()
+			moves.Recover(db, cfg.CoverDir)
+		}()
+	}
 	scanState.Events = adm.Events
 	adm.Config = cfg
 	adm.ServerLog = serverLog
@@ -374,6 +397,7 @@ func main() {
 		return true
 	}
 	scheduler := admin.NewScheduler(scanFn)
+	scheduler.LastScan = scanState.LastScan
 	scheduler.Start(cfg.ScanInterval)
 	adm.Scheduler = scheduler
 	adm.RouteCount = len(server.RouteRegistry)
@@ -391,7 +415,10 @@ func main() {
 		log.Printf("first run: empty library, scanning now")
 		go scanFn()
 	} else {
-		log.Printf("serving %d series from database (scan skipped, use POST /library/refresh or wait for scheduled scan)", count)
+		log.Printf("serving %d series from database ", count)
+		if cfg.ScanInterval != "off" {
+			log.Printf("scan: every %s, last one %s", cfg.ScanInterval, lastScanText(scanState.LastScan()))
+		}
 	}
 
 	addr := fmt.Sprintf(":%d", cfg.Port)
@@ -408,4 +435,11 @@ func main() {
 	if err := httpServer.ListenAndServe(); err != nil {
 		log.Fatalf("server failed: %v", err)
 	}
+}
+
+func lastScanText(at time.Time) string {
+	if at.IsZero() {
+		return "never"
+	}
+	return at.Format(time.RFC3339)
 }

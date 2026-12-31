@@ -111,6 +111,21 @@ func migrate(db *sql.DB) error {
 	);
 	INSERT OR IGNORE INTO server_identity (one, id) VALUES (1, lower(hex(randomblob(16))));
 
+	-- When the library was last scanned from start to end.
+	CREATE TABLE IF NOT EXISTS last_scan (
+		one INTEGER PRIMARY KEY CHECK (one = 1),
+		at  INTEGER NOT NULL
+	);
+
+	-- What LCS did by itself about damaged files, until the user has read it.
+	CREATE TABLE IF NOT EXISTS notices (
+		id    INTEGER PRIMARY KEY AUTOINCREMENT,
+		kind  TEXT NOT NULL,
+		at    INTEGER NOT NULL,
+		title TEXT NOT NULL,
+		text  TEXT NOT NULL
+	);
+
 	CREATE TABLE IF NOT EXISTS reading_progress (
 		comic_id     TEXT PRIMARY KEY,
 		current_page INTEGER NOT NULL,
@@ -419,6 +434,9 @@ func migrate(db *sql.DB) error {
 		return err
 	}
 	if err := migrateAnnounced(db); err != nil {
+		return err
+	}
+	if _, err := db.Exec(renamesSchema); err != nil {
 		return err
 	}
 
