@@ -83,7 +83,7 @@ func (w *libraryWalk) folders(dir, real string) {
 			if at := filepath.Join(real, e.Name()); !(w.following && w.been(at)) && w.visit(path, e.Name()) {
 				w.folders(path, at)
 			}
-		case isLink(e.Type()) && !leftOutFolder(e.Name()) && !comicExts[strings.ToLower(filepath.Ext(e.Name()))]:
+		case isLink(e.Type()) && !leftOutFolder(e.Name()) && !isComicName(e.Name()):
 			w.links = append(w.links, path)
 		}
 	}

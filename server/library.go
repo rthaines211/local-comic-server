@@ -619,7 +619,7 @@ func extractIssueNumber(comicPath string) string {
 // askIssueNumber is extractIssueNumber; ok is false when the comic couldn't be read.
 func askIssueNumber(comicPath string) (number string, ok bool) {
 	ext := strings.ToLower(filepath.Ext(comicPath))
-	if ext != ".cbz" && ext != ".cbr" && ext != ".cb7" && ext != ".cbt" && ext != ".epub" {
+	if ext != ".cbz" && ext != ".cbr" && ext != ".cb7" && ext != ".cbt" && ext != ".epub" && !packedExts[ext] {
 		return "", true
 	}
 	type result struct {
