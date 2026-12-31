@@ -22,7 +22,11 @@ import (
 	"time"
 )
 
+// build makes the server, or takes the finished one that scripts/check-server.sh names.
 var build = sync.OnceValues(func() (string, error) {
+	if finished := os.Getenv("LCS_SERVER"); finished != "" {
+		return finished, nil
+	}
 	dir, err := os.MkdirTemp("", "wholeserver")
 	if err != nil {
 		return "", err
