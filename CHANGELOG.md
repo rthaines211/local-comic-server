@@ -173,6 +173,23 @@
   issue 1, `Batman 024 Every Epilogue Part 2.cbz` is 24, and collected volumes
   (`Saga Vol 1`, `Saga v02`) have their number right after the scan. The list
   and the matcher now read names the same way. Numbers you have stay.
+- **More series are matched without asking you.** Annuals, specials, collected
+  editions and second copies no longer count as issues when LCS weighs a match,
+  so 22 issues and an annual match a series of 22. An edition in another
+  language is no rival: Saga matches with Urban Comics' French one around,
+  unless your files' names or details say yours is foreign. `Amazing Spider Man
+  (2018)` matches The Amazing Spider-Man. When two could still be meant, the
+  series goes to the Inbox as before. One already there keeps waiting for you.
+- **Typing one detail doesn't stop matching.** After you typed a publisher or a
+  writer, a series was never looked up again and its issues got no titles. Now
+  it is, and what you typed stays. A year you typed goes before the one in the
+  folder's name. Series that older versions gave up on are looked up once this
+  version starts.
+- **An annual isn't issue 1.** With a ComicVine key, Nightwing Annual 1 got the
+  title, date and summary of Nightwing 1, also as the only comic in its folder.
+  Specials did too. Wrong details from before are taken off.
+- **A genre typed twice is saved once.** The server failed on it, and everything
+  a device still had to send waited behind that forever.
 - **A series has the year in its folder's name.** `Batman (2016)` had no year,
   so the year filter missed it, unless its comics or a match gave one.
 - **Series names without download tags.** `Saga_(2012)_(Digital)_(Zone-Empire)`

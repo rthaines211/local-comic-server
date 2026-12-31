@@ -19,6 +19,7 @@ import (
 	"github.com/rthaines211/gutter-server/match/localcv"
 	"github.com/rthaines211/gutter-server/match/pagehash"
 	"github.com/rthaines211/gutter-server/match/parse"
+	"github.com/rthaines211/gutter-server/metadata"
 	"github.com/rthaines211/gutter-server/metron"
 	"github.com/rthaines211/gutter-server/store"
 )
@@ -397,7 +398,7 @@ func (r *Runner) matchSeries(ctx context.Context, s store.Series, forcedSource, 
 		up, err := r.cv.IssueByFirstPageMD5(sum)
 		// A hash resolving to an international reprint is the same pages under
 		// the wrong volume — treat it as no hit and let pass 2 bind by number.
-		if err == nil && isReprintPublisher(up.Publisher) {
+		if err == nil && metadata.ReprintPublisher(up.Publisher) {
 			err = localcv.ErrNotFound
 		}
 		// A person picked another volume than the one this file's hash names:

@@ -1,11 +1,9 @@
 package enrichment
 
 import (
-	"strings"
 	"time"
 
 	"github.com/rthaines211/gutter-server/comicvine"
-	"github.com/rthaines211/gutter-server/match/parse"
 	"github.com/rthaines211/gutter-server/store"
 )
 
@@ -80,27 +78,16 @@ func (w *Worker) saveIssues(seriesID, volumeName string, vines []comicvine.Issue
 	if err != nil {
 		return 0, 0, err
 	}
-	// Annual 1 in the series' own folder isn't its issue 1.
-	annuals := 0
-	for _, i := range issues {
-		if isAnnual(i) {
-			annuals++
-		}
+	series, err := w.Store.GetSeries(seriesID)
+	if err != nil {
+		return 0, 0, err
 	}
-	// Nor is a collected edition among single issues: "Saga v01" is no issue 1.
-	books := 0
-	for _, i := range issues {
-		if parse.ParseFile(i.Filename).IsCollection {
-			books++
-		}
-	}
-	skipBooks := books < len(issues)
-	skipAnnuals := annuals < len(issues) && !strings.Contains(strings.ToLower(volumeName), "annual")
+	kinds := kindsOf(series, issues)
 
 	now := time.Now().UnixMilli()
 	for _, i := range issues {
 		number := NormalizeIssueNumber(i.Number)
-		if number == "" || skipAnnuals && isAnnual(i) || skipBooks && parse.ParseFile(i.Filename).IsCollection || onlyNew && have[i.ID].VineID != 0 {
+		if number == "" || !kinds.inVolume(i.ID, volumeName) || onlyNew && have[i.ID].VineID != 0 {
 			continue
 		}
 		vi, ok := byNumber[number]
@@ -121,11 +108,4 @@ func (w *Worker) saveIssues(seriesID, volumeName string, vines []comicvine.Issue
 		filled++
 	}
 	return filled, missing, nil
-}
-
-func isAnnual(i store.Issue) bool {
-	if i.Format != "" {
-		return i.Format == "annual"
-	}
-	return parse.ParseFile(i.Filename).Format == "annual"
 }
