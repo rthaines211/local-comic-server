@@ -1,6 +1,7 @@
 package writeback
 
 import (
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -140,16 +141,32 @@ func (w *Worker) process(comicID string) (string, error) {
 		return comicID, nil
 	}
 
+	isCBZ := archive.IsCBZ(path)
+	if !isCBZ && src.InTwinFolder && !strings.EqualFold(filepath.Ext(path), ".cbz") {
+		// Converting renames the file; the downloader that owns a twin
+		// folder would re-download it. DB-only, like a PDF.
+		log.Printf("writeback %s: not converting %s in a twin folder", comicID, path)
+		return comicID, nil
+	}
+
+	// What the file says now. When it can't be read in full, nothing is
+	// written, or it would be lost, and a CBR isn't converted for nothing.
+	old, err := archive.ReadComicInfo(path)
+	if err != nil {
+		return comicID, fmt.Errorf("not written, the details in the comic can't be read: %w", err)
+	}
+	was, err := metadata.ParseComicInfo(old)
+	if err == nil {
+		_, err = metadata.UpdateComicInfo(old, &metadata.ComicInfo{})
+	}
+	if err != nil {
+		return comicID, fmt.Errorf("not written, or the details in the comic would be lost: its ComicInfo.xml can't be read: %w", err)
+	}
+
 	// Non-CBZ files (CBR, CB7, CBT) must be converted first. IDs are path-derived
 	// so the extension change requires a full ID migration. One that was called
 	// .cbz all along keeps its name, and so its ID.
-	if !archive.IsCBZ(path) {
-		if src.InTwinFolder && !strings.EqualFold(filepath.Ext(path), ".cbz") {
-			// Converting renames the file; the downloader that owns a twin
-			// folder would re-download it. DB-only, like a PDF.
-			log.Printf("writeback %s: not converting %s in a twin folder", comicID, path)
-			return comicID, nil
-		}
+	if !isCBZ {
 		newPath, err := archive.ConvertToCbz(path)
 		if err != nil {
 			return comicID, err
@@ -167,34 +184,24 @@ func (w *Worker) process(comicID string) (string, error) {
 		}
 	}
 
-	// Read existing ComicInfo.xml from the archive so it can be overlaid rather
-	// than replaced. metadata.ComicInfo models the fields writeback manages
-	// (Title, Series, credits, dates, …) plus Pages bookmarks; any other
-	// element (Notes, Web, Characters, StoryArc, …) is captured by its
-	// ",any" catch-all field and re-emitted unchanged on marshal.
-	ci := &metadata.ComicInfo{}
-	r, err := archive.Open(path)
-	if err != nil {
-		return comicID, err
+	// Only what LCS knows goes in: UpdateComicInfo leaves every field that is
+	// empty here, and all others in the file, as they are.
+	ci := &metadata.ComicInfo{
+		Series: src.SeriesName,
+		Number: src.Number,
+		Title:  src.Title,
+		// Enrichment keeps ComicVine HTML verbatim; files get plain text, as the API serves.
+		Summary:   comicvine.StripHTML(src.Summary),
+		Format:    canonicalFormat(src.Format),
+		Publisher: src.Publisher,
+		Genre:     strings.Join(src.Genres, ", "),
+		// CV cover dates are often YYYY-only or missing: 0 is unknown.
+		Year:  src.CoverYear,
+		Month: src.CoverMonth,
+		Day:   src.CoverDay,
 	}
-	if xmlData := r.ComicInfoXML(); len(xmlData) > 0 {
-		if parsed, perr := metadata.ParseComicInfo(xmlData); perr == nil {
-			ci = parsed
-		}
-	}
-	ci.PageCount = r.PageCount()
-	r.Close()
-
-	// Overlay DB values onto the ComicInfo struct. An empty DB value means
-	// "unknown", not "clear it" — never blank a field the file already has.
-	overlay(&ci.Series, src.SeriesName)
-	overlay(&ci.Number, src.Number)
-	overlay(&ci.Title, src.Title)
-	// Enrichment keeps ComicVine HTML verbatim; files get plain text, as the API serves.
-	overlay(&ci.Summary, comicvine.StripHTML(src.Summary))
-	overlay(&ci.Format, canonicalFormat(src.Format))
-	overlay(&ci.Publisher, src.Publisher)
-	if src.Year > 0 {
+	// The year the series started isn't the year of a later issue.
+	if ci.Year == 0 && was.Year == 0 {
 		ci.Year = src.Year
 	}
 	// Typed credits win when confirmed enrichment supplied them; otherwise fall
@@ -202,27 +209,24 @@ func (w *Worker) process(comicID string) (string, error) {
 	if len(src.Creators) > 0 {
 		applyCredits(ci, src.Creators)
 	} else {
-		ci.Writer = firstNonEmpty(src.IssueWriter, src.SeriesWriter)
-		ci.Penciller = firstNonEmpty(src.IssuePenciller, src.SeriesPenciller)
+		ci.Writer = src.IssueWriter
+		ci.Penciller = src.IssuePenciller
+		// The series' are those of its first comic.
+		if was.Writer == "" {
+			ci.Writer = firstNonEmpty(src.IssueWriter, src.SeriesWriter)
+		}
+		if was.Penciller == "" {
+			ci.Penciller = firstNonEmpty(src.IssuePenciller, src.SeriesPenciller)
+		}
 	}
-	// Per-issue cover date overrides the volume Year when known. CV cover
-	// dates are often YYYY-only or missing, so Month/Day must be guarded the
-	// same way Year is — otherwise an absent/partial cover date zeroes
-	// pre-existing <Month>/<Day> values from the file.
-	if src.CoverYear > 0 {
-		ci.Year = src.CoverYear
+	r, err := archive.Open(path)
+	if err != nil {
+		return comicID, err
 	}
-	if src.CoverMonth > 0 {
-		ci.Month = src.CoverMonth
-	}
-	if src.CoverDay > 0 {
-		ci.Day = src.CoverDay
-	}
-	if len(src.Genres) > 0 {
-		ci.Genre = strings.Join(src.Genres, ", ")
-	}
+	ci.PageCount = r.PageCount()
+	r.Close()
 
-	xmlData, err := metadata.MarshalComicInfo(ci)
+	xmlData, err := metadata.UpdateComicInfo(old, ci)
 	if err != nil {
 		return comicID, err
 	}
@@ -277,13 +281,6 @@ func canonicalFormat(f string) string {
 		return "Single Issue"
 	default:
 		return f
-	}
-}
-
-// overlay sets *dst to v unless v is empty.
-func overlay(dst *string, v string) {
-	if v != "" {
-		*dst = v
 	}
 }
 

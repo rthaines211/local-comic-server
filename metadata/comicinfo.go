@@ -1,90 +1,126 @@
 package metadata
 
-import "encoding/xml"
-
-type ComicPage struct {
-	Image    int    `xml:"Image,attr"`
-	Bookmark string `xml:"Bookmark,attr"`
-}
+import (
+	"bytes"
+	"encoding/xml"
+	"io"
+	"regexp"
+	"strconv"
+	"strings"
+)
 
 type Chapter struct {
 	Page  int    `json:"page"`
 	Title string `json:"title"`
 }
 
-// UnknownElement captures a ComicInfo child element this struct does not
-// model, preserving its raw markup (including any attributes/children) so
-// it can be re-emitted verbatim on marshal.
-type UnknownElement struct {
-	XMLName xml.Name
-	Attrs   []xml.Attr `xml:",any,attr"`
-	Content []byte     `xml:",innerxml"`
-}
-
 type ComicInfo struct {
-	Title       string      `xml:"Title" json:"title"`
-	Series      string      `xml:"Series" json:"series"`
-	Number      string      `xml:"Number" json:"number"`
-	Format      string      `xml:"Format,omitempty"`
-	Volume      string      `xml:"Volume,omitempty"`
-	Writer      string      `xml:"Writer" json:"writer"`
-	Penciller   string      `xml:"Penciller" json:"penciller"`
-	Inker       string      `xml:"Inker,omitempty" json:"inker,omitempty"`
-	Colorist    string      `xml:"Colorist,omitempty" json:"colorist,omitempty"`
-	Letterer    string      `xml:"Letterer,omitempty" json:"letterer,omitempty"`
-	CoverArtist string      `xml:"CoverArtist,omitempty" json:"cover_artist,omitempty"`
-	Editor      string      `xml:"Editor,omitempty" json:"editor,omitempty"`
-	Publisher   string      `xml:"Publisher" json:"publisher"`
-	Genre       string      `xml:"Genre" json:"genre"`
-	Year        int         `xml:"Year" json:"year"`
-	Month       int         `xml:"Month,omitempty" json:"month,omitempty"`
-	Day         int         `xml:"Day,omitempty" json:"day,omitempty"`
-	Summary     string      `xml:"Summary" json:"summary"`
-	PageCount   int         `xml:"PageCount" json:"page_count"`
-	Pages       []ComicPage `xml:"Pages>Page" json:"-"`
-	Chapters    []Chapter   `xml:"-" json:"chapters,omitempty"`
+	Title       string    `xml:"Title" json:"title"`
+	Series      string    `xml:"Series" json:"series"`
+	Number      string    `xml:"Number" json:"number"`
+	Format      string    `xml:"Format,omitempty"`
+	Volume      string    `xml:"Volume,omitempty"`
+	Writer      string    `xml:"Writer" json:"writer"`
+	Penciller   string    `xml:"Penciller" json:"penciller"`
+	Inker       string    `xml:"Inker,omitempty" json:"inker,omitempty"`
+	Colorist    string    `xml:"Colorist,omitempty" json:"colorist,omitempty"`
+	Letterer    string    `xml:"Letterer,omitempty" json:"letterer,omitempty"`
+	CoverArtist string    `xml:"CoverArtist,omitempty" json:"cover_artist,omitempty"`
+	Editor      string    `xml:"Editor,omitempty" json:"editor,omitempty"`
+	Publisher   string    `xml:"Publisher" json:"publisher"`
+	Genre       string    `xml:"Genre" json:"genre"`
+	Year        int       `xml:"-" json:"year"`
+	Month       int       `xml:"-" json:"month,omitempty"`
+	Day         int       `xml:"-" json:"day,omitempty"`
+	Summary     string    `xml:"Summary" json:"summary"`
+	PageCount   int       `xml:"-" json:"page_count"`
+	Chapters    []Chapter `xml:"-" json:"chapters,omitempty"`
 
 	// ReadingDirection is "rtl" when the book itself says so (an ePUB can).
 	ReadingDirection string `xml:"-" json:"reading_direction,omitempty"`
-
-	// Unknown captures any ComicInfo child element this struct does not model
-	// (Notes, Web, Characters, Teams, StoryArc, AgeRating, LanguageISO, Count,
-	// AlternateSeries, Imprint, ScanInformation, …) so writeback preserves
-	// them instead of dropping them on rewrite. encoding/xml only routes an
-	// element into a ",any" field when no other field claims it first, so
-	// modeled fields (including <Pages>, claimed by the "Pages>Page" path
-	// above) are never duplicated into Unknown — verified by
-	// TestComicInfoRoundTripNoDuplicateModeledFields and
-	// TestComicInfoRoundTripPagesNotDuplicated.
-	Unknown []UnknownElement `xml:",any" json:"-"`
 }
 
+// ParseComicInfo reads a ComicInfo.xml for showing. It takes what it can: a
+// field that makes no sense (a year of "2016?") is left out and the rest used.
+// An error means that nothing could be read. For writing, UpdateComicInfo is
+// stricter.
 func ParseComicInfo(data []byte) (*ComicInfo, error) {
-	if data == nil || len(data) == 0 {
-		return &ComicInfo{}, nil
-	}
-	var info ComicInfo
-	if err := xml.Unmarshal(data, &info); err != nil {
+	text, _, err := toUTF8(data)
+	if err != nil {
 		return nil, err
 	}
-	for _, p := range info.Pages {
-		if p.Bookmark != "" {
-			info.Chapters = append(info.Chapters, Chapter{Page: p.Image, Title: p.Bookmark})
+	if len(bytes.TrimSpace(text)) == 0 {
+		return &ComicInfo{}, nil
+	}
+	// Numbers are read as text: one bad one would end the whole read.
+	var doc struct {
+		ComicInfo
+		Year      string `xml:"Year"`
+		Month     string `xml:"Month"`
+		Day       string `xml:"Day"`
+		PageCount string `xml:"PageCount"`
+		Pages     []struct {
+			Image    string `xml:"Image,attr"`
+			Bookmark string `xml:"Bookmark,attr"`
+		} `xml:"Pages>Page"`
+	}
+	d := xml.NewDecoder(bytes.NewReader(dropBadChars(text)))
+	d.CharsetReader = alreadyUTF8
+	d.Strict = false // "Tom & Jerry"
+	d.Entity = xml.HTMLEntity
+	if err := d.Decode(&doc); err != nil {
+		return nil, err
+	}
+	info := doc.ComicInfo
+	info.Year, info.Month, info.Day = number(doc.Year), number(doc.Month), number(doc.Day)
+	info.PageCount = number(doc.PageCount)
+	for _, p := range doc.Pages {
+		if p.Bookmark == "" {
+			continue
 		}
+		page, err := strconv.Atoi(strings.TrimSpace(p.Image))
+		if err != nil && p.Image != "" || page < 0 {
+			continue
+		}
+		info.Chapters = append(info.Chapters, Chapter{Page: page, Title: p.Bookmark})
 	}
 	return &info, nil
 }
 
-// MarshalComicInfo renders a ComicInfo as a standalone XML document
-// suitable for writing into an archive as ComicInfo.xml.
-func MarshalComicInfo(ci *ComicInfo) ([]byte, error) {
-	body, err := xml.MarshalIndent(ci, "", "  ")
-	if err != nil {
-		return nil, err
+// number is 0 for what isn't one, and for the -1 that taggers write for unknown.
+func number(s string) int {
+	n, err := strconv.Atoi(strings.TrimSpace(s))
+	if err != nil || n < 0 {
+		return 0
 	}
-	out := make([]byte, 0, len(xml.Header)+len(body)+1)
-	out = append(out, []byte(xml.Header)...)
-	out = append(out, body...)
-	out = append(out, '\n')
-	return out, nil
+	return n
 }
+
+var charRef = regexp.MustCompile(`&#(?:x[0-9a-fA-F]+|[0-9]+);`)
+
+// dropBadChars takes out the control characters that XML doesn't allow, bare or
+// written as "&#x1F;" (as .NET taggers do), which end a parse.
+func dropBadChars(text []byte) []byte {
+	bad := func(r rune) bool {
+		return r < 0x20 && r != '\t' && r != '\n' && r != '\r' || r == 0xFFFE || r == 0xFFFF
+	}
+	text = bytes.Map(func(r rune) rune {
+		if bad(r) {
+			return -1
+		}
+		return r
+	}, text)
+	return charRef.ReplaceAllFunc(text, func(ref []byte) []byte {
+		digits, base := string(ref[2:len(ref)-1]), 10
+		if digits[0] == 'x' {
+			digits, base = digits[1:], 16
+		}
+		n, err := strconv.ParseUint(digits, base, 32)
+		if err != nil || n > 0x10FFFF || n >= 0xD800 && n < 0xE000 || bad(rune(n)) {
+			return nil
+		}
+		return ref
+	})
+}
+
+func alreadyUTF8(_ string, r io.Reader) (io.Reader, error) { return r, nil }

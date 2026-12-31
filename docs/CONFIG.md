@@ -157,6 +157,11 @@ enrichment, which need your `localcv` dump) and edits made in the app's
 metadata editor (no dump needed). Edits made while writeback is off are queued
 and written once it is on.
 
+Only the fields LCS has a value for change. Everything else in the file stays as
+it was, page notes included. A comic whose ComicInfo.xml can't be read in full
+(damaged, or in an unclear text encoding) is left alone, and the reason shows as
+`writeback_error` in the series.
+
 CBR, CB7 and CBT files are converted to CBZ when written, and so is a RAR or 7z
 called `.cbz`, which keeps its name: everything in the file goes into
 the new `.cbz`, that is read back and checked, then the original is deleted. A

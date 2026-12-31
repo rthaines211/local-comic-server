@@ -191,6 +191,15 @@ func TestReadFileDetailsOfFilesThatAreAway(t *testing.T) {
 	wantShown(t, shown(t, srv, 0), "Saga 009.cbz", "T |  | ")
 }
 
+// Odd files: another text encoding, and one field that makes no sense.
+func TestScanReadsOddDetails(t *testing.T) {
+	root := t.TempDir()
+	tagged(t, root, "Saga/Saga 001.cbz", "<Title>One</Title><Summary>Caf\xe9 & bar</Summary><Year>2012</Year><Month>May</Month>")
+	srv := newTestServer(t)
+	mustScan(t, srv, root)
+	wantShown(t, shown(t, srv, 0), "Saga 001.cbz", "One | Café & bar | 2012")
+}
+
 func TestFileDetailsDate(t *testing.T) {
 	for _, c := range []struct {
 		y, m, d int

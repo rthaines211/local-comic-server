@@ -13,9 +13,9 @@ import (
 // maxComicInfo is the most of a ComicInfo.xml that is read.
 const maxComicInfo = 16 << 20
 
-// ReadComicInfo returns a comic's ComicInfo.xml, nil when it has none. It
-// doesn't keep the pages, as Open does for a CBR, so it can be asked of
-// every comic in a library.
+// ReadComicInfo returns a comic's ComicInfo.xml, nil when it has none, and
+// an error when it has one that can't be read. It doesn't keep the pages, as
+// Open does for a CBR, so it can be asked of every comic in a library.
 func ReadComicInfo(path string) ([]byte, error) {
 	switch formatOf(path) {
 	case isZip:
@@ -53,11 +53,16 @@ func zipComicInfo(path string) ([]byte, error) {
 		}
 		rc, err := f.Open()
 		if err != nil {
-			continue
+			return nil, fmt.Errorf("reading %s: %w", f.Name, err)
 		}
 		// The last one, as OpenCBZ has it.
-		data, _ = io.ReadAll(io.LimitReader(rc, maxComicInfo))
+		var b bytes.Buffer
+		_, err = io.Copy(&limitedBuffer{&b}, rc)
 		rc.Close()
+		if err != nil {
+			return nil, fmt.Errorf("reading %s: %w", f.Name, err)
+		}
+		data = b.Bytes()
 	}
 	return data, nil
 }
