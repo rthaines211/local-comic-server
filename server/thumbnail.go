@@ -4,15 +4,14 @@ import (
 	"bytes"
 	"errors"
 	"image"
-	_ "image/gif"
 	"image/jpeg"
-	_ "image/png"
 	"io"
 	"os"
 	"path/filepath"
 
 	"golang.org/x/image/draw"
-	_ "golang.org/x/image/webp"
+
+	"github.com/rthaines211/gutter-server/archive"
 )
 
 const (
@@ -20,12 +19,18 @@ const (
 	thumbnailQuality = 70
 )
 
-// thumbnail makes a page small (thumbnailWidth pixels wide), as a JPEG.
+// thumbnail makes a page small (thumbnailWidth pixels wide), as a JPEG. Of a long
+// strip it is the top.
 func thumbnail(src io.Reader) ([]byte, error) {
-	img, _, err := image.Decode(src)
+	data, err := io.ReadAll(src)
 	if err != nil {
 		return nil, err
 	}
+	img, err := archive.DecodePicture(data)
+	if err != nil {
+		return nil, err
+	}
+	img = upright(img)
 	b := img.Bounds()
 	if b.Empty() {
 		return nil, errors.New("an empty picture")
