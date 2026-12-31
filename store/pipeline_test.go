@@ -1,10 +1,15 @@
 package store
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestPipelinePendingRoundTrip(t *testing.T) {
 	s := newTestStore(t)
-	for _, id := range []string{"b", "a", "b"} { // duplicate is ignored
+	// Added again, a series is still listed once; its time is the new one, so
+	// whether it moves to the end depends on the clock.
+	for _, id := range []string{"b", "a", "b"} {
 		if err := s.AddPipelinePending(id); err != nil {
 			t.Fatal(err)
 		}
@@ -13,8 +18,8 @@ func TestPipelinePendingRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(ids) != 2 || ids[0] != "b" || ids[1] != "a" {
-		t.Fatalf("pending = %v, want [b a] (insertion order)", ids)
+	if len(ids) != 2 || !slices.Contains(ids, "a") || !slices.Contains(ids, "b") {
+		t.Fatalf("pending = %v, want a and b, once each", ids)
 	}
 	if err := s.RemovePipelinePending("b"); err != nil {
 		t.Fatal(err)
