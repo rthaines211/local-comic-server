@@ -10,7 +10,9 @@ import (
 	"strings"
 
 	"github.com/rthaines211/gutter-server/comicvine"
+	"github.com/rthaines211/gutter-server/enrichment"
 	"github.com/rthaines211/gutter-server/match"
+	"github.com/rthaines211/gutter-server/match/localcv"
 	"github.com/rthaines211/gutter-server/store"
 )
 
@@ -42,6 +44,30 @@ type VolumeHit struct {
 	Publisher  string `json:"publisher"`
 	IssueCount int    `json:"issue_count"`
 	CoverURL   string `json:"cover_url"`
+	// Likely marks the first of a series' choices when it's clearly ahead of the
+	// others, so an app can point it out.
+	Likely bool `json:"likely,omitempty"`
+}
+
+func hitFacts(h VolumeHit) enrichment.Facts {
+	year, _ := strconv.Atoi(h.Year)
+	return enrichment.Facts{Name: h.Name, Year: year, Issues: h.IssueCount}
+}
+
+// likeliestFirst orders a series' choices, and marks the first if it's clear.
+func likeliestFirst(want enrichment.Wanted, hits []VolumeHit) {
+	enrichment.Order(want, hits, hitFacts)
+	if len(hits) == 0 {
+		return
+	}
+	// The other database's copy of the same series is no rival to it.
+	var same []enrichment.Facts
+	for _, h := range hits {
+		if h.Source == hits[0].Source {
+			same = append(same, hitFacts(h))
+		}
+	}
+	hits[0].Likely = enrichment.Clear(want, same)
 }
 
 // RegisterAPI mounts the iPad review deck's JSON routes; the global
@@ -178,12 +204,27 @@ func (a *Admin) apiReviewSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	hits := []VolumeHit{}
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	// Without a series the answers keep the order they were found in.
+	var want *enrichment.Wanted
+	if id := r.URL.Query().Get("series"); id != "" {
+		if s, err := a.Store.GetSeries(id); err == nil {
+			x := enrichment.WantedFor(s)
+			x.Name = q
+			want = &x
+		}
+	}
 	if a.Match == nil {
-		a.vineSearch(w, q, r.URL.Query().Get("series"))
+		a.vineSearch(w, q, want)
 		return
 	}
 	if q != "" {
-		found, err := a.Match.SearchVolumes(q, 25)
+		var fit func(localcv.Volume) int
+		if want != nil {
+			fit = func(v localcv.Volume) int {
+				return want.Fit(hitFacts(VolumeHit{Name: v.Name, Year: v.StartYear, IssueCount: v.IssueCount}))
+			}
+		}
+		found, err := a.Match.SearchVolumes(q, 25, fit)
 		if err != nil {
 			apiFail(w, err)
 			return
@@ -195,6 +236,9 @@ func (a *Admin) apiReviewSearch(w http.ResponseWriter, r *http.Request) {
 				Publisher: h.Publisher, IssueCount: h.IssueCount,
 				CoverURL: a.Match.VolumeCoverURL(h.Source, vid),
 			})
+		}
+		if want != nil {
+			likeliestFirst(*want, hits)
 		}
 	}
 	apiJSON(w, hits)

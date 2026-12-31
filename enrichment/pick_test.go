@@ -98,7 +98,7 @@ func TestWorkerLeavesRequestsForPeople(t *testing.T) {
 	if s, _ := st.GetEnrichmentState("saga"); s.Attempts != 0 {
 		t.Errorf("counted as an attempt: %+v", s)
 	}
-	if _, err := w.Search("saga", nil); err != nil {
+	if _, err := w.Search("saga"); err != nil {
 		t.Errorf("a person's search: %v", err)
 	}
 }

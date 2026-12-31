@@ -1,11 +1,6 @@
 package enrichment
 
-import (
-	"sort"
-
-	"github.com/rthaines211/gutter-server/comicvine"
-	"github.com/rthaines211/gutter-server/store"
-)
+import "github.com/rthaines211/gutter-server/comicvine"
 
 // What a person decides about a match. None of it touches a comic file or
 // reading progress: a match is only what the store says about a series.
@@ -13,22 +8,14 @@ import (
 // searchSize is how many volumes a person's search asks for.
 const searchSize = 30
 
-// Search looks volumes up for a person. With a series the likeliest come first,
-// by the same scoring automatic matching uses; without one (nil) they stay in
-// ComicVine's order.
-func (w *Worker) Search(query string, series *store.Series) ([]Candidate, error) {
+// Search looks volumes up for a person, in ComicVine's order.
+func (w *Worker) Search(query string) ([]Candidate, error) {
 	if w.Client.Available() < 1 {
 		return nil, comicvine.ErrLimit
 	}
 	vols, err := w.Client.FindVolumes(query, searchSize)
 	if w.note(err) != nil {
 		return nil, err
-	}
-	if series != nil {
-		_, year := lookup(series)
-		sort.SliceStable(vols, func(i, j int) bool {
-			return score(query, year, series.IssueCount, vols[i]) > score(query, year, series.IssueCount, vols[j])
-		})
 	}
 	out := make([]Candidate, 0, len(vols))
 	for _, v := range vols {

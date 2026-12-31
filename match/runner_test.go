@@ -1863,7 +1863,7 @@ func TestRunnerSearchVolumesAllWords(t *testing.T) {
 			{id: 113248, name: "Moon Knight by Jeff Lemire & Greg Smallwood", year: "2018", count: 1},
 		}, nil)
 	r := NewRunner(st, cv, nil, func() int64 { return 1000 })
-	got, err := r.SearchVolumes("brubaker omnibus", 10)
+	got, err := r.SearchVolumes("brubaker omnibus", 10, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2211,7 +2211,7 @@ func TestRunnerSearchVolumesSpansBothDumps(t *testing.T) {
 		[]cvVolume{{id: 138151, name: "Captain America by Dan Jurgens Omnibus", year: "2021", count: 1}}, nil)
 	r := NewRunner(st, cv, nil, func() int64 { return 1000 })
 	r.SetGCD(gcdtest.Open(t, gcdOmnibus))
-	got, err := r.SearchVolumes("jurgens omnibus", 10)
+	got, err := r.SearchVolumes("jurgens omnibus", 10, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

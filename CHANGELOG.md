@@ -9,7 +9,9 @@
   ComicVine dump. Now `/review` lists them with the volumes they could be, a
   match can be replaced (`"replace": true`), taken off or undone, and
   `GET /review/{id}` says what a series is matched to. Files and reading
-  progress stay as they are, and so do details you typed in.
+  progress stay as they are, and so do details you typed in. The choices for a
+  series come likeliest first, by name, year and how many of its issues each
+  has, and `likely` marks the first when it's clearly ahead.
 - **Annuals are part of their series.** `Batman Annual (2016)` beside
   `Batman (2016)`, or an `Annuals` folder inside it, now shows in that series,
   after the regular issues, instead of as a series of its own. LCS puts them
