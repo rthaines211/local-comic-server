@@ -158,11 +158,22 @@ func sure(w Wanted, list []comicvine.Volume) bool {
 		return false
 	}
 	for _, v := range list[1:] {
-		if first-score(w.Name, w.Year, w.Issues, v) < autoMargin || rival(w, list[0], v) {
+		ahead := first-score(w.Name, w.Year, w.Issues, v) >= autoMargin || yearTells(w, list[0], v)
+		if !ahead || rival(w, list[0], v) {
 			return false
 		}
 	}
 	return true
+}
+
+// yearTells is whether v, which began a year before or after first, is the less
+// likely one for that alone. score takes both years for the one in the folder's
+// name, so the Batman of 2011 tied with its reprints of 2012. The name can be a
+// year off, though, and then first is the reprint: so first must also be the
+// one whose number of issues is nearer the series' own.
+func yearTells(w Wanted, first, v comicvine.Volume) bool {
+	return w.YearNamed && first.StartYear == w.Year && v.StartYear > 0 && v.StartYear != w.Year &&
+		first.CountOfIssues >= w.Issues && first.CountOfIssues < v.CountOfIssues
 }
 
 // rival is whether v could be the series though first scored well ahead of it.
