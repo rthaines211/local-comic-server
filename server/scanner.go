@@ -25,13 +25,7 @@ import (
 const scanFileTimeout = 30 * time.Second
 const maxConsecutiveScanFailures = 5
 
-var (
-	fnExtRe   = regexp.MustCompile(`(?i)\.(cbz|cbr|pdf|epub)$`)
-	fnGroupRe = regexp.MustCompile(`\([^)]*\)|\[[^\]]*\]`)
-	fnVolRe   = regexp.MustCompile(`(?i)\b(?:v|vol\.?|volume)\s*\d+\b`)
-	fnHashRe  = regexp.MustCompile(`#\s*(\d+(?:\.\d+)?)`)
-	fnNumRe   = regexp.MustCompile(`\d{1,4}(?:\.\d+)?`)
-)
+var fnGroupRe = regexp.MustCompile(`\([^)]*\)|\[[^\]]*\]`)
 
 // scanFileDelay paces archive opens during a scan. Zero (default) disables
 // throttling. Set via SetScanFileDelay from main at startup.
@@ -52,18 +46,15 @@ func slugify(name string) string { return store.SlugifyName(name) }
 // It is the id of a new series. A scan asks scanIDs, which knows the rows that
 // have an older one.
 func entryID(e seriesEntry) string {
-	if e.loose {
+	dir := e.dir
+	if e.loose { // the id a folder of its name beside its comics would have
+		dir = filepath.Join(e.comicsDir(), e.name)
+	}
+	rel, err := filepath.Rel(e.root, dir)
+	if err != nil {
 		return slugify(e.name)
 	}
-	rel, err := filepath.Rel(e.root, e.dir)
-	if err != nil || filepath.Dir(rel) == "." {
-		return slugify(e.name)
-	}
-	parts := strings.Split(filepath.ToSlash(rel), "/")
-	for i, p := range parts {
-		parts[i] = slugify(p)
-	}
-	return strings.Join(parts, "--")
+	return store.FolderSeriesID(rel)
 }
 
 // scanIDs gives each folder's series id during one scan: entryID, or the id
@@ -111,41 +102,66 @@ func readScanIDs(st *store.Store, coverDir string, protected func(*store.Series)
 	return old, nil
 }
 
-// issueNumberFromFilename derives an issue number from a comic filename
-// without opening the archive. It strips the extension, parenthesized and
-// bracketed groups (years, scan tags) and volume markers, then takes the
-// number after '#' if present, else the sole remaining numeric token.
-// Returns "" when ambiguous (multiple numbers remain) or none is found, so
-// the caller can fall back to the authoritative ComicInfo.xml.
-func issueNumberFromFilename(name string) string {
-	s := fnExtRe.ReplaceAllString(name, "")
-	s = fnGroupRe.ReplaceAllString(s, " ")
-	s = fnVolRe.ReplaceAllString(s, " ")
-	if m := fnHashRe.FindStringSubmatch(s); m != nil {
-		return normalizeIssueNum(m[1])
+// issueNumber is a comic's number from its name (parse.IssueNumber), else from
+// its own details, which needs the file opened. series is the folder's name.
+func issueNumber(f comicFile, series string) string {
+	if f.special {
+		return ""
 	}
-	nums := fnNumRe.FindAllString(s, -1)
-	if len(nums) != 1 {
-		return "" // zero = none, >1 = ambiguous
+	guess, sure := parse.IssueNumber(f.name, series)
+	if sure {
+		return guess
 	}
-	return normalizeIssueNum(nums[0])
+	if n := extractIssueNumber(filepath.Join(f.dir, f.name)); n != "" { // rare
+		return n
+	}
+	if guess != "" {
+		return guess
+	}
+	return f.volumeNumber // "" for most
 }
 
-// normalizeIssueNum strips leading zeros while keeping decimals intact
-// ("004" → "4", "012.5" → "12.5", "0" → "0").
-func normalizeIssueNum(s string) string {
-	if i := strings.IndexByte(s, '.'); i >= 0 {
-		intp := strings.TrimLeft(s[:i], "0")
-		if intp == "" {
-			intp = "0"
+// seriesTitle is the series' name for issueNumber, or "" when its comics are named
+// with only a number: then "52.cbz" in the folder "52" is number 52.
+func seriesTitle(e seriesEntry, files []comicFile) string {
+	bare := 0
+	for _, f := range files {
+		if parse.BareNumber(f.name) {
+			bare++
 		}
-		return intp + s[i:]
 	}
-	t := strings.TrimLeft(s, "0")
-	if t == "" {
-		return "0"
+	if bare > 1 {
+		return ""
 	}
-	return t
+	return e.name
+}
+
+// inReadingOrder returns files in the order they are listed (store.SortIssues),
+// with the numbers stored for them and those in new names.
+func inReadingOrder(e seriesEntry, files []comicFile, stored []store.Issue) []comicFile {
+	numbers := make(map[string]string, len(stored))
+	for _, iss := range stored {
+		numbers[iss.ID] = iss.Number
+	}
+	title := seriesTitle(e, files)
+	byID := make(map[string]comicFile, len(files))
+	issues := make([]store.Issue, len(files))
+	for i, f := range files {
+		id := f.id()
+		byID[id] = f
+		issues[i] = store.Issue{ID: id, Filename: f.name}
+		if n, ok := numbers[id]; ok {
+			issues[i].Number = n
+		} else if !f.special {
+			issues[i].Number, _ = parse.IssueNumber(f.name, title)
+		}
+	}
+	store.SortIssues(e.dir, issues)
+	out := make([]comicFile, len(files))
+	for i, iss := range issues {
+		out[i] = byID[iss.ID]
+	}
+	return out
 }
 
 func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin.ScanState) error {
@@ -335,14 +351,19 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 	if err != nil {
 		return abort("aborting: cannot read the database", fmt.Errorf("scanner: reading series ids: %w", err))
 	}
+	entries, split, err := splitMixed(st, ids, entries, isRoot, coverDir, protected, note)
+	if err != nil {
+		return abort("aborting: cannot take a mixed folder apart", fmt.Errorf("scanner: mixed folders: %w", err))
+	}
 	entries = joinVolumeFolders(st, ids, entries, isRoot, coverDir, protected, note)
 
 	// Two folders in one parent can slugify to one series id: Mylar's folder_format strips
 	// colons, so new issues land in "Rook Exodus (2024)" beside the organized
 	// "Rook: Exodus (2024)". The series row holds one primary folder — the one
 	// the row already points at, else the better twin (betterTwin) — and its
-	// issues are the union of every same-root twin's comics, each keeping its
-	// own path-derived id. Twin folders are Mylar's: nothing here moves them.
+	// issues are the union of every twin's comics, each keeping its own
+	// path-derived id. The same folder in another library folder is a twin too:
+	// a series that goes on on a second disk (goesOnIn). Twin folders are Mylar's: nothing here moves them.
 	// (Processing each twin as its own series replaced the issue rows twice
 	// per scan and CASCADE-wiped their matches — the PR #20 loop.)
 	keep := map[string]string{}   // slug -> dir
@@ -366,7 +387,7 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 			continue
 		}
 		if s, err := st.GetSeries(slug); err == nil && (strings.EqualFold(s.FolderPath, e.dir) ||
-			strings.EqualFold(s.FolderPath, store.LooseFolder(e.root, filepath.Base(s.FolderPath)))) {
+			strings.EqualFold(s.FolderPath, store.LooseFolder(e.above(), filepath.Base(s.FolderPath)))) {
 			keep[slug], owned[slug] = e.dir, true
 			continue
 		}
@@ -388,10 +409,8 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 	for _, tw := range twins { // entries are in root, then name order
 		p := &deduped[primary[ids.of(tw)]]
 		var msg string
-		if tw.root != p.root {
-			// Same root-relative folder in two roots: the issue ids would
-			// collide too (they are root-relative), so only one can be listed.
-			msg = fmt.Sprintf("skipping %s in %s: same series id as %s in another root", tw.name, tw.comicsDir(), p.dir)
+		if tw.root != p.root && !goesOnIn(st, ids.of(tw), *p, tw) {
+			msg = fmt.Sprintf("skipping %s in %s: same folder name as %s, but another run of the series", tw.name, tw.comicsDir(), p.dir)
 		} else {
 			p.twins = append(p.twins, tw)
 			msg = fmt.Sprintf("merging twin folder %s into series %s", tw.comicsDir(), p.dir)
@@ -448,7 +467,7 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		// timeout, unavailable drive, older scanner), so without it such a row is
 		// skipped forever and never retried — its files never change again.
 		existing, err := st.GetSeries(seriesID)
-		isNew := err != nil || made[seriesID] // store.ErrNotFound means new series
+		isNew := err != nil || made[seriesID] || split[seriesID] // store.ErrNotFound means new series
 		if !isNew && protected(existing) {
 			// Part of this series couldn't be read: re-pointing it at the
 			// readable twin or replacing its issues would CASCADE away the
@@ -458,14 +477,18 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 			}
 			continue
 		}
-		if !isNew && !e.loose && existing.FolderPath != e.dir && strings.EqualFold(existing.FolderPath, e.dir) {
+		if !isNew && existing.FolderPath != e.dir && strings.EqualFold(existing.FolderPath, e.dir) {
 			// Case-only drift (a case-insensitive volume kept the old
 			// spelling): carry every issue's rows to the disk spelling's ids
 			// instead of replacing them, which would CASCADE away matches
 			// and orphan progress.
 			// On failure leave the rows alone: the replace below would CASCADE
 			// them away. The next scan retries.
-			if err := adoptCase(st, existing, e.dir, e.name, e.comics, coverDir); err != nil {
+			name := e.name
+			if existing.Name != filepath.Base(existing.FolderPath) {
+				name = existing.Name // typed in
+			}
+			if err := adoptCase(st, existing, e.dir, name, e.comics, coverDir); err != nil {
 				log.Printf("scanner: adopting folder case %s: %v", e.dir, err)
 				if ss != nil {
 					ss.IncrScanned()
@@ -487,7 +510,13 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 				continue
 			}
 		}
-		changed := isNew || renamed[seriesID] || existing.IssueCount != len(files) || existing.FolderPath != e.dir || !sameIssueIDs(st, seriesID, files)
+		stored, err := st.ListIssues(seriesID)
+		if err != nil {
+			log.Printf("scanner: reading issues of %s: %v", seriesID, err)
+			continue
+		}
+		files = inReadingOrder(e, files, stored)
+		changed := isNew || renamed[seriesID] || existing.IssueCount != len(files) || existing.FolderPath != e.dir || !sameIssueIDs(stored, e, files)
 		if !changed && hasMetadata(existing) {
 			if ss != nil {
 				ss.IncrScanned()
@@ -497,12 +526,7 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 
 		// Full processing: metadata, cover, upsert, issues
 		thumbPath := filepath.Join(coverDir, "series_"+seriesID+".jpg")
-		first := comicFile{root: e.root, dir: e.comicsDir()}
-		if e.hasParts() {
-			first = files[0]
-		} else {
-			first.name = e.comics[0]
-		}
+		first := files[0]
 		firstPath := filepath.Join(first.dir, first.name)
 		m, ok := extractMetadataAndCover(firstPath, thumbPath)
 		if !ok && fileReads(firstPath) {
@@ -543,7 +567,7 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 			time.Sleep(scanFileDelay)
 		}
 
-		coverPath, _ := filepath.Rel(e.root, filepath.Join(first.dir, first.name))
+		coverPath, _ := filepath.Rel(first.root, filepath.Join(first.dir, first.name))
 
 		series := store.Series{
 			ID:         seriesID,
@@ -572,24 +596,19 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 			}
 		}
 
+		// A stored number is kept, so only a new comic's is worked out.
+		numbered := map[string]bool{}
+		for _, iss := range stored {
+			numbered[iss.ID] = true
+		}
+		title := seriesTitle(e, files)
 		var dbIssues []store.Issue
 		for i, f := range files {
-			number := issueNumberFromFilename(f.name)
-			if f.special {
-				number = ""
-			} else if number == "" {
-				number = extractIssueNumber(filepath.Join(f.dir, f.name)) // archive fallback, rare
+			iss := store.Issue{ID: f.id(), SeriesID: seriesID, Filename: f.name, Position: i, Root: e.otherRoot(f)}
+			if !numbered[iss.ID] {
+				iss.Number = issueNumber(f, title)
 			}
-			if number == "" {
-				number = f.volumeNumber // "" for most
-			}
-			dbIssues = append(dbIssues, store.Issue{
-				ID:       f.id(),
-				SeriesID: seriesID,
-				Filename: f.name,
-				Number:   number,
-				Position: i,
-			})
+			dbIssues = append(dbIssues, iss)
 		}
 		if err := st.ReplaceIssues(seriesID, dbIssues); err != nil {
 			log.Printf("scanner: failed to save issues for %s: %v", seriesID, err)
@@ -907,6 +926,13 @@ func unseenRoot(comicDirs, skipped []string, st *store.Store) bool {
 			seen[root] = true
 		}
 	}
+	spread, err := st.SpreadSeries()
+	if err != nil {
+		return true
+	}
+	for root := range spread {
+		seen[root] = true
+	}
 	for _, root := range comicDirs {
 		if slices.Contains(skipped, root) && !seen[filepath.Clean(root)] {
 			return true
@@ -936,7 +962,7 @@ func readsSkipped(st *store.Store, s *store.Series, skipped []string) bool {
 		return true // can't tell: leave it alone
 	}
 	for _, iss := range issues {
-		if under(store.IssueDir(s.FolderPath, iss.ID, iss.Filename)) {
+		if under(store.IssueDir(s.FolderPath, iss.ID, iss.Filename, iss.Root)) {
 			return true
 		}
 	}
@@ -1098,15 +1124,29 @@ type seriesEntry struct {
 	root   string
 	twins  []seriesEntry
 	parts  []seriesPart // volume and Specials folders inside dir (joinVolumeFolders)
-	loose  bool         // comics lie in root itself; dir is made up (store.LooseFolder)
+	loose  bool         // comics lie in no folder of their own; dir is made up (store.LooseFolder)
 }
 
 // comicsDir is the folder on disk that holds e.comics.
 func (e seriesEntry) comicsDir() string {
+	return store.DiskFolder(e.dir)
+}
+
+// above is the folder on disk that holds the series' folder, or its comics
+// when they have none.
+func (e seriesEntry) above() string {
 	if e.loose {
-		return e.root
+		return e.comicsDir()
 	}
-	return e.dir
+	return filepath.Dir(e.dir)
+}
+
+// otherRoot is store.Issue.Root for one of the series' comics.
+func (e seriesEntry) otherRoot(f comicFile) string {
+	if f.root == e.root {
+		return ""
+	}
+	return f.root
 }
 
 // comicFile is one comic of a series: its library root, folder and filename.
@@ -1137,12 +1177,12 @@ func (e seriesEntry) files(skip func(string)) []comicFile {
 	}
 	var out []comicFile
 	seen := map[string]string{} // dedup key -> path of the kept copy, earlier folders only
-	add := func(dir string, comics []string) {
+	add := func(root, dir string, comics []string) {
 		mine := map[string]string{}
 		for _, c := range comics {
 			keys := []string{"name:" + strings.ToLower(c)}
 			if p := parse.ParseFile(c); p.Number != "" {
-				keys = append(keys, "num:"+p.Format+"#"+normalizeIssueNum(p.Number))
+				keys = append(keys, "num:"+p.Format+"#"+parse.TrimNumber(p.Number))
 			}
 			dup := ""
 			for _, k := range keys {
@@ -1158,7 +1198,7 @@ func (e seriesEntry) files(skip func(string)) []comicFile {
 			for _, k := range keys {
 				mine[k] = filepath.Join(dir, c)
 			}
-			out = insertByNumber(out, comicFile{root: e.root, dir: dir, name: c}, dir != e.comicsDir())
+			out = insertByNumber(out, comicFile{root: root, dir: dir, name: c}, dir != e.comicsDir())
 		}
 		for k, v := range mine {
 			if _, ok := seen[k]; !ok {
@@ -1166,9 +1206,9 @@ func (e seriesEntry) files(skip func(string)) []comicFile {
 			}
 		}
 	}
-	add(e.comicsDir(), e.comics)
+	add(e.root, e.comicsDir(), e.comics)
 	for _, tw := range e.twins {
-		add(tw.comicsDir(), tw.comics)
+		add(tw.root, tw.comicsDir(), tw.comics)
 	}
 	return out
 }
@@ -1181,10 +1221,10 @@ func (e seriesEntry) files(skip func(string)) []comicFile {
 func insertByNumber(out []comicFile, f comicFile, twin bool) []comicFile {
 	p := parse.ParseFile(f.name)
 	if twin && p.Number != "" {
-		n := normalizeIssueNum(p.Number)
+		n := parse.TrimNumber(p.Number)
 		for i, o := range out {
 			q := parse.ParseFile(o.name)
-			if q.Number != "" && q.Format == p.Format && naturalLess(n, normalizeIssueNum(q.Number)) {
+			if q.Number != "" && q.Format == p.Format && naturalLess(n, parse.TrimNumber(q.Number)) {
 				return append(out[:i], append([]comicFile{f}, out[i:]...)...)
 			}
 		}
@@ -1197,17 +1237,16 @@ func insertByNumber(out []comicFile, f comicFile, twin bool) []comicFile {
 // renames (e.g. an organize run against another DB) and a file moving
 // between twin folders, either of which would leave ids pointing at files
 // that no longer exist.
-func sameIssueIDs(st *store.Store, seriesID string, files []comicFile) bool {
-	issues, err := st.ListIssues(seriesID)
-	if err != nil || len(issues) != len(files) {
+func sameIssueIDs(issues []store.Issue, e seriesEntry, files []comicFile) bool {
+	if len(issues) != len(files) {
 		return false
 	}
-	have := make(map[string]bool, len(issues))
+	root := make(map[string]string, len(issues))
 	for _, iss := range issues {
-		have[iss.ID] = true
+		root[iss.ID] = iss.Root
 	}
 	for _, f := range files {
-		if !have[f.id()] {
+		if r, ok := root[f.id()]; !ok || r != e.otherRoot(f) {
 			return false
 		}
 	}
@@ -1233,10 +1272,10 @@ func adoptFolderCase(st *store.Store, s *store.Series, dir, name string, comics 
 	}
 	pairs := make([]store.IDPair, 0, len(issues))
 	for _, iss := range issues {
-		if store.InTwinFolder(s.FolderPath, iss.ID, iss.Filename) {
+		if store.InTwinFolder(s.FolderPath, iss.ID, iss.Filename, iss.Root) {
 			continue // a twin folder's issue keeps its id; only the primary drifted
 		}
-		if store.InSubfolder(s.FolderPath, iss.ID, iss.Filename) {
+		if store.InSubfolder(s.FolderPath, iss.ID, iss.Filename, iss.Root) {
 			continue // adoptPathCase pairs it with its own folder on disk
 		}
 		fn := iss.Filename
@@ -1249,7 +1288,7 @@ func adoptFolderCase(st *store.Store, s *store.Series, dir, name string, comics 
 				fn = c
 			}
 		}
-		pairs = append(pairs, store.IDPair{Old: iss.ID, New: comicFile{root: root, dir: dir, name: fn}.id(), Filename: fn})
+		pairs = append(pairs, store.IDPair{Old: iss.ID, New: comicFile{root: root, dir: store.DiskFolder(dir), name: fn}.id(), Filename: fn})
 	}
 	if err := st.MigrateSeriesFolder(s.ID, s.ID, dir, name, pairs); err != nil {
 		return err
@@ -1265,6 +1304,39 @@ func adoptFolderCase(st *store.Store, s *store.Series, dir, name string, comics 
 		}
 	}
 	return nil
+}
+
+// goesOnIn reports whether tw, the same folder in another library folder, holds
+// more of series p: "Saga 051" and up on the disk that had room. Two runs of a
+// series can have one folder name too ("Batman" of 2011 and of 2016), and share
+// their numbers but not their years.
+func goesOnIn(st *store.Store, id string, p, tw seriesEntry) bool {
+	if p.hasParts() || tw.hasParts() || len(tw.parts) > 0 {
+		return true // numbers start again in every volume
+	}
+	if issues, err := st.ListIssues(id); err != nil || slices.ContainsFunc(issues, func(i store.Issue) bool { return i.Root == tw.root }) {
+		return true // it is listed already
+	}
+	years := map[string]int{}
+	for _, c := range p.comics {
+		if f := parse.ParseFile(c); f.Number != "" && f.Year != 0 {
+			years[f.Format+"#"+parse.TrimNumber(f.Number)] = f.Year
+		}
+	}
+	same, other := 0, 0
+	for _, c := range tw.comics {
+		f := parse.ParseFile(c)
+		y := years[f.Format+"#"+parse.TrimNumber(f.Number)]
+		if y == 0 || f.Year == 0 {
+			continue
+		}
+		if d := y - f.Year; d < -1 || d > 1 { // a cover date can be next year's
+			other++
+		} else {
+			same++
+		}
+	}
+	return other <= same
 }
 
 // betterTwin reports whether folder a (n comics) should hold a series id

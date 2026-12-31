@@ -145,9 +145,8 @@ func TestScanNoticesTwinFileMovedToPrimary(t *testing.T) {
 	}
 }
 
-// Ids resolve against the series' root, so a same-slug folder in another
-// root is not merged; it is skipped as before.
-func TestScanTwinInOtherRootIsNotMerged(t *testing.T) {
+// A same-slug folder in another library folder is a twin too.
+func TestScanTwinInOtherRootIsMerged(t *testing.T) {
 	root, organized, _, st := twinLib(t)
 	other := t.TempDir()
 	os.MkdirAll(filepath.Join(other, "Rook - Exodus (2024)"), 0755)
@@ -159,7 +158,7 @@ func TestScanTwinInOtherRootIsNotMerged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.FolderPath != organized || s.IssueCount != 3 {
+	if s.FolderPath != organized || s.IssueCount != 4 {
 		t.Fatalf("series = %+v", s)
 	}
 }

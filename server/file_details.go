@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/rthaines211/gutter-server/archive"
+	"github.com/rthaines211/gutter-server/match/parse"
 	"github.com/rthaines211/gutter-server/metadata"
 	"github.com/rthaines211/gutter-server/store"
 )
@@ -28,14 +29,21 @@ func ReadFileDetails(st *store.Store, stop func() bool) error {
 	}
 	failures := map[string]int{} // library folder -> comics in a row its drive didn't give us
 	for _, sr := range unread {
-		root, _ := store.RootOf(sr.Folder)
+		home, _ := store.RootOf(sr.Folder)
 		details := map[string]store.FileDetails{}
 		for _, iss := range sr.Issues {
-			if stop() || failures[root] >= maxConsecutiveScanFailures || store.FolderOffline(sr.Folder) {
+			root := home
+			if iss.Root != "" {
+				root = iss.Root
+			}
+			if stop() {
 				break
 			}
-			path := filepath.Join(store.IssueDir(sr.Folder, iss.ID, iss.Filename), iss.Filename)
-			d, ok := readIssueDetails(sr.Folder, path)
+			if failures[root] >= maxConsecutiveScanFailures || store.RootOffline(root) {
+				continue
+			}
+			path := filepath.Join(store.IssueDir(sr.Folder, iss.ID, iss.Filename, iss.Root), iss.Filename)
+			d, ok := readIssueDetails(sr.Folder, iss.ID, path)
 			if !ok && !fileReads(path) {
 				failures[root]++
 				continue // asked again after the next scan
@@ -88,10 +96,13 @@ func (r *DetailsReader) Wake() {
 }
 
 // readIssueDetails is readFileDetails for a comic of the series in folder. As in
-// the scan, its number counts only when the name has none.
-func readIssueDetails(folder, path string) (store.FileDetails, bool) {
+// the scan, its number counts only when the name has none that's sure.
+func readIssueDetails(folder, id, path string) (store.FileDetails, bool) {
 	d, ok := readFileDetails(path)
-	if issueNumberFromFilename(filepath.Base(path)) != "" || inSpecials(folder, filepath.Dir(path)) {
+	name := filepath.Base(path)
+	_, sure := parse.IssueNumber(name, filepath.Base(folder))
+	// "" for the root: where it would be if it weren't in another library folder.
+	if sure || inSpecials(folder, store.IssueDir(folder, id, name, "")) {
 		d.Number = ""
 	}
 	return d, ok

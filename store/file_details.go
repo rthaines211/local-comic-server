@@ -87,7 +87,7 @@ type UnreadSeries struct {
 
 // ListUnreadFiles lists the comics to read for details, by series.
 func (s *Store) ListUnreadFiles() ([]UnreadSeries, error) {
-	rows, err := s.db.Query(`SELECT s.id, s.folder_path, COALESCE(s.cover_path, ''), i.id, i.filename, i.size
+	rows, err := s.db.Query(`SELECT s.id, s.folder_path, COALESCE(s.cover_path, ''), i.id, i.filename, i.size, i.root
 		FROM issues i JOIN series s ON s.id = i.series_id
 		LEFT JOIN issue_file_dates f ON f.issue_id = i.id
 		WHERE f.issue_id IS NULL OR f.size < 0 OR (i.size > 0 AND f.size <> i.size) OR (i.mtime > 0 AND f.mtime <> i.mtime)
@@ -100,7 +100,7 @@ func (s *Store) ListUnreadFiles() ([]UnreadSeries, error) {
 	for rows.Next() {
 		var id, folder, cover string
 		var f IssueFile
-		if err := rows.Scan(&id, &folder, &cover, &f.ID, &f.Filename, &f.Size); err != nil {
+		if err := rows.Scan(&id, &folder, &cover, &f.ID, &f.Filename, &f.Size, &f.Root); err != nil {
 			return nil, err
 		}
 		if len(out) == 0 || out[len(out)-1].ID != id {
@@ -122,7 +122,7 @@ func (s *Store) SaveFileDetails(seriesID, first string, details map[string]FileD
 		return err
 	}
 	defer tx.Rollback()
-	changed := false
+	changed, renumbered := false, false
 	for id, d := range details {
 		genre := strings.Join(d.Genres, ", ")
 		var was FileDetails
@@ -145,7 +145,7 @@ func (s *Store) SaveFileDetails(seriesID, first string, details map[string]FileD
 			if _, err := tx.Exec(`UPDATE issues SET number = ? WHERE id = ?`, d.Number, id); err != nil {
 				return err
 			}
-			changed = true
+			changed, renumbered = true, true
 		}
 		if id == first {
 			fresh, err := takeFileDetailsTx(tx, seriesID, d, wasGenre)
@@ -164,6 +164,11 @@ func (s *Store) SaveFileDetails(seriesID, first string, details map[string]FileD
 	}
 	if changed {
 		if err := touchTx(tx, seriesID); err != nil {
+			return err
+		}
+	}
+	if renumbered {
+		if _, err := reorderTx(tx, seriesID); err != nil {
 			return err
 		}
 	}

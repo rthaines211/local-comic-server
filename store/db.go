@@ -475,6 +475,8 @@ func migrate(db *sql.DB) error {
 		"ALTER TABLE issue_file_dates ADD COLUMN summary TEXT NOT NULL DEFAULT ''",
 		// issues.size when the file was read; -1 = only its date was.
 		"ALTER TABLE issue_file_dates ADD COLUMN size INTEGER NOT NULL DEFAULT -1",
+		// The library folder a comic is in when that isn't its series': Issue.Root.
+		"ALTER TABLE issues ADD COLUMN root TEXT NOT NULL DEFAULT ''",
 		// When the file was last changed, in ms, 0 = not noted yet: tagging a
 		// comic can leave its size as it was.
 		"ALTER TABLE issues ADD COLUMN mtime INTEGER NOT NULL DEFAULT 0",
@@ -510,6 +512,19 @@ func migrate(db *sql.DB) error {
 
 	if err := backfillAnnualFormats(db); err != nil {
 		return err
+	}
+
+	var renumbered int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'issues_in_order'`).Scan(&renumbered); err != nil {
+		return err
+	}
+	if renumbered == 0 { // once: a number taken out by hand stays out
+		if err := renumberLibrary(db); err != nil {
+			return err
+		}
+		if _, err := db.Exec(`CREATE TABLE issues_in_order (done INTEGER)`); err != nil {
+			return err
+		}
 	}
 
 	// Seed default rename templates (idempotent).

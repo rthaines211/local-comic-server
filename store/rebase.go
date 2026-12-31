@@ -45,6 +45,14 @@ func (s *Store) UseLibraryRoots(dirs []string) error {
 	for _, b := range based {
 		own[b.root] = true
 	}
+	spread, err := s.SpreadSeries()
+	if err != nil {
+		SetLibraryRoots(clean)
+		return err
+	}
+	for root := range spread {
+		own[root] = true
+	}
 	var roots []string
 	for _, d := range clean {
 		if !inner(d) || own[d] || RootOffline(d) {
@@ -93,9 +101,8 @@ func issuePath(iss Issue) (rel string, ok bool) {
 // ("Naruto/Volume 1").
 func rootOfIDs(folder string, issues []Issue) (string, bool) {
 	folder = filepath.Clean(folder)
-	if IsLoose(folder) {
-		return DiskFolder(folder), len(issues) > 0
-	}
+	loose := IsLoose(folder)
+	folder = DiskFolder(folder)
 	fold := strings.ToLower(folder)
 	var above []string // the folder and those above it, outermost first
 	for d := folder; ; d = filepath.Dir(d) {
@@ -107,8 +114,14 @@ func rootOfIDs(folder string, issues []Issue) (string, bool) {
 	for _, inside := range []bool{false, true} {
 		for _, iss := range issues {
 			rel, ok := issuePath(iss)
-			if !ok || filepath.Dir(rel) == "." { // a loose comic shown in this series
+			if !ok || iss.Root != "" {
 				continue
+			}
+			if filepath.Dir(rel) == "." { // in the library folder itself
+				if loose {
+					return folder, true
+				}
+				continue // a loose comic shown in this series
 			}
 			for _, root := range above {
 				dir := strings.ToLower(filepath.Join(root, filepath.Dir(rel)))
@@ -141,23 +154,18 @@ func (s *Store) RebaseSeries() error {
 			continue
 		}
 		moves = append(moves, move{b, to})
-		if IsLoose(b.FolderPath) {
+		if IsLoose(b.FolderPath) && DiskFolder(b.FolderPath) == b.root {
 			loose[b.root]++
 		}
 	}
 	for _, m := range moves {
 		id, folder := m.ID, m.FolderPath
 		switch {
-		case IsLoose(folder):
-			// Its comics are one series now, of the folder they are in. With
-			// several like it, the scan puts them together; until then this
-			// one's id must be nobody else's.
-			if loose[m.root] == 1 {
-				folder = m.root
-				id = seriesIDIn(m.to, folder)
-			} else {
-				id = seriesIDIn(m.to, m.root) + "--" + m.ID
-			}
+		case loose[DiskFolder(folder)] == 1 && IsLoose(folder):
+			// The only series in what is a folder of comics now: that one's.
+			// Several stay as they are, a folder that mixes series.
+			folder = m.root
+			id = seriesIDIn(m.to, folder)
 		case folder == m.to:
 			// The other way round: its comics are loose now, and the scan
 			// groups them by name. This row goes on as theirs if that's one series.
@@ -178,6 +186,9 @@ func (s *Store) RebaseSeries() error {
 }
 
 func seriesIDIn(root, folder string) string {
+	if IsLoose(folder) {
+		folder = filepath.Join(DiskFolder(folder), filepath.Base(folder))
+	}
 	rel, _ := filepath.Rel(root, folder)
 	return FolderSeriesID(rel)
 }
@@ -209,7 +220,7 @@ func (s *Store) rebase(sr Series, issues []Issue, from, to, id, folder string) e
 	var pairs []IDPair
 	for _, iss := range issues {
 		rel, ok := issuePath(iss)
-		if !ok {
+		if !ok || iss.Root != "" {
 			continue
 		}
 		p, ok := newPath(rel)

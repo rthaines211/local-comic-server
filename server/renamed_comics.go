@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/rthaines211/gutter-server/match/parse"
 	"github.com/rthaines211/gutter-server/store"
 )
 
@@ -31,6 +32,7 @@ func followRenames(st *store.Store, ids scanIDs, sizes fileSizes, entries []seri
 	rows := make(map[string]*store.Series, len(all))
 	byFolder := make(map[string]string, len(all))
 	inPlace := map[string]store.IssueFile{} // by comicKey
+	seriesOf := map[string]string{}         // of each comic
 	var gone []store.IssueFile
 	var goneFrom []string // the series of each
 	for i := range all {
@@ -39,7 +41,8 @@ func followRenames(st *store.Store, ids scanIDs, sizes fileSizes, entries []seri
 		byFolder[s.FolderPath] = s.ID
 		guarded := protected(s)
 		for _, iss := range issues[s.ID] {
-			key := comicKey(filepath.Join(store.IssueDir(s.FolderPath, iss.ID, iss.Filename), iss.Filename))
+			seriesOf[iss.ID] = s.ID
+			key := comicKey(filepath.Join(store.IssueDir(s.FolderPath, iss.ID, iss.Filename, iss.Root), iss.Filename))
 			if size, seen := sizes[key]; guarded || seen && sameSize(size, iss.Size) {
 				inPlace[key] = iss
 			} else if iss.Size > 0 {
@@ -47,6 +50,31 @@ func followRenames(st *store.Store, ids scanIDs, sizes fileSizes, entries []seri
 				goneFrom = append(goneFrom, s.ID)
 			}
 		}
+	}
+
+	touched, made = map[string]bool{}, map[string]bool{}
+	// ready makes sure that series id has a row: a comic needs a series to be
+	// in, and the scan fills it in later.
+	ready := func(id string, e seriesEntry) bool {
+		if rows[id] != nil || made[id] {
+			return true
+		}
+		if err := st.UpsertSeries(store.Series{ID: id, Name: e.name, FolderPath: e.dir, CreatedAt: oldestMtime(e)}); err != nil {
+			log.Printf("scanner: making %s: %v", id, err)
+			return false
+		}
+		made[id] = true
+		return true
+	}
+	rootIn := func(id string, e seriesEntry, f comicFile) string {
+		dir := e.dir
+		if rows[id] != nil {
+			dir = rows[id].FolderPath
+		}
+		if root, _ := store.RootOf(dir); root == f.root {
+			return ""
+		}
+		return f.root
 	}
 
 	// The files that no comic was in.
@@ -69,27 +97,26 @@ func followRenames(st *store.Store, ids scanIDs, sizes fileSizes, entries []seri
 					fresh = append(fresh, f)
 					freshIn = append(freshIn, i)
 				}
-			case iss.Filename != f.name && rows[id] != nil && store.IssueDir(rows[id].FolderPath, iss.ID, iss.Filename) == f.dir:
+			case iss.Filename != f.name && rows[id] != nil && store.IssueDir(rows[id].FolderPath, iss.ID, iss.Filename, iss.Root) == f.dir:
 				// Only capitals changed, on a disk that ignores them. A folder
 				// whose own did is adoptCase's.
-				moves = append(moves, store.ComicMove{Old: iss.ID, New: f.id(), Filename: f.name, From: id, To: id})
+				moves = append(moves, store.ComicMove{Old: iss.ID, New: f.id(), Filename: f.name, From: id, To: id, Root: iss.Root})
+			case iss.Filename == f.name && iss.ID != f.id():
+				// The file is where it was, and its library folder is another one.
+				if s := rows[seriesOf[iss.ID]]; !protected(s) && store.IssueDir(s.FolderPath, iss.ID, iss.Filename, iss.Root) == f.dir && ready(id, e) {
+					moves = append(moves, store.ComicMove{Old: iss.ID, New: f.id(), Filename: f.name, From: s.ID, To: id, Root: rootIn(id, e, f)})
+				}
 			}
 		}
 	}
 
-	touched, made = map[string]bool{}, map[string]bool{}
 	for _, p := range pairBySize(gone, fresh, sizes, func(g, f int) bool { return goneFrom[g] == ids.of(entries[freshIn[f]]) }) {
 		iss, f, e := gone[p[0]], fresh[p[1]], entries[freshIn[p[1]]]
 		to := ids.of(e)
-		if rows[to] == nil && !made[to] {
-			// The scan fills it in; the comic needs a series to be in until then.
-			if err := st.UpsertSeries(store.Series{ID: to, Name: e.name, FolderPath: e.dir, CreatedAt: oldestMtime(e)}); err != nil {
-				log.Printf("scanner: making %s for %s: %v", to, f.name, err)
-				continue
-			}
-			made[to] = true
+		if !ready(to, e) {
+			continue
 		}
-		moves = append(moves, store.ComicMove{Old: iss.ID, New: f.id(), Filename: f.name, From: goneFrom[p[0]], To: to})
+		moves = append(moves, store.ComicMove{Old: iss.ID, New: f.id(), Filename: f.name, From: goneFrom[p[0]], To: to, Root: rootIn(to, e, f)})
 	}
 	if len(moves) == 0 {
 		return nil, nil, nil
@@ -100,11 +127,19 @@ func followRenames(st *store.Store, ids scanIDs, sizes fileSizes, entries []seri
 			names[iss.ID] = iss.Filename
 		}
 	}
+	titles := map[string]string{} // series id -> its folder's name
+	for id, s := range rows {
+		titles[id] = filepath.Base(s.FolderPath)
+	}
+	for _, e := range entries {
+		titles[ids.of(e)] = e.name
+	}
 	for i := range moves {
 		m := &moves[i]
 		// The scan took the number from the name, so a new name can change it. A
 		// typed one stays.
-		m.WasNumber, m.Number = issueNumberFromFilename(names[m.Old]), issueNumberFromFilename(m.Filename)
+		m.WasNumber, _ = parse.IssueNumber(names[m.Old], titles[m.From])
+		m.Number, _ = parse.IssueNumber(m.Filename, titles[m.To])
 	}
 	if err := st.MoveComics(moves); err != nil {
 		return nil, nil, err
@@ -124,6 +159,11 @@ func followRenames(st *store.Store, ids scanIDs, sizes fileSizes, entries []seri
 		}
 	}
 	return touched, made, nil
+}
+
+func nameNumber(filename string) string {
+	n, _ := parse.IssueNumber(filename, "")
+	return n
 }
 
 // pairBySize pairs issues with files of the same size, as indexes. When several
@@ -147,7 +187,7 @@ func pairBySize(issues []store.IssueFile, files []comicFile, sizes fileSizes, sa
 			}
 			for _, j := range bySize[iss.Size] {
 				if taken[j] || want.series && !sameSeries(i, j) ||
-					want.number && issueNumberFromFilename(iss.Filename) != issueNumberFromFilename(files[j].name) {
+					want.number && nameNumber(iss.Filename) != nameNumber(files[j].name) {
 					continue
 				}
 				paired[i], taken[j] = true, true

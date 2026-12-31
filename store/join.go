@@ -15,13 +15,14 @@ const JoinedRefusal = "This series is spread over several folders. Renaming and 
 
 // InSubfolder reports whether an issue's file lives in a folder inside its
 // series' own folder ("Naruto/Volume 1" for the series "Naruto").
-func InSubfolder(seriesFolder, issueID, filename string) bool {
-	dir := strings.ToLower(IssueDir(seriesFolder, issueID, filename))
+func InSubfolder(seriesFolder, issueID, filename, root string) bool {
+	dir := strings.ToLower(IssueDir(seriesFolder, issueID, filename, root))
 	return strings.HasPrefix(dir, strings.ToLower(filepath.Clean(seriesFolder))+string(filepath.Separator))
 }
 
 // JoinedSeries reports whether any issue of the series lives in a folder
-// inside the series' own.
+// inside the series' own, or in another library folder: a new name for its
+// folder would take the two apart.
 func (s *Store) JoinedSeries(seriesID string) (bool, error) {
 	series, err := s.GetSeries(seriesID)
 	if err != nil {
@@ -32,7 +33,7 @@ func (s *Store) JoinedSeries(seriesID string) (bool, error) {
 		return false, err
 	}
 	for _, iss := range issues {
-		if InSubfolder(series.FolderPath, iss.ID, iss.Filename) {
+		if iss.Root != "" || InSubfolder(series.FolderPath, iss.ID, iss.Filename, iss.Root) {
 			return true, nil
 		}
 	}
@@ -122,6 +123,17 @@ func (s *Store) SeriesClaims(seriesID string) (SeriesClaims, error) {
 // carry also moves from's match, description and other series metadata,
 // replacing what to has; without it they go with from.
 func (s *Store) JoinSeries(from, to, folder, name string, carry bool) error {
+	was, err := s.GetSeries(from)
+	if err != nil {
+		return err
+	}
+	if have, err := s.GetSeries(to); err == nil {
+		folder = have.FolderPath
+	} else if !errors.Is(err, ErrNotFound) {
+		return err
+	}
+	root, _ := RootOf(was.FolderPath)
+	newRoot, _ := RootOf(folder)
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -136,6 +148,9 @@ func (s *Store) JoinSeries(from, to, folder, name string, carry bool) error {
 	exec(`INSERT INTO series (id, name, folder_path, issue_count, cover_path, writer, penciller, publisher, year, created_at)
 		SELECT ?, ?, ?, 0, cover_path, writer, penciller, publisher, year, created_at FROM series WHERE id = ?
 		ON CONFLICT(id) DO NOTHING`, to, name, folder, from)
+	if root != newRoot { // "" is the root of the series' own folder
+		exec(`UPDATE issues SET root = CASE root WHEN '' THEN ?1 WHEN ?2 THEN '' ELSE root END WHERE series_id = ?3`, root, newRoot, from)
+	}
 	exec(`UPDATE issues SET series_id = ? WHERE series_id = ?`, to, from)
 	exec(`UPDATE removed_issues SET series_id = ? WHERE series_id = ?`, to, from)
 	exec(`UPDATE reading_sessions SET series_id = ? WHERE series_id = ?`, to, from)

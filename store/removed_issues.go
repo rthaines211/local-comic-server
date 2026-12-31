@@ -49,13 +49,14 @@ func removeIssuesTx(tx *sql.Tx, seriesID string, ids []string, now time.Time) er
 	return nil
 }
 
-// restoreIssueTx puts back what was kept of a comic that is in its series again.
+// restoreIssueTx puts back what was kept of a comic that is in its series again,
+// or in another when that one is gone (a mixed folder that was taken apart).
 // lookUp says that its match has to be found (again).
 func restoreIssueTx(tx *sql.Tx, seriesID, id string) (lookUp bool, err error) {
 	var data string
 	var same bool
 	err = tx.QueryRow(`SELECT data, matched_to = (`+matchedTo+`) FROM removed_issues
-		WHERE series_id = ?1 AND issue_id = ?2`, seriesID, id).Scan(&data, &same)
+		WHERE issue_id = ?2 AND (series_id = ?1 OR NOT EXISTS (SELECT 1 FROM series WHERE id = removed_issues.series_id))`, seriesID, id).Scan(&data, &same)
 	if err == sql.ErrNoRows {
 		return true, nil
 	}

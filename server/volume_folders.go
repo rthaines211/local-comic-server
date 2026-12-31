@@ -160,34 +160,23 @@ func joinVolumeFolders(st *store.Store, ids scanIDs, entries []seriesEntry, isRo
 		return seriesEntry{name: filepath.Base(g.dir), dir: g.dir, root: g.root}
 	}
 
-	// Issue ids are relative to one library folder, so a series lives in one.
-	// When the same series folder is in two, the one that has the id keeps
-	// it, and the other one's volumes stay series of their own.
-	owner := map[string]string{} // series id -> library folder
-	for i, e := range entries {
-		if g := groups[target[i]]; g != nil {
-			e = head(g)
+	// The same series folder in two library folders is one series: each has a
+	// head here, and the scan makes the heads twins.
+	onlySpecials := map[string]bool{} // by series id
+	for _, g := range groups {
+		id := ids.of(head(g))
+		only := len(head(g).comics) == 0
+		for _, p := range g.parts {
+			only = only && p.kind == specialsFolder
 		}
-		id := ids.of(e)
-		if _, ok := owner[id]; ok {
-			continue
+		if was, ok := onlySpecials[id]; ok {
+			only = only && was
 		}
-		owner[id] = e.root
-		if s, err := st.GetSeries(id); err == nil {
-			if root, ok := store.RootOf(s.FolderPath); ok {
-				// protected first: nothing may open an offline folder.
-				if protected(s) {
-					owner[id] = root
-				} else if _, err := os.Stat(s.FolderPath); err == nil {
-					owner[id] = root
-				}
-			}
-		}
+		onlySpecials[id] = only
 	}
 
 	joined := map[string][]seriesPart{} // series folder -> its parts
 	moved := map[string]bool{}          // folders that became a part
-	listed := map[string]seriesEntry{}  // series id each part would have had -> the part
 	dirs := make([]string, 0, len(groups))
 	for dir := range groups {
 		dirs = append(dirs, dir)
@@ -196,19 +185,14 @@ func joinVolumeFolders(st *store.Store, ids scanIDs, entries []seriesEntry, isRo
 	for _, dir := range dirs {
 		g := groups[dir]
 		id := ids.of(head(g))
-		onlySpecials := len(head(g).comics) == 0
-		for _, p := range g.parts {
-			onlySpecials = onlySpecials && p.kind == specialsFolder
-		}
 		// A lone "Specials" says little: the folder above it may be a
 		// publisher's.
-		if onlySpecials || owner[id] != g.root {
+		if onlySpecials[id] {
 			continue
 		}
 		for _, p := range adoptParts(st, ids, id, head(g), g.parts, coverDir, protected, note) {
 			joined[dir] = append(joined[dir], p)
 			moved[p.dir] = true
-			listed[ids.of(p.seriesEntry)] = p.seriesEntry
 		}
 	}
 
@@ -222,12 +206,6 @@ func joinVolumeFolders(st *store.Store, ids scanIDs, entries []seriesEntry, isRo
 			out = append(out, h)
 		}
 		if moved[e.dir] || done[e.dir] {
-			continue
-		}
-		if p, ok := listed[ids.of(e)]; ok {
-			// The same volume in another library folder: its comics would have
-			// the ids of the ones already listed.
-			note(fmt.Sprintf("skipping %s: same volume as %s in another library folder", e.dir, p.dir))
 			continue
 		}
 		out = append(out, e)
@@ -384,7 +362,7 @@ func (e seriesEntry) joinedFiles(skip func(string)) []comicFile {
 				path := filepath.Join(dir, c)
 				keys := []string{where + "/name:" + strings.ToLower(c)}
 				if p := parse.ParseFile(c); p.Number != "" {
-					keys = append(keys, where+"/num:"+p.Format+"#"+normalizeIssueNum(p.Number))
+					keys = append(keys, where+"/num:"+p.Format+"#"+parse.TrimNumber(p.Number))
 				}
 				dup := ""
 				for _, k := range keys {
@@ -458,7 +436,7 @@ func adoptPathCase(st *store.Store, s *store.Series, files []comicFile, coverDir
 		if onDisk[iss.ID] {
 			continue
 		}
-		f, ok := byPath[strings.ToLower(filepath.Join(store.IssueDir(s.FolderPath, iss.ID, iss.Filename), iss.Filename))]
+		f, ok := byPath[strings.ToLower(filepath.Join(store.IssueDir(s.FolderPath, iss.ID, iss.Filename, iss.Root), iss.Filename))]
 		if !ok || stored[f.id()] {
 			continue
 		}

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rthaines211/gutter-server/match/parse"
 	"github.com/rthaines211/gutter-server/server/admin"
 	"github.com/rthaines211/gutter-server/store"
 )
@@ -418,13 +419,13 @@ func TestIssueNumberFromFilename(t *testing.T) {
 		{"Saga 001 - The Beginning.cbz", "1"},
 		{"X-Men 001 (2016).cbz", "1"},
 		{"Daredevil v3 010 [Digital].cbr", "10"},
-		{"X-Men 2099 014.cbz", ""},  // two numeric tokens → ambiguous, defer to ComicInfo
+		{"X-Men 2099 014.cbz", "14"},
 		{"Special Edition.cbz", ""}, // no issue token
 		{"001.cbz", "1"},
 	}
 	for _, c := range cases {
-		if got := issueNumberFromFilename(c.in); got != c.want {
-			t.Errorf("issueNumberFromFilename(%q) = %q, want %q", c.in, got, c.want)
+		if got, _ := parse.IssueNumber(c.in, ""); got != c.want {
+			t.Errorf("IssueNumber(%q) = %q, want %q", c.in, got, c.want)
 		}
 	}
 }

@@ -130,18 +130,18 @@ func TestComicMovedToAnotherSeries(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			root := t.TempDir()
-			addComic(t, root, "Mixed/A 001.cbz", "a")
-			addComic(t, root, "Mixed/B 001.cbz", "b")
+			addComic(t, root, "Mixed/Mixed 001.cbz", "a")
+			addComic(t, root, "Mixed/Mixed 002.cbz", "b")
 			addComic(t, root, "Batman/Batman 002.cbz", "c")
 			srv := scanned(t, root)
 			fillRows(t, srv.Store)
 			exec(t, srv, `UPDATE reading_progress SET total_pages = (SELECT size FROM issues WHERE id = comic_id)`)
 			exec(t, srv, `UPDATE bookmarks SET note = 'here ' || comic_id`)
-			move(t, root, "Mixed/B 001.cbz", c.to)
+			move(t, root, "Mixed/Mixed 002.cbz", c.to)
 			for range 2 {
 				scanAgain(t, srv, root)
-				wantIs(t, srv, c.to, "Mixed/B 001.cbz", c.series)
-				wantIs(t, srv, "Mixed/A 001.cbz", "Mixed/A 001.cbz", "mixed")
+				wantIs(t, srv, c.to, "Mixed/Mixed 002.cbz", c.series)
+				wantIs(t, srv, "Mixed/Mixed 001.cbz", "Mixed/Mixed 001.cbz", "mixed")
 				wantIs(t, srv, "Batman/Batman 002.cbz", "Batman/Batman 002.cbz", "batman")
 				if n := countOf(t, srv, `SELECT SUM(issue_count) FROM series`); n != 3 {
 					t.Errorf("%d issues counted", n)

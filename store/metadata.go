@@ -227,6 +227,11 @@ func (s *Store) UpdateIssueMetadata(comicID string, p IssueMetadataPatch) error 
 			return err
 		}
 	}
+	if p.Number != nil {
+		if err := reorderOf(tx, comicID); err != nil {
+			return err
+		}
+	}
 
 	// Keep issue_enrichment overlay in sync for title/summary, and note there
 	// that the number was typed.

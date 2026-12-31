@@ -367,7 +367,7 @@ func (ix *kosyncIndex) reindex(s *Server, force bool) bool {
 			if !comicExts[strings.ToLower(filepath.Ext(iss.Filename))] {
 				continue
 			}
-			if store.FolderOffline(sr.FolderPath) {
+			if store.SomeOffline(sr.FolderPath, []store.Issue{iss}) {
 				delete(known, iss.ID) // away, not gone: leave its row alone
 				continue
 			}

@@ -126,13 +126,33 @@ func holdsLibrary(st *store.Store, root string) bool {
 		}
 		total++
 		if store.IsLoose(s.FolderPath) {
+			dir, _ := filepath.Rel(root, store.DiskFolder(s.FolderPath))
 			issues, _ := st.ListIssues(s.ID)
-			if slices.ContainsFunc(issues, func(i store.Issue) bool { return existsFold(root, i.Filename, listings) }) {
+			if slices.ContainsFunc(issues, func(i store.Issue) bool {
+				return i.Root == "" && existsFold(root, filepath.Join(dir, i.Filename), listings)
+			}) {
 				there++
 			}
 			continue
 		}
 		if rel, err := filepath.Rel(root, s.FolderPath); err == nil && existsFold(root, rel, listings) {
+			there++
+		}
+	}
+	spread, err := st.SpreadSeries()
+	if err != nil {
+		return false
+	}
+	for _, id := range spread[filepath.Clean(root)] {
+		total++
+		issues, _ := st.ListIssues(id)
+		if slices.ContainsFunc(issues, func(i store.Issue) bool {
+			if i.Root != filepath.Clean(root) {
+				return false
+			}
+			rel, err := filepath.Rel(root, filepath.Join(store.IssueDir("", i.ID, i.Filename, i.Root), i.Filename))
+			return err == nil && existsFold(root, rel, listings)
+		}) {
 			there++
 		}
 	}
