@@ -37,7 +37,9 @@ func (s *Server) HandleStatusPage(w http.ResponseWriter, r *http.Request) {
 	count, tucked := 0, 0
 	var notices []store.Notice
 	if s.Store != nil {
-		notices, _ = s.Store.Notices()
+		if !isGuest(r) {
+			notices, _ = s.Store.Notices()
+		}
 		count, _ = s.Store.SeriesCount()
 		if in, err := s.Store.AnnualParents(); err == nil {
 			tucked = len(in)

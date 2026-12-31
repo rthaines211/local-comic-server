@@ -7,6 +7,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,12 +26,17 @@ type guessGuard struct {
 	now     func() time.Time
 	devices map[string]*guesses
 	known   map[uint64]bool // devices that had the password right, see clientTag
+
+	// note, if set, is told of wrong passwords, and whether it is another one than
+	// that address tried before. It must not wait.
+	note func(r *http.Request, addr string, another bool, at time.Time)
 }
 
 type guesses struct {
 	wrong int
 	tried []uint64 // hashes of the newest wrong ones
 	last  time.Time
+	noted time.Time // note was last told of a wrong one it knew
 	until time.Time // nothing new is looked at before
 }
 
@@ -61,8 +67,10 @@ func (g *guessGuard) check(r *http.Request, secret string, right, guest bool) (o
 	defer g.mu.Unlock()
 	now := g.now()
 	d := g.devices[addr]
+	var before []uint64 // tried too long ago to wait for
 	if d != nil && now.Sub(d.last) > forgetGuesses {
 		delete(g.devices, addr)
+		before = d.tried
 		d = nil
 	}
 	waiting := d != nil && now.Before(d.until)
@@ -86,6 +94,10 @@ func (g *guessGuard) check(r *http.Request, secret string, right, guest bool) (o
 	if d != nil {
 		for _, t := range d.tried {
 			if t == h {
+				if now.Sub(d.noted) >= time.Minute {
+					d.noted = now
+					g.tell(r, addr, false, now)
+				}
 				return false, 0 // known to be wrong: says nothing new
 			}
 		}
@@ -99,7 +111,8 @@ func (g *guessGuard) check(r *http.Request, secret string, right, guest bool) (o
 		g.devices[addr] = d
 	}
 	d.wrong++
-	d.last = now
+	d.last, d.noted = now, now
+	g.tell(r, addr, !slices.Contains(before, h), now)
 	if d.tried = append(d.tried, h); len(d.tried) > keptGuesses {
 		d.tried = d.tried[1:]
 	}
@@ -112,6 +125,12 @@ func (g *guessGuard) check(r *http.Request, secret string, right, guest bool) (o
 		log.Printf("auth: %d wrong passwords from %s, it has to wait %v", d.wrong, addr, pause)
 	}
 	return false, 0
+}
+
+func (g *guessGuard) tell(r *http.Request, addr string, another bool, at time.Time) {
+	if g.note != nil {
+		g.note(r, addr, another, at)
+	}
 }
 
 // makeRoom keeps the list from growing without end. Caller holds g.mu.

@@ -14,6 +14,9 @@ import (
 type Store struct {
 	db      *sql.DB
 	aliases atomic.Pointer[map[string]string] // as read by Aliases
+	damage  atomic.Pointer[Notice]            // found by checkLibrary
+
+	damageDay string // when it was, for KeepNightlyCopies alone
 }
 
 // libraryDriver is SQLite as the library uses it. When it moves what is in the
@@ -170,6 +173,18 @@ func migrate(db *sql.DB) error {
 		at    INTEGER NOT NULL,
 		title TEXT NOT NULL,
 		text  TEXT NOT NULL
+	);
+
+	-- Addresses that came with a wrong password (failed_signins.go).
+	CREATE TABLE IF NOT EXISTS failed_signins (
+		id         INTEGER PRIMARY KEY AUTOINCREMENT,
+		address    TEXT NOT NULL UNIQUE,
+		device     TEXT NOT NULL,
+		device_key TEXT NOT NULL,
+		wrong      INTEGER NOT NULL,
+		first_at   INTEGER NOT NULL,
+		last_at    INTEGER NOT NULL,
+		got_in_at  INTEGER NOT NULL DEFAULT 0
 	);
 
 	CREATE TABLE IF NOT EXISTS reading_progress (

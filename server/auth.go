@@ -69,8 +69,7 @@ func requireAuth(next http.Handler, password, apiKey, guestPassword string, guar
 			}
 		}
 		if !ok {
-			w.Header().Set("WWW-Authenticate", `Basic realm="LCS", charset="UTF-8"`)
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			refuse(w, r)
 			return
 		}
 		if guest {

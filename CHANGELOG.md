@@ -4,6 +4,18 @@
 
 ### New
 
+- **It says when someone tries wrong passwords.** After three from one device, or
+  when an old iPad keeps using last year's, one line says from which address and
+  when, on the server's page and under Needs attention in LCS. Someone who only
+  mistypes isn't mentioned.
+- **Damage to the library is found the same night.** Before each nightly copy the
+  library file is checked, so a damaged one never pushes a good copy out. A
+  message then says to restart, which puts the good copy back. A search index that
+  is damaged is made again by itself, and no longer costs you the newest changes.
+- **Stopping finishes what is being saved.** Told to stop, the server saves what
+  devices just sent and leaves the whole library in its one file.
+- **A help page after a wrong password.** Close the browser's password box and it
+  says where to find the password, not just "unauthorized".
 - **Downloads are comics and nothing else.** With the password, the download
   address gave any file in a comics folder: a note, a spreadsheet, a zip that was
   never listed. Now those are not found.

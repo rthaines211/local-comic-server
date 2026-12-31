@@ -691,7 +691,7 @@ func (s *Server) HandleScanStatus(w http.ResponseWriter, r *http.Request) {
 			snap.TuckedAnnuals = len(in)
 		}
 	}
-	if s.Store != nil {
+	if s.Store != nil && !isGuest(r) { // they are for who looks after the library
 		if ns, err := s.Store.Notices(); err != nil {
 			log.Printf("scan status: reading notices: %v", err)
 		} else {

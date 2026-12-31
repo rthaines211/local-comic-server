@@ -19,6 +19,26 @@ jobs:
           go-version: "1.26"
       - run: go test ./...
 
+  # The same tests in the mode that finds two parts of the server using the same
+  # memory at once. It is slow, so the tests are split in three.
+  race:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [server-a-to-l, server-the-rest, all-others]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+      - run: |
+          case "${{ matrix.part }}" in
+            server-a-to-l)   go test -race -timeout 20m ./server -run '^Test[A-L]' ;;
+            server-the-rest) go test -race -timeout 20m ./server -skip '^Test[A-L]' ;;
+            all-others)      go test -race -timeout 20m $(go list ./... | grep -v '/server$') ;;
+          esac
+
   # Scans 10,000 comics on a drive as slow as one on the network, and fails when
   # that asks more of the drive or takes longer than it did: docs/SCAN-SPEED.md.
   # As root, to mount the drive.

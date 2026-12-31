@@ -45,7 +45,17 @@ func (s *Server) touchSeen(r *http.Request) {
 	}
 	s.seenWrites.Store(id, now)
 	d := store.SeenDevice{ID: id, Name: name, UserAgent: ua, IP: host, FirstSeen: now, LastSeen: now}
-	write := func() { _ = s.Store.TouchDevice(d) }
+	addr, key := clientAddr(r), deviceKey(r)
+	s.aside(func() {
+		_ = s.Store.TouchDevice(d)
+		if !s.AuthOff {
+			_ = s.Store.NoteRightPassword(addr, key, now)
+		}
+	})
+}
+
+// aside runs a device write that no request waits for.
+func (s *Server) aside(write func()) {
 	if s.deviceGo != nil {
 		s.deviceGo(write)
 		return

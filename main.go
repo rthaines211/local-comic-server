@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -110,6 +111,8 @@ func main() {
 			for range time.Tick(2 * time.Second) {
 				if os.Getppid() == 1 {
 					log.Print("macbridge: parent app exited, stopping")
+					appGone <- struct{}{}
+					time.Sleep(5 * time.Second) // still starting, or stuck
 					os.Exit(0)
 				}
 			}
@@ -471,12 +474,17 @@ func main() {
 		WriteTimeout: 5 * time.Minute, // large comic pages/downloads
 		IdleTimeout:  120 * time.Second,
 	}
-	if err := httpServer.ListenAndServe(); err != nil {
+	listener, err := net.Listen("tcp", addr)
+	if err == nil {
+		err = serve(httpServer, listener, db)
+	}
+	if err != nil {
 		// Not stop: "not allowed" is about the port here, not a file.
 		log.Printf("server failed: %v", err)
 		log.Print(stopPrefix + portReason(cfg.Port, err))
 		os.Exit(1)
 	}
+	os.Exit(0) // not the defers: they wait for work that the next start goes on with
 }
 
 func lastScanText(at time.Time) string {

@@ -82,7 +82,7 @@ func (s *Server) hub() *remoteHub {
 
 // NewServer constructs a Server with production defaults.
 func NewServer(comicDirs []string, store *store.Store, lru *cache.LRU) *Server {
-	return &Server{
+	s := &Server{
 		ComicDirs: comicDirs,
 		Store:     store,
 		Cache:     lru,
@@ -91,6 +91,8 @@ func NewServer(comicDirs []string, store *store.Store, lru *cache.LRU) *Server {
 			return ocr.RunTesseract(img)
 		},
 	}
+	s.guesses.note = s.noteWrong
+	return s
 }
 
 // comicDirs is every folder that comics can be in: the chosen ones and those that
