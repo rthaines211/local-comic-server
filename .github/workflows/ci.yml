@@ -20,8 +20,9 @@ jobs:
       - run: go test ./...
 
   # What only a Mac does: HEIC pages, through macOS's own reader.
+  # On an Intel Mac, because GitHub's others can take too long to be free.
   mac:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5

@@ -1,0 +1,112 @@
+package store
+
+import (
+	"database/sql"
+	"path/filepath"
+	"regexp"
+	"strings"
+
+	"github.com/rthaines211/gutter-server/match/parse"
+)
+
+var fractionRe = regexp.MustCompile(`^\d+\.(\d+)$`)
+
+// misread reports whether an older version took number from a date or a year in
+// the file's name: 1.2012 from "Saga.001.2012.Digital", 7.06 from
+// "Batman 25 07.06.2017".
+func misread(number, filename string) bool {
+	m := fractionRe.FindStringSubmatch(number)
+	if m == nil {
+		return false
+	}
+	if len(m[1]) == 4 && (m[1][:2] == "19" || m[1][:2] == "20") {
+		return true
+	}
+	re := regexp.MustCompile(`(?:^|\D)0*` + regexp.QuoteMeta(number) + `\.(?:19|20)\d{2}(?:\D|$)`)
+	return re.MatchString(filename)
+}
+
+// rereadNumbers gives comics whose names weren't understood before (see
+// parse.Plain) their number, once: where there is none, or one that is part of
+// a date. Any other stays, and so does what someone typed.
+func rereadNumbers(db *sql.DB) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	rows, err := tx.Query(`SELECT i.id, i.filename, i.number, i.series_id, s.folder_path, COALESCE(e.manual_fields, '') LIKE '%"number"%'
+		FROM issues i JOIN series s ON s.id = i.series_id LEFT JOIN issue_enrichment e ON e.issue_id = i.id`)
+	if err != nil {
+		return err
+	}
+	bare := map[string]int{}
+	folders := map[string]string{}
+	var todo []Issue
+	for rows.Next() {
+		var i Issue
+		var folder string
+		var typed bool
+		if err := rows.Scan(&i.ID, &i.Filename, &i.Number, &i.SeriesID, &folder, &typed); err != nil {
+			rows.Close()
+			return err
+		}
+		if parse.BareNumber(i.Filename) {
+			bare[i.SeriesID]++
+		}
+		if !typed && (i.Number == "" || misread(i.Number, i.Filename)) && parse.Reworded(i.Filename) {
+			folders[i.SeriesID] = folder
+			todo = append(todo, i)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	changed := map[string]bool{}
+	for _, i := range todo {
+		if noNumberFolderRe.MatchString(issueRelDir(i)) {
+			continue
+		}
+		title := filepath.Base(folders[i.SeriesID])
+		if bare[i.SeriesID] > 1 {
+			title = ""
+		}
+		n, _ := parse.IssueNumber(i.Filename, title)
+		if n == i.Number {
+			continue
+		}
+		if _, err := tx.Exec(`UPDATE issues SET number = ? WHERE id = ?`, n, i.ID); err != nil {
+			return err
+		}
+		changed[i.SeriesID] = true
+	}
+	for id := range changed {
+		if _, err := reorderTx(tx, id); err != nil {
+			return err
+		}
+		if err := touchTx(tx, id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// looseIn reports whether s is a series of comics that lie in dir, or in
+// folders of one issue each there, by its made-up folder.
+func (s *Series) looseIn(dir string) bool {
+	return IsLoose(s.FolderPath) && strings.EqualFold(DiskFolder(s.FolderPath), filepath.Clean(dir))
+}
+
+// LooseSeriesOf is the loose series in dir that lists a comic, nil for none. A
+// comic stays in it, also when its name is read better than it was.
+func (s *Store) LooseSeriesOf(comicID, dir string) *Series {
+	id, err := s.SeriesIDForComic(comicID)
+	if err != nil {
+		return nil
+	}
+	if sr, err := s.GetSeries(id); err == nil && sr.looseIn(dir) {
+		return sr
+	}
+	return nil
+}

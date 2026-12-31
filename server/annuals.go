@@ -46,7 +46,7 @@ func annualFolder(dir string) (keys []string, year int, ok bool) {
 		year, _ = strconv.Atoi(m)
 	}
 	if parse.CanonicalKey(noYear) == "" { // "Annuals", "2016 Annual"
-		add(parse.ParseFolder(filepath.Base(filepath.Dir(dir))).Series)
+		add(parse.ParseFolder(store.FolderTitle(filepath.Dir(dir))).Series)
 		return keys, year, true
 	}
 	add(title)
@@ -255,7 +255,7 @@ func LinkAnnuals(st *store.Store) error {
 				if !holds && !strings.EqualFold(above, filepath.Dir(o.FolderPath)) {
 					continue
 				}
-				if parse.CanonicalKey(parse.ParseFolder(filepath.Base(o.FolderPath)).Series) != key {
+				if store.BookFormat(o.FolderPath) != "" || parse.CanonicalKey(parse.ParseFolder(store.SeriesFolderName(&o)).Series) != key {
 					continue
 				}
 				runs = append(runs, runOf(st, o, holds))
@@ -328,7 +328,7 @@ func dateIssues(st *store.Store, sr store.Series, needed bool) error {
 
 func runOf(st *store.Store, sr store.Series, holds bool) run {
 	r := run{id: sr.ID, holds: holds}
-	if y := parse.ParseFolder(filepath.Base(sr.FolderPath)).Year; y > 0 {
+	if y := parse.ParseFolder(store.SeriesFolderName(&sr)).Year; y > 0 {
 		r.start = strconv.Itoa(y)
 	} else if sr.Year > 0 {
 		r.start = strconv.Itoa(sr.Year)

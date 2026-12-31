@@ -618,6 +618,51 @@ func TestRunnerBindsByVolumeNumberWhenHashMissing(t *testing.T) {
 	}
 }
 
+// Task 319 with a dump: the number a tagging app left in the comics finds the
+// volume of a folder whose name says nothing. It waits for a person all the same.
+func TestRunnerPinsByTheNumberInTheComics(t *testing.T) {
+	st, err := store.NewStore(t.TempDir() + "/app.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	lib := t.TempDir()
+	folder := filepath.Join(lib, "stuff to read")
+	writeCBZ(t, filepath.Join(folder, "stuff to read 002.cbz"), []byte("not-in-the-dump"))
+	if err := st.UpsertSeries(store.Series{ID: "odd", Name: "stuff to read", FolderPath: folder, IssueCount: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.ReplaceIssues("odd", []store.Issue{{ID: "odd-2", SeriesID: "odd", Filename: "stuff to read 002.cbz", Number: "2"}}); err != nil {
+		t.Fatal(err)
+	}
+	run := func(tag int) (*store.SeriesMatch, []store.IssueMatch) {
+		t.Helper()
+		if err := st.SaveFileDetails("odd", "", map[string]store.FileDetails{"odd-2": {VineIssue: tag}}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := NewRunner(st, newCVFixture(t, "none"), []string{lib}, func() int64 { return 1000 }).Run(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		m, err := st.GetSeriesMatch("odd")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ims, err := st.ListIssueMatchesForSeries("odd")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m, ims
+	}
+	if m, ims := run(999999999); m.VolumeID != "" || len(ims) != 0 { // not in the dump
+		t.Fatalf("%+v %+v", m, ims)
+	}
+	m, ims := run(317967)
+	if m.VolumeID != "49019" || m.Method != MethodFileTag || m.State == store.MatchStateConfirmed || AutoConfirmable(m) ||
+		len(ims) != 1 || ims[0].UpstreamID != "317967" {
+		t.Fatalf("%+v %+v", m, ims)
+	}
+}
+
 // With no hash hit and no dump volume of that name there is no anchor of any
 // kind, and nothing may bind by number: number-binding into an unrelated
 // volume would be guessing. (A zero-hit folder whose name and year the dump
@@ -911,6 +956,7 @@ func fakeCVServer(t *testing.T, issues string) *comicvine.Client {
 	}))
 	t.Cleanup(srv.Close)
 	c := comicvine.New("test-key", t.TempDir())
+	c.NoPause()
 	c.BaseURL = srv.URL
 	return c
 }

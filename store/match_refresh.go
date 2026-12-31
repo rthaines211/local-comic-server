@@ -12,6 +12,14 @@ import (
 // doesn't know is asked about again, refreshTries times in all over two weeks.
 const refreshTries = 5
 
+// A series that still comes out is asked about every renewAfter too, because
+// ComicVine fills in titles and dates later. renewTries keeps what it lacks for
+// an old issue from being asked about more often than that.
+const (
+	renewAfter = 30 * 24 * time.Hour
+	renewTries = refreshTries
+)
+
 // refreshMatchTx has a matched series looked up as soon as possible.
 func refreshMatchTx(tx *sql.Tx, seriesID string) error {
 	_, err := tx.Exec(`UPDATE enrichment_state SET refresh_at = 1, refresh_tries = 0
@@ -27,6 +35,31 @@ func refreshOldMatches(db *sql.DB) error {
 			SELECT 1 FROM issues i LEFT JOIN issue_enrichment e ON e.issue_id = i.id
 			WHERE i.series_id = enrichment_state.series_id AND i.number <> ''
 			  AND COALESCE(e.comicvine_issue_id, 0) = 0)`, refreshTries-1)
+	return err
+}
+
+// renewRunning has series matched by an older version asked about once, if they
+// had an issue less than half a year old at that time.
+func renewRunning(db *sql.DB) error {
+	_, err := db.Exec(`UPDATE enrichment_state SET refresh_tries = ?1, refresh_at = ?2 + (
+			SELECT e.enriched_at FROM series_enrichment e WHERE e.series_id = enrichment_state.series_id)
+		WHERE status = 'enriched' AND refresh_at = 0 AND EXISTS (
+			SELECT 1 FROM series_enrichment e JOIN issues i ON i.series_id = e.series_id
+			JOIN issue_enrichment ie ON ie.issue_id = i.id
+			WHERE e.series_id = enrichment_state.series_id AND e.enriched_at > 0
+			  AND ie.cover_date > date(e.enriched_at / 1000, 'unixepoch', '-6 months'))`,
+		renewTries, renewAfter.Milliseconds())
+	return err
+}
+
+// RenewMatch says of a series that was just matched whether it still comes out,
+// and so is worth asking about again.
+func (s *Store) RenewMatch(seriesID string, running bool, now time.Time) error {
+	at := int64(0)
+	if running {
+		at = now.Add(renewAfter).UnixMilli()
+	}
+	_, err := s.db.Exec(`UPDATE enrichment_state SET refresh_at = ?, refresh_tries = ? WHERE series_id = ?`, at, renewTries, seriesID)
 	return err
 }
 
@@ -59,9 +92,13 @@ func (s *Store) NextMatchRefresh(now time.Time) (*MatchRefresh, error) {
 }
 
 // MatchRefreshed ends a look-up. missing says that it left issues without
-// details, so it's worth another try later, unless this was the last.
-func (s *Store) MatchRefreshed(r *MatchRefresh, missing bool, now time.Time) error {
+// details, so it's worth another try later, unless this was the last; running
+// that the series still comes out.
+func (s *Store) MatchRefreshed(r *MatchRefresh, missing, running bool, now time.Time) error {
 	at := int64(0)
+	if running {
+		at = now.Add(renewAfter).UnixMilli()
+	}
 	if missing && r.tries+1 < refreshTries {
 		at = now.AddDate(0, 0, 1<<r.tries).UnixMilli() // 1, 2, 4, 8 days
 	}
