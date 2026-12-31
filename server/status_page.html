@@ -33,7 +33,8 @@
   {{else}}
   <p id="scan">Ready · {{.Count}} series{{if .Tucked}} ({{.Tucked}} of annuals and specials, shown inside others){{end}}</p>
   {{end}}
-  {{range .Unreadable}}<p><strong>LCS couldn't read {{.}}</strong> in the last scan. Its comics stay listed.</p>
+  {{if .LookOnly}}<p><strong>This library is for looking only.</strong> Read all you like: nothing in it can be changed, and your places stay on your own device.</p>
+  {{end}}{{range .Unreadable}}<p><strong>LCS couldn't read {{.}}</strong> in the last scan. Its comics stay listed.</p>
   {{end}}
   {{range .Notices}}<p><strong>{{.Title}}.</strong> {{.Text}}</p>
   {{end}}

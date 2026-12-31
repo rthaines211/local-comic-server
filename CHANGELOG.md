@@ -4,6 +4,8 @@
 
 ### New
 
+- **Look only** (`GUTTER_LOOK_ONLY=true`): show a library to strangers. Everyone can read
+  and download, and nobody can change anything, not even with the full password.
 - **Change many series at once.** One publisher, writer, artist or set of genres for all
   the series you picked, in one step, with Undo. Your comic files aren't written.
 - **The last fifty changes to matches and details, each with Undo**: what it was, what
@@ -839,6 +841,17 @@
   `GUTTER_*` variable keep their names. A browser may ask for the password
   once, because the sign-in prompt's name changed. KOReader now shows
   progress from the app as coming from "SpinRack".
+
+### Corrected
+
+- The list of iPad readers for the catalog names only apps whose makers say they open one.
+  Chunky's doesn't.
+
+### Gone
+
+- **The older Mac app** (`macapp/`), a menu bar item around this server. LCS for Mac
+  takes its place, and brings over its folder, port and password when it first starts. The
+  old code is in [v0.2.0](https://github.com/rthaines211/local-comic-server/tree/v0.2.0).
 
 ## v0.2.0
 

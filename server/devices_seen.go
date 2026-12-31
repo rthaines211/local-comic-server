@@ -12,11 +12,12 @@ import (
 )
 
 // recordDevice notes which client made each request. It wraps the mux inside
-// RequireAuth, so only authenticated requests are recorded.
+// RequireAuth, so only authenticated requests are recorded. The visitors of a
+// look only library are strangers, and nothing about them is kept.
 func (s *Server) recordDevice(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// kosyncPublic routes pass RequireAuth without credentials.
-		if s.Store != nil && r.Method != http.MethodOptions && r.URL.Path != "/healthz" && !kosyncPublic(r) {
+		if s.Store != nil && !s.LookOnly && r.Method != http.MethodOptions && r.URL.Path != "/healthz" && !kosyncPublic(r) {
 			s.touchSeen(r)
 		}
 		next.ServeHTTP(w, r)

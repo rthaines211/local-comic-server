@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"net/http"
 	"slices"
 
@@ -15,8 +16,18 @@ import (
 
 type guestKey struct{}
 
-// isGuest reports whether a request came with the guest password.
+// isGuest reports whether a request came with the guest password, or to a
+// server that is there for looking only.
 func isGuest(r *http.Request) bool { return r.Context().Value(guestKey{}) != nil }
+
+// everyoneAGuest is look only mode, for a library shown to strangers: the full
+// password, the API key, KOReader's login and no password at all open what the
+// guest password does. It stands outside the login, so that nothing gets past it.
+func everyoneAGuest(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), guestKey{}, true)))
+	})
+}
 
 // guestReads is all a guest can ask for. What isn't here is refused, so a new
 // route has to be added here or to ownersOnly (guest_test.go).
@@ -78,6 +89,9 @@ var guestReads = []string{
 const (
 	guestChanges = "This is the guest password. It opens comics and changes nothing in the library."
 	guestLooks   = "The guest password doesn't open this."
+
+	lookOnlyChanges = "This library is for looking only. Its comics open, and nothing in it can be changed."
+	lookOnlyLooks   = "This library is for looking only, and doesn't show this."
 )
 
 // onlyReads keeps a guest to guestReads.
@@ -85,17 +99,21 @@ const (
 // A change is answered with 405, not 403: SpinRack keeps what it couldn't send
 // and tries again after a 403, so one refused change would hold up all later
 // ones, and be made after all once the full password is typed in.
-func onlyReads(mux *http.ServeMux) http.Handler {
+func (s *Server) onlyReads(mux *http.ServeMux) http.Handler {
+	changes, looks := guestChanges, guestLooks
+	if s.LookOnly {
+		changes, looks = lookOnlyChanges, lookOnlyLooks
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if isGuest(r) {
 			if r.Method != http.MethodGet && r.Method != http.MethodHead {
 				w.Header().Set("Allow", "GET, HEAD")
-				writeJSONError(w, http.StatusMethodNotAllowed, guestChanges)
+				writeJSONError(w, http.StatusMethodNotAllowed, changes)
 				return
 			}
 			// "": no such route, or one that takes no GET. The mux says so.
 			if _, pattern := mux.Handler(r); pattern != "" && !slices.Contains(guestReads, pattern) {
-				writeJSONError(w, http.StatusForbidden, guestLooks)
+				writeJSONError(w, http.StatusForbidden, looks)
 				return
 			}
 		}

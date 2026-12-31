@@ -61,8 +61,18 @@ Reader. To run it, see `server/testdata/opds/fetch.sh`. Making an app of your ow
 - **KOReader**: Search → OPDS catalog → `+`. URL
   `https://<host>/opds/`, any username, your LCS password. Tap an issue to
   download it, or long-press → "Stream" to read pages without downloading.
-- **Panels / Chunky** (iPad): add an OPDS server with the same URL and
-  credentials. Both use the PSE stream link for page streaming.
+- **Panels** (iPad, iPhone): Library → Connect Service → OPDS, then a name, the same
+  URL, any username and your password. OPDS needs Panels' subscription or one-time
+  purchase. The steps are from
+  [Komga's guide](https://komga.org/docs/guides/panels).
+- **KedaReader, Kasane Reader** (iPad, iPhone): add an OPDS catalog with the same URL and
+  login.
+- **Chunky** (iPad) isn't in our list. Its maker's App Store page, last updated in 2020, names
+  Calibre and Ubooquity but not OPDS, and its website is gone. Komga's guide says its paid upgrade can
+  add an OPDS server, and that it stopped working with newer Komga servers.
+
+None of these iPad apps has been tried with LCS. If one of them asks for a login and keeps
+failing, put it in the address: `http://me:<password>@<host>:8081/opds/`.
 
 ## KOReader sync
 

@@ -143,7 +143,10 @@ func main() {
 	if err := cfg.Validate(); err != nil {
 		stop("The server has no password yet, or still the example one. Set your own.", "config", err)
 	}
-	if cfg.AuthOff {
+	if cfg.LookOnly {
+		log.Printf("look only: everyone can read, and nobody can change anything, with the full password neither")
+	}
+	if cfg.AuthOff && !cfg.LookOnly {
 		log.Printf("WARNING: auth is OFF (GUTTER_AUTH=off) — anyone who can reach this port can read and change your library")
 	}
 
@@ -208,7 +211,7 @@ func main() {
 	}
 	srv.BubblesDir = cfg.BubblesDir
 	srv.Password, srv.APIKey, srv.AuthOff = cfg.Password, cfg.APIKey, cfg.AuthOff
-	srv.GuestPassword = cfg.GuestPassword
+	srv.GuestPassword, srv.LookOnly = cfg.GuestPassword, cfg.LookOnly
 
 	// One shared client so enrichment and live matching draw on the same
 	// hourly budgets — two limiters would overrun ComicVine's real limit.

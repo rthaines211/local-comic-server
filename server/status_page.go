@@ -76,6 +76,7 @@ func (s *Server) HandleStatusPage(w http.ResponseWriter, r *http.Request) {
 		"Notices":    notices,
 		"Dirs":       strings.Join(dirs, ", "),
 		"Match":      match,
+		"LookOnly":   s.LookOnly,
 		"URLs":       urls,
 		"Local":      local,
 		"Container":  inContainer(),
