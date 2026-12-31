@@ -13,57 +13,58 @@ import (
 type CBRReader struct {
 	pages    []cbrPage
 	comicXML []byte
+	cut      bool
 }
 
 type cbrPage struct {
-	name string
-	data []byte
+	name    string
+	data    []byte
+	damaged bool // data is empty, or has a flaw
 
 	tooLarge bool
 }
 
 func openCBR(path string) (*CBRReader, error) {
-	r, err := readCBR(path, isImageName)
-	if err != nil || len(r.pages) > 0 {
-		return r, err
-	}
-	names, err := pagesByContent(path)
-	if err != nil || len(names) == 0 {
-		return r, nil
-	}
-	return readCBR(path, func(name string) bool { return names[name] })
-}
-
-func readCBR(path string, isPage func(name string) bool) (*CBRReader, error) {
 	r := &CBRReader{}
-	err := walkCBR(path, func(name string, write func(io.Writer) error) error {
-		info := strings.EqualFold(filepath.Base(name), "ComicInfo.xml")
-		if isMacJunk(name) || !info && !isPage(name) {
-			return nil
-		}
+	n, damaged, cut, err := walkPages(path, func(name string, info bool, write func(io.Writer) error) error {
 		var data bytes.Buffer
-		if err := write(&pageLimit{w: &data}); errors.Is(err, ErrTooLarge) && !info {
-			r.pages = append(r.pages, cbrPage{name: name, tooLarge: true}) // the others are fine
-			return nil
-		} else if err != nil {
-			return fmt.Errorf("reading %s: %w", name, err)
+		err := write(&pageLimit{w: &data})
+		if err != nil && !showsStill(data.Bytes(), err) {
+			data = bytes.Buffer{}
 		}
-		if info {
+		if !info {
+			r.pages = append(r.pages, cbrPage{name: name, data: data.Bytes(), tooLarge: errors.Is(err, ErrTooLarge)})
+		} else if err == nil {
 			r.comicXML = data.Bytes()
-		} else {
-			r.pages = append(r.pages, cbrPage{name: name, data: data.Bytes()})
 		}
-		return nil
+		return err
 	})
 	if err != nil {
 		return nil, err
 	}
+	r.pages, r.cut = r.pages[:n], cut
+	for i := range damaged {
+		r.pages[i].damaged = true
+	}
 
-	sort.Slice(r.pages, func(i, j int) bool {
+	sort.SliceStable(r.pages, func(i, j int) bool {
 		return PageLess(r.pages[i].name, r.pages[j].name)
 	})
 
 	return r, nil
+}
+
+// Incomplete reports whether the file was cut off, so that pages are missing.
+func (r *CBRReader) Incomplete() bool { return r.cut }
+
+// DamagedPages lists the pages that can't be shown, or not without a flaw.
+func (r *CBRReader) DamagedPages() (out []int) {
+	for i, p := range r.pages {
+		if p.damaged {
+			out = append(out, i)
+		}
+	}
+	return out
 }
 
 func (r *CBRReader) PageCount() int { return len(r.pages) }
@@ -83,6 +84,9 @@ func (r *CBRReader) PageAt(index int) (io.ReadCloser, string, error) {
 	page := r.pages[index]
 	if page.tooLarge {
 		return nil, "", fmt.Errorf("reading page %d: %w", index, ErrTooLarge)
+	}
+	if len(page.data) == 0 {
+		return nil, "", fmt.Errorf("page %d: %w", index, errDamagedPage)
 	}
 	rc, contentType := servePage(page.data, imageExts[strings.ToLower(filepath.Ext(page.name))])
 	return rc, contentType, nil

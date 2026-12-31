@@ -12,7 +12,7 @@ import (
 
 // CBZReader reads pages from a CBZ (ZIP) comic archive.
 type CBZReader struct {
-	zr       *zip.ReadCloser
+	zr       *zipFile
 	pages    []*zip.File
 	comicXML []byte
 	types    map[*zip.File]string // for pages whose name doesn't say; see OpenEPUB
@@ -54,9 +54,10 @@ func zipPagesByContent(files []*zip.File) (pages []*zip.File) {
 	return pages
 }
 
-// OpenCBZ opens a CBZ file and returns a CBZReader.
+// OpenCBZ opens a CBZ file and returns a CBZReader. Of one that was cut off it
+// has the pages that are there in full.
 func OpenCBZ(path string) (*CBZReader, error) {
-	zr, err := zip.OpenReader(path)
+	zr, err := openZip(path)
 	if err != nil {
 		return nil, fmt.Errorf("opening cbz: %w", err)
 	}
@@ -96,8 +97,15 @@ func OpenCBZ(path string) (*CBZReader, error) {
 		zr.Close()
 		return nil, fmt.Errorf("opening cbz: %w", ErrLocked)
 	}
+	if len(r.pages) == 0 && len(r.inner) == 0 && zr.lost != nil {
+		zr.Close()
+		return nil, fmt.Errorf("opening cbz: %w", zr.lost)
+	}
 	return r, nil
 }
+
+// Incomplete reports whether the file was cut off, so that pages are missing.
+func (r *CBZReader) Incomplete() bool { return r.zr.cut }
 
 // PageCount returns the number of image pages in the archive.
 func (r *CBZReader) PageCount() int { return len(r.pages) }

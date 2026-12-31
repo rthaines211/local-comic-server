@@ -10,6 +10,8 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+
+	"github.com/nwaples/rardecode/v2"
 )
 
 // A pack is a CBZ with whole comics in it instead of pages. It is read as one
@@ -50,7 +52,7 @@ func walkPack(path string, visit func(name string, write func(io.Writer) error) 
 	defer r.Close()
 	for _, f := range r.zr.File {
 		if isComicInfo(f.Name) || isImageName(f.Name) && !isMacJunk(f.Name) {
-			if err := visit(f.Name, copyEntry(f)); err != nil {
+			if err := visit(f.Name, copyZipFile(f)); err != nil {
 				return err
 			}
 		}
@@ -62,6 +64,9 @@ func walkPack(path string, visit func(name string, write func(io.Writer) error) 
 		switch {
 		case err == nil:
 			read++
+		case errors.Is(err, ErrIncomplete):
+			read++ // what there is of it was
+			log.Printf("a comic in %s: %s: %v", filepath.Base(path), f.Name, err)
 		case ours:
 			return err
 		default:
@@ -72,10 +77,13 @@ func walkPack(path string, visit func(name string, write func(io.Writer) error) 
 	if read == 0 {
 		return bad
 	}
+	if r.Incomplete() {
+		return ErrIncomplete
+	}
 	return nil
 }
 
-func copyEntry(f *zip.File) func(io.Writer) error {
+func copyZipFile(f *zip.File) func(io.Writer) error {
 	return func(w io.Writer) error {
 		rc, err := f.Open()
 		if err != nil {
@@ -88,7 +96,7 @@ func copyEntry(f *zip.File) func(io.Writer) error {
 }
 
 // walkInner walks one comic of a pack. ours says that the error isn't the
-// comic's: visit wants to stop, or couldn't write.
+// comic's: visit wants to stop.
 func walkInner(f *zip.File, visit func(name string, write func(io.Writer) error) error) (err error, ours bool) {
 	tmp, err := unpackInner(f)
 	if err != nil {
@@ -96,19 +104,16 @@ func walkInner(f *zip.File, visit func(name string, write func(io.Writer) error)
 	}
 	defer os.Remove(tmp)
 	folder := strings.TrimSuffix(f.Name, path.Ext(f.Name))
-	damaged := false
 	each := func(name string, write func(io.Writer) error) error {
 		if isMacJunk(name) || isComicInfo(name) {
 			return nil
 		}
-		err := visit(folder+"/"+name, func(w io.Writer) error {
-			to := &watchedWriter{w: w}
-			err := write(to)
-			damaged = err != nil && to.err == nil
-			return err
-		})
-		ours = err != nil && !damaged
+		err := visit(folder+"/"+name, write)
+		ours = err != nil
 		return err
+	}
+	if err := listLock(tmp); err != nil {
+		return err, false
 	}
 	// Not walkCBR: a pack in a pack can go on for ever.
 	if formatOf(tmp) == isZip {
@@ -119,6 +124,18 @@ func walkInner(f *zip.File, visit func(name string, write func(io.Writer) error)
 	return err, ours
 }
 
+// listLock returns ErrLocked for a RAR with a locked page.
+func listLock(path string) error {
+	if f := formatOf(path); f != isRAR4 && f != isRAR5 {
+		return nil
+	}
+	err := listRAR(path, func(h *rardecode.FileHeader) bool { return isImageName(h.Name) && !isMacJunk(h.Name) })
+	if err != nil && problemOf(err) == Locked {
+		return err
+	}
+	return nil
+}
+
 func walkZip(path string, visit func(name string, write func(io.Writer) error) error) error {
 	r, err := OpenCBZ(path)
 	if err != nil {
@@ -126,24 +143,14 @@ func walkZip(path string, visit func(name string, write func(io.Writer) error) e
 	}
 	defer r.Close()
 	for _, f := range r.pages {
-		if err := visit(f.Name, copyEntry(f)); err != nil {
+		if err := visit(f.Name, copyZipFile(f)); err != nil {
 			return err
 		}
 	}
-	return nil
-}
-
-type watchedWriter struct {
-	w   io.Writer
-	err error
-}
-
-func (w *watchedWriter) Write(b []byte) (int, error) {
-	n, err := w.w.Write(b)
-	if err != nil {
-		w.err = err
+	if r.Incomplete() {
+		return ErrIncomplete
 	}
-	return n, err
+	return nil
 }
 
 // unpackInner copies a comic out of a pack. Remove the file when done.
@@ -155,7 +162,7 @@ func unpackInner(f *zip.File) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	err = copyEntry(f)(tmp)
+	err = copyZipFile(f)(tmp)
 	if cerr := tmp.Close(); err == nil {
 		err = cerr
 	}
@@ -219,7 +226,7 @@ func pagesByContent(path string) (map[string]bool, error) {
 		}
 		return nil
 	})
-	return pages, err
+	return pages, orIncomplete(err)
 }
 
 // headTaste takes the first pictureHead bytes and ends the reading.

@@ -138,6 +138,7 @@ func (s *Server) HandleSmartFilterSeries(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	extras := s.enrichmentExtras()
 	var result []LibrarySeriesResponse
 	for _, series := range allSeries {
 		readCount := s.countReadIssues(series)
@@ -146,7 +147,7 @@ func (s *Server) HandleSmartFilterSeries(w http.ResponseWriter, r *http.Request)
 			genres = []string{}
 		}
 
-		if !matchesConditions(series, readCount, genres, conditions) {
+		if !matchesConditions(series, extras[series.ID], readCount, genres, conditions) {
 			continue
 		}
 
@@ -183,20 +184,21 @@ func (s *Server) HandleSmartFilterSeries(w http.ResponseWriter, r *http.Request)
 	json.NewEncoder(w).Encode(result)
 }
 
-func matchesConditions(series store.Series, readCount int, genres []string, conditions []smartFilterCondition) bool {
+func matchesConditions(series store.Series, extra seriesExtras, readCount int, genres []string, conditions []smartFilterCondition) bool {
 	for _, c := range conditions {
-		if !matchCondition(series, readCount, genres, c) {
+		if !matchCondition(series, extra, readCount, genres, c) {
 			return false
 		}
 	}
 	return true
 }
 
-func matchCondition(series store.Series, readCount int, genres []string, c smartFilterCondition) bool {
+// matchCondition tests one rule. extra is what the series' match says of it.
+func matchCondition(series store.Series, extra seriesExtras, readCount int, genres []string, c smartFilterCondition) bool {
 	switch c.Field {
 	case "status":
 		status := computeStatus(series.IssueCount, readCount)
-		return matchString(status, c.Op, c.Value)
+		return matchString(status, c.Op, statusValue(c.Value))
 	case "issue_count":
 		return matchInt(series.IssueCount, c.Op, c.Value)
 	case "publisher":
@@ -204,9 +206,9 @@ func matchCondition(series store.Series, readCount int, genres []string, c smart
 	case "genre":
 		return matchGenre(genres, c.Op, c.Value)
 	case "writer":
-		return matchString(series.Writer, c.Op, c.Value)
+		return matchPeople(c.Op, c.Value, series.Writer, extra.Writer)
 	case "penciller":
-		return matchString(series.Penciller, c.Op, c.Value)
+		return matchPeople(c.Op, c.Value, series.Penciller, extra.Penciller)
 	case "year":
 		return matchInt(series.Year, c.Op, c.Value)
 	case "date_added":
@@ -262,22 +264,49 @@ func matchInt(actual int, op, valueStr string) bool {
 	}
 }
 
-func matchGenre(genres []string, op, value string) bool {
-	found := false
-	for _, g := range genres {
-		if strings.EqualFold(g, value) {
-			found = true
-			break
+// statusValue is the status a rule names. The Mac app let people type it, so
+// a saved rule can say "In Progress" or "Read".
+func statusValue(typed string) string {
+	v := strings.ToLower(strings.TrimSpace(typed))
+	v = strings.NewReplacer(" ", "_", "-", "_").Replace(v)
+	if v == "read" {
+		return "completed"
+	}
+	return v
+}
+
+// matchPeople tests a rule about writers or artists. Each of lines names some,
+// separated by commas: what the files say, and what the match says, which is
+// what the app shows. A rule is about each person on them. It can also hold a
+// whole line, because that was once the only way to find a series by several.
+func matchPeople(op, value string, lines ...string) bool {
+	value = strings.TrimSpace(value)
+	if op == "neq" {
+		return !matchPeople("eq", value, lines...)
+	}
+	for _, line := range lines {
+		if matchString(line, op, value) {
+			return true
+		}
+		for _, name := range splitCreators(line) {
+			if matchString(name, op, value) {
+				return true
+			}
 		}
 	}
-	switch op {
-	case "eq":
-		return found
-	case "neq":
-		return !found
-	default:
-		return false
+	return false
+}
+
+func matchGenre(genres []string, op, value string) bool {
+	if op == "neq" {
+		return !matchGenre(genres, "eq", value)
 	}
+	for _, g := range genres {
+		if matchString(g, op, value) {
+			return true
+		}
+	}
+	return false
 }
 
 func matchDateAdded(series store.Series, op, valueStr string) bool {
@@ -287,7 +316,8 @@ func matchDateAdded(series store.Series, op, valueStr string) bool {
 		if err != nil {
 			return false
 		}
-		return time.Since(series.UpdatedAt) <= time.Duration(days)*24*time.Hour
+		// Not UpdatedAt: a scan or a new cover changes that.
+		return time.Since(series.CreatedAt) <= time.Duration(days)*24*time.Hour
 	default:
 		return false
 	}

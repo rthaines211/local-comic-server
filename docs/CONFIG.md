@@ -56,6 +56,7 @@ app starts it and sets these itself; set them only to run it by hand.
 | `scan_interval` | `30m` | Same as `GUTTER_SCAN_INTERVAL`. |
 | `cbr_cache_max_gb` | `2` | Disk cache for unpacked CBR, CB7 and CBT files and drawn PDF pages. |
 | `scan_file_delay_ms` | `0` | Pause between files during a scan, to go easy on slow drives. At `0` a scan reads six comics at once; with a pause, one at a time. |
+| `list_all_pdfs` | `false` | `true` lists every PDF, also the ones that look like a bill or a manual. See [Scanning](#scanning). |
 | `localcv_db_path` | unset | Your ComicVine dump. See [Metadata](#metadata). |
 | `gcd_db_path` | unset | Optional Grand Comics Database dump. |
 | `comicvine_api_key` | unset | Same as `GUTTER_COMICVINE_KEY`. |
@@ -83,6 +84,23 @@ library already adds nothing, and a link to a folder that holds the library is
 ignored. When the drive a link leads to is away, its series stay. In Docker, a
 link works only when the folder it leads to is in the container too. An alias
 made in the Finder isn't a link and isn't followed.
+
+Not every file with the right ending is listed:
+
+- **The same comic twice.** With `Saga 001.cbr` beside `Saga 001.cbz`, only the
+  CBZ is listed, and what you read or matched in the CBR moves on to it. Both
+  stay listed when the CBZ is damaged or has fewer pages (one or two fewer is
+  fine). An archive goes before an ePUB, and an ePUB before a PDF.
+- **ZIP and RAR.** One that holds the pages of a comic is listed. One with
+  documents, other comics or anything else in it isn't, and neither is a piece
+  of a RAR that was cut up (`Saga.part1.rar`).
+- **PDFs that are documents.** A PDF whose pages are text with little around it,
+  such as a bill, a manual or a novel, isn't listed. A scanned document is, for
+  its pages are pictures like a comic's, and so is any PDF where it isn't clear.
+  One that you read, matched or named stays. The log names each PDF, ZIP and RAR
+  that is left out. To list every PDF, set `list_all_pdfs: true`.
+
+LCS looks into these files once, and again when they change.
 
 ## CBR, CB7 and CBT files
 
@@ -263,7 +281,8 @@ sentence for the reader and a code for the app:
 
 | Code | What is wrong |
 |---|---|
-| `damaged` | The file can't be read: cut off, or not a comic at all. |
+| `damaged` | The file can't be read: it has no whole page, or isn't a comic at all. |
+| `incomplete` | It was cut off, by a download for example. The pages that arrived in full open; only `unreadable_comics` has this code. |
 | `locked` | It needs a password, or (an ePUB) its store copy-locked it. |
 | `empty` | The file is empty, or has no pages in it. |
 | `too_large` | More than can be unpacked or drawn here. |
@@ -281,11 +300,26 @@ doesn't open. A comic with no pages still gives its `info` with status 200,
 with the code beside `page_count: 0`. An error without a code isn't about the
 comic. Treat a code you don't know as one without.
 
+A comic that opens with something wrong answers `info` as usual, with
+`"incomplete": true` when it was cut off, and `"damaged_pages": [5]` for the
+pages of a CBR or CB7 that can't be unpacked, or only with a flaw. Pages count
+from 0, and a damaged one keeps its number. Neither file is ever changed: not
+converted, and no details written to it. When a complete copy takes the place of
+an incomplete one, the reading place, bookmarks and chapters stay with their
+pages, and a comic that was read to the end goes on at the first new page.
+A cut off ePUB or CB7 doesn't open.
+
 `GET /library/refresh/status` lists the comics with something wrong in
 `unreadable_comics` (`id`, `series_id`, `path`, `code`, `text`), 200 at most,
 and says how many there are in `unreadable_comic_count`. LCS looks at the start
 of each comic, once, and again when the file changes. It doesn't notice a page
 that is damaged further on.
+
+A comic that is still being copied into the library is left for the next scan:
+one that was changed in the last two minutes, and that grows while the scan
+looks at it for three seconds or isn't a whole comic yet. It isn't listed, or
+stays listed as it was. `still_copying` says how many there were, and LCS scans
+again a minute later, then less and less often until none is left.
 
 ## A drive inside a comics folder
 

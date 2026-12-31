@@ -58,11 +58,24 @@ func (f format) unpacks(path string) bool {
 	return false
 }
 
-// OpenCBR opens a comic that has to be unpacked: a CBR, CB7 or CBT, or a pack of
-// comics.
+// OpenCBR opens a comic that has to be unpacked: a CBR, RAR, CB7 or CBT, or a
+// pack of comics.
 func OpenCBR(path string) (Reader, error) {
 	if cbrCacheDir != "" {
 		return openExtractedCBR(path)
 	}
 	return openCBR(path)
+}
+
+// Flaws says what is wrong with a comic that opened all the same: whether its
+// file was cut off, so that pages are missing, and which pages are damaged, as
+// far as opening it showed.
+func Flaws(r Reader) (incomplete bool, damagedPages []int) {
+	if c, ok := r.(interface{ Incomplete() bool }); ok {
+		incomplete = c.Incomplete()
+	}
+	if c, ok := r.(interface{ DamagedPages() []int }); ok {
+		damagedPages = c.DamagedPages()
+	}
+	return incomplete, damagedPages
 }

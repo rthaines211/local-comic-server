@@ -29,6 +29,7 @@ const (
 
 var problemTexts = map[string]string{
 	archive.Damaged:     "This comic's file is damaged. Replace it with a good copy.",
+	archive.Incomplete:  "This comic's file is incomplete, so pages are missing. Replace it with a complete copy.",
 	archive.Locked:      "This comic is locked with a password, so it can't be opened.",
 	archive.Empty:       "There are no pages in this comic's file.",
 	archive.TooLarge:    "This comic is too large to open.",

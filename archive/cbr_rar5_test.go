@@ -77,7 +77,7 @@ func TestOpenRAR5Refused(t *testing.T) {
 		t.Fatal(err)
 	}
 	cut := filepath.Join(t.TempDir(), "cut.cbr")
-	os.WriteFile(cut, whole[:len(whole)/2], 0o644)
+	os.WriteFile(cut, whole[:1000], 0o644) // in the first page
 	for _, path := range []string{"testdata/rar5-locked.cbr", cut} {
 		if r, err := Open(path); err == nil {
 			t.Errorf("%s opened with %d pages", path, r.PageCount())

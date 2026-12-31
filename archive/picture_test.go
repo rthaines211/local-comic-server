@@ -393,3 +393,58 @@ func TestMorePagesMap(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+// What is wrong with one comic of a pack leaves the others as they are.
+func TestPackWithDamage(t *testing.T) {
+	pages := tenPages()
+	plain := func(name string, p [2]string) zipEntry { return zipEntry{name, []byte(p[1])} }
+	good := zipWith(t, plain("1.jpg", pages[8]), plain("2.jpg", pages[9]))
+	stored := zipOf(t, 0, zip.Store, pages[:3]...)
+	cut := stored[:bytes.Index(stored, []byte(pages[2][1]))+100]
+	flaw := rar4(pages[3:6]...)
+	flaw[bytes.Index(flaw, []byte(pages[4][1]))+1000] ^= 0xff
+	pack := zipWith(t, zipEntry{"a.cbz", cut}, zipEntry{"b.cbr", flaw}, zipEntry{"c.cbz", good})
+	want := []string{pages[0][1], pages[1][1], pages[3][1], "", pages[5][1], pages[8][1], pages[9][1]}
+	for _, cache := range []string{"", t.TempDir()} {
+		useCBRCache(t, cache)
+		path := filepath.Join(t.TempDir(), "pack.cbz")
+		write(t, path, pack)
+		for range 2 {
+			r := must(Open(path))
+			if got := shown(t, r); !reflect.DeepEqual(got, want) {
+				t.Fatalf("%q: %d pages, %.10q", cache, len(got), got)
+			}
+			if _, bad := Flaws(r); !reflect.DeepEqual(bad, []int{3}) {
+				t.Errorf("%q: damaged %v", cache, bad)
+			}
+			r.Close()
+		}
+		if names, err := PageNames(path); err != nil || len(names) != 7 || names[0] != "a/page 01.jpg" {
+			t.Errorf("%q %v", names, err)
+		}
+	}
+}
+
+// A comic that was cut off and has pages with odd names is both at once.
+func TestCutOffWithOddNames(t *testing.T) {
+	page := string(jpegPage(t))
+	whole := zipOf(t, 0, zip.Store, [2]string{"1", page}, [2]string{"2", page}, [2]string{"3", page})
+	tarred := tarOf([2]string{"1", page}, [2]string{"2", page}, [2]string{"3", page})
+	for name, data := range map[string][]byte{"a.cbz": whole, "a.cbr": whole, "a.cbt": tarred} {
+		useCBRCache(t, t.TempDir())
+		path := filepath.Join(t.TempDir(), name)
+		write(t, path, data[:bytes.LastIndex(data, []byte(page))+50])
+		r, err := Open(path)
+		if err != nil {
+			t.Error(name, err)
+			continue
+		}
+		if cut, _ := Flaws(r); r.PageCount() != 2 || !cut {
+			t.Errorf("%s: %d pages, cut %v", name, r.PageCount(), cut)
+		}
+		r.Close()
+		if names, err := PageNames(path); err != nil || !reflect.DeepEqual(names, []string{"1", "2"}) {
+			t.Errorf("%s: %q %v", name, names, err)
+		}
+	}
+}
