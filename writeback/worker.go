@@ -151,9 +151,17 @@ func (w *Worker) process(comicID string) (string, error) {
 
 	// What the file says now. When it can't be read in full, nothing is
 	// written, or it would be lost, and a CBR isn't converted for nothing.
-	old, err := archive.ReadComicInfo(path)
+	old, metron, err := archive.ReadBothDetails(path)
 	if err != nil {
 		return comicID, fmt.Errorf("not written, the details in the comic can't be read: %w", err)
+	}
+	if old == nil && metron != nil {
+		// The new ComicInfo.xml is what everyone reads from now on, so it starts
+		// with what the other file says. That one stays in the comic.
+		if old, err = metadata.MetronAsComicInfo(metron); err != nil {
+			log.Printf("writeback %s: its MetronInfo.xml can't be read: %v", comicID, err)
+			old = nil // nobody can, so nothing is lost
+		}
 	}
 	was, err := metadata.ParseComicInfo(old)
 	if err == nil {

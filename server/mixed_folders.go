@@ -120,7 +120,7 @@ func seriesTag(path string) (series string, read bool) {
 	}
 	ch := make(chan result, 1)
 	go func() {
-		data, err := archive.ReadComicInfo(path)
+		data, err := archive.ReadDetails(path)
 		if err != nil {
 			ch <- result{err: err}
 			return
@@ -391,7 +391,7 @@ func typedGenres(st *store.Store, row *store.Series, e seriesEntry) (bool, error
 	if err != nil || len(have) == 0 {
 		return false, err
 	}
-	data, err := archive.ReadComicInfo(filepath.Join(e.root, row.CoverPath))
+	data, err := archive.ReadDetails(filepath.Join(e.root, row.CoverPath))
 	if err != nil {
 		return true, nil
 	}

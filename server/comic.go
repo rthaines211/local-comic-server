@@ -126,7 +126,7 @@ func (s *Server) readComicInfo(id string) (*metadata.ComicInfo, error) {
 		log.Printf("comic info: %s: %v", filepath.Base(absPath), err)
 		info = &metadata.ComicInfo{}
 	}
-	ownBookmarks(absPath, info)
+	ownPages(absPath, info)
 	if len(info.Chapters) == 0 {
 		info.Chapters = metadata.OutlineChapters(outline, pageCount)
 	}

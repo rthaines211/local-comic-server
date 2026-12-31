@@ -87,7 +87,7 @@ func TestProcessKeepsWhatTheFileSaysItself(t *testing.T) {
 	if !New(st, []string{root}, "", time.Millisecond, nil).ProcessOne() {
 		t.Fatal("nothing done")
 	}
-	got, err := archive.ReadComicInfo(path)
+	got, err := archive.ReadDetails(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,5 +103,30 @@ func TestProcessKeepsWhatTheFileSaysItself(t *testing.T) {
 	defer zr.Close()
 	if len(zr.File) != 3 || zr.File[0].Name != "Saga 1/ComicInfo.xml" {
 		t.Errorf("%d files, first %s", len(zr.File), zr.File[0].Name)
+	}
+}
+
+// A comic with only a MetronInfo.xml gets a ComicInfo.xml that says as much.
+func TestProcessKeepsWhatMetronInfoSays(t *testing.T) {
+	st, root := setupTestStore(t)
+	path := filepath.Join(root, "Saga", "a.cbz")
+	const metron = `<MetronInfo><Number>1</Number><Stories><Story>Old</Story></Stories><CoverDate>2015-03-01</CoverDate><Arcs><Arc><Name>War</Name><Number>2</Number></Arc></Arcs>
+<Credits><Credit><Creator>Hers</Creator><Roles><Role>Writer</Role></Roles></Credit><Credit><Creator>Theirs</Creator><Roles><Role>Letterer</Role></Roles></Credit></Credits></MetronInfo>`
+	comicWith(t, path, "MetronInfo.xml", metron)
+	seedIssue(t, st, root, "Saga", "a.cbz", store.IssueMetadataPatch{Title: sp("New")})
+	if !New(st, []string{root}, "", time.Millisecond, nil).ProcessOne() {
+		t.Fatal("nothing done")
+	}
+	got, kept, err := archive.ReadBothDetails(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(kept) != metron {
+		t.Errorf("MetronInfo.xml is now %q", kept)
+	}
+	for _, want := range []string{"<Title>New</Title>", "<Writer>Hers</Writer>", "<Letterer>Theirs</Letterer>", "<Year>2015</Year>", "<StoryArc>War</StoryArc>", "<StoryArcNumber>2</StoryArcNumber>"} {
+		if !strings.Contains(string(got), want) {
+			t.Errorf("no %s in\n%s", want, got)
+		}
 	}
 }

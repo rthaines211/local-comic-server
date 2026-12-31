@@ -2,6 +2,7 @@ package archive
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -25,11 +26,11 @@ func OpenFront(path string, n int) (Reader, error) {
 		}
 	}
 	var names []string
-	info := true // got it, or there is none
-	last := ""   // the page at the end of the file
+	infos := 0 // files with details
+	last := "" // the page at the end of the file
 	err := walkCBR(path, func(name string, _ func(io.Writer) error) error {
-		if isComicInfo(name) {
-			info = false
+		if isDetails(name) {
+			infos++
 		}
 		if isImageName(name) && !isMacJunk(name) {
 			names = append(names, name)
@@ -42,35 +43,38 @@ func OpenFront(path string, n int) (Reader, error) {
 		return nil, err
 	}
 	sort.SliceStable(names, func(i, j int) bool { return PageLess(names[i], names[j]) })
+	all := names
 	names = names[:min(n, len(names))]
 
-	r := &frontReader{names: names, pages: map[string][]byte{}}
+	r := &frontReader{path: path, all: all, names: names, pages: map[string][]byte{}}
 	got := map[string]bool{}
+	var info details
 	enough := errors.New("enough")
 	err = walkCBR(path, func(name string, write func(io.Writer) error) error {
-		if !isComicInfo(name) && !slices.Contains(names, name) {
+		if !isDetails(name) && !slices.Contains(names, name) {
 			return nil
 		}
 		var b bytes.Buffer
 		err := write(&b)
 		switch {
-		case isComicInfo(name):
-			if info = true; err == nil {
-				r.info = b.Bytes()
+		case isDetails(name):
+			if infos--; err == nil {
+				info.set(name, b.Bytes())
 			}
 		case err != nil && cut && name == last: // cut off itself, so it isn't shown
 			r.names = slices.DeleteFunc(slices.Clone(r.names), func(n string) bool { return n == name })
 		case err == nil || showsStill(b.Bytes(), err):
 			r.pages[name] = b.Bytes()
 		}
-		if !isComicInfo(name) {
+		if !isDetails(name) {
 			got[name] = true
 		}
-		if info && len(got) == len(names) {
+		if infos <= 0 && len(got) == len(names) {
 			return enough
 		}
 		return nil // another page may be fine
 	})
+	r.info = info.xml()
 	if err != nil && !errors.Is(err, enough) && len(r.pages) == 0 {
 		return nil, err
 	}
@@ -81,6 +85,8 @@ func OpenFront(path string, n int) (Reader, error) {
 }
 
 type frontReader struct {
+	path  string
+	all   []string // every page of the comic
 	names []string
 	pages map[string][]byte // without the damaged ones
 	info  []byte
@@ -90,6 +96,29 @@ func (r *frontReader) PageCount() int       { return len(r.names) }
 func (r *frontReader) PageNames() []string  { return r.names }
 func (r *frontReader) ComicInfoXML() []byte { return r.info }
 func (r *frontReader) Close() error         { return nil }
+
+// AnyPage is r.PageAt, and for a comic from OpenFront it also gives a page after
+// the first ones, which takes going through the comic once more.
+func AnyPage(r Reader, i int) (io.ReadCloser, string, error) {
+	if f, ok := r.(*frontReader); ok && i >= len(f.names) && i < len(f.all) {
+		name := f.all[i]
+		var b bytes.Buffer
+		err := walkCBR(f.path, func(n string, write func(io.Writer) error) error {
+			if n != name {
+				return nil
+			}
+			if err := write(&b); err != nil && !showsStill(b.Bytes(), err) {
+				return err
+			}
+			return errFound
+		})
+		if !errors.Is(err, errFound) {
+			return nil, "", fmt.Errorf("reading page %d: %w", i, cmp.Or(err, errDamagedPage))
+		}
+		return io.NopCloser(&b), imageExts[strings.ToLower(filepath.Ext(name))], nil
+	}
+	return r.PageAt(i)
+}
 
 func (r *frontReader) PageAt(i int) (io.ReadCloser, string, error) {
 	if i < 0 || i >= len(r.names) {

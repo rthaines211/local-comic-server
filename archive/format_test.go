@@ -51,7 +51,7 @@ func TestOpenCB7AndCBT(t *testing.T) {
 				}
 			}
 			r.Close()
-			if info, err := ReadComicInfo(path); err != nil || !strings.Contains(string(info), "<Number>7</Number>") {
+			if info, err := ReadDetails(path); err != nil || !strings.Contains(string(info), "<Number>7</Number>") {
 				t.Errorf("%s: ComicInfo %q, %v", fixture, info, err)
 			}
 		}

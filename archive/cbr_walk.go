@@ -223,7 +223,7 @@ func walkTar(path string, whole bool, visit func(name string, write func(io.Writ
 	}
 }
 
-// walkPages goes through an archive for its pages and its ComicInfo.xml. save
+// walkPages goes through an archive for its pages and its details. save
 // keeps one of them, and returns the error it got from write. One that is damaged
 // doesn't stop the rest: damaged has the numbers of those pages, in the order
 // they came, and errs what was wrong with each. cut says that the end is missing;
@@ -231,7 +231,7 @@ func walkTar(path string, whole bool, visit func(name string, write func(io.Writ
 func walkPages(path string, save func(name string, info bool, write func(io.Writer) error) error) (pages int, damaged map[int]error, cut bool, err error) {
 	damaged = map[int]error{}
 	err = walkCBR(path, func(name string, write func(io.Writer) error) error {
-		info := isComicInfo(name)
+		info := isDetails(name)
 		if isMacJunk(name) || !info && !isImageName(name) {
 			return nil
 		}

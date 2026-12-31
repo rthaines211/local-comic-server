@@ -23,6 +23,7 @@ type cbrPage struct {
 
 func openCBR(path string) (*CBRReader, error) {
 	r := &CBRReader{}
+	var found details
 	n, damaged, cut, err := walkPages(path, func(name string, info bool, write func(io.Writer) error) error {
 		var data bytes.Buffer
 		err := write(&data)
@@ -32,14 +33,14 @@ func openCBR(path string) (*CBRReader, error) {
 		if !info {
 			r.pages = append(r.pages, cbrPage{name: name, data: data.Bytes()})
 		} else if err == nil {
-			r.comicXML = data.Bytes()
+			found.set(name, data.Bytes())
 		}
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
-	r.pages, r.cut = r.pages[:n], cut
+	r.pages, r.cut, r.comicXML = r.pages[:n], cut, found.xml()
 	for i := range damaged {
 		r.pages[i].damaged = true
 	}

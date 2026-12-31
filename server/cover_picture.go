@@ -39,6 +39,7 @@ type coverSource struct {
 	page        func(i int) (io.ReadCloser, string, error)
 	size        func(i int) (w, h int) // nil: from the page itself
 	rightToLeft bool
+	marked      int           // the page its details say is the front cover, 0 for none
 	decoding    chan struct{} // nil, or takes one for each picture being decoded
 }
 
@@ -52,15 +53,18 @@ func (c coverSource) decode(data []byte) (image.Image, error) {
 }
 
 func coverSourceOf(path string, r archive.Reader) coverSource {
-	c := coverSource{path: path, pages: r.PageCount(), page: r.PageAt}
+	c := coverSource{path: path, pages: r.PageCount()}
+	c.page = func(i int) (io.ReadCloser, string, error) { return archive.AnyPage(r, i) }
 	if s, ok := r.(interface{ PageSize(int) (w, h int) }); ok {
 		c.size = s.PageSize
 	}
 	if e, ok := r.(*archive.EPUBReader); ok {
 		c.rightToLeft = e.RightToLeft
 	}
-	if info, err := metadata.ParseComicInfo(r.ComicInfoXML()); err == nil && info.RightToLeft {
-		c.rightToLeft = true
+	if info, err := metadata.ParseComicInfo(r.ComicInfoXML()); err == nil {
+		ownPages(path, info)
+		c.rightToLeft = c.rightToLeft || info.RightToLeft
+		c.marked = info.FrontCover
 	}
 	return c
 }
@@ -74,13 +78,21 @@ type coverPicture struct {
 
 var errNoCoverPage = errors.New("no page that can be a cover")
 
-// makeCover makes a cover from the first page that isn't damaged. If there is
+// makeCover makes a cover from the page its details say is the front cover, else
+// from the first page that isn't damaged. If there is
 // none, or the page is of a kind only the device may know, it gives the first
 // page as it is, with errNoCoverPage.
 func makeCover(c coverSource) (coverPicture, error) {
 	var whole coverPicture
 	err := fmt.Errorf("%s: %w", filepath.Base(c.path), archive.ErrEmpty)
+	var tries []int
+	if c.marked > 0 {
+		tries = append(tries, c.marked)
+	}
 	for i := range min(c.pages, coverPages) {
+		tries = append(tries, i)
+	}
+	for n, i := range tries {
 		data, contentType, perr := c.read(i)
 		if perr != nil {
 			if whole.data == nil {
@@ -97,7 +109,7 @@ func makeCover(c coverSource) (coverPicture, error) {
 			log.Printf("cover of %s: page %d: %v", filepath.Base(c.path), i+1, derr)
 			var j jpeg.UnsupportedError
 			var p png.UnsupportedError
-			if i == 0 && (errors.As(derr, &j) || errors.As(derr, &p)) {
+			if n == 0 && (errors.As(derr, &j) || errors.As(derr, &p)) {
 				break // nothing is wrong with it
 			}
 			continue
@@ -131,7 +143,11 @@ func (c coverSource) front(img image.Image, i int) image.Image {
 	}
 	var upright []float64
 	wide := 0
-	for n := i + 1; n < min(c.pages, i+1+nextPages); n++ {
+	from := i + 1
+	if from >= min(c.pages, coverPages) { // far in, or at the end
+		from = 0
+	}
+	for n := from; n < min(c.pages, from+nextPages); n++ {
 		w, h := c.pageSize(n)
 		switch {
 		case w == 0 || h == 0:
@@ -192,7 +208,7 @@ func smallCover(img image.Image) ([]byte, error) {
 
 // A saved cover has a note in it, as a JPEG comment, of how it was made and from
 // which file. One without it, or with another, is out of date.
-const coverHow = "lcs-cover 2 "
+const coverHow = "lcs-cover 3 "
 
 // coverNote is the note for a cover made from the comic with this stamp.
 func coverNote(stamp string) string { return coverHow + stamp }

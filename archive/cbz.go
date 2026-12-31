@@ -53,15 +53,17 @@ func OpenCBZ(path string) (*CBZReader, error) {
 		return nil, fmt.Errorf("opening cbz: %w", err)
 	}
 	r := &CBZReader{zr: zr}
+	var info details
 	for _, f := range zr.File {
 		if isMacJunk(f.Name) {
 			continue
 		}
 		name := strings.ToLower(filepath.Base(f.Name))
-		if name == "comicinfo.xml" {
+		if isDetails(f.Name) {
 			rc, err := f.Open()
 			if err == nil {
-				r.comicXML, _ = io.ReadAll(rc)
+				data, _ := io.ReadAll(rc)
+				info.set(name, data)
 				rc.Close()
 			}
 			continue
@@ -70,6 +72,7 @@ func OpenCBZ(path string) (*CBZReader, error) {
 			r.pages = append(r.pages, f)
 		}
 	}
+	r.comicXML = info.xml()
 	sort.Slice(r.pages, func(i, j int) bool {
 		return PageLess(r.pages[i].Name, r.pages[j].Name)
 	})
@@ -132,7 +135,8 @@ func (r *CBZReader) OpenPage(index int) (io.ReadCloser, error) {
 	return r.pages[index].Open()
 }
 
-// ComicInfoXML returns the raw bytes of ComicInfo.xml if present, or nil.
+// ComicInfoXML returns the raw bytes of ComicInfo.xml if present, else of
+// MetronInfo.xml, or nil.
 func (r *CBZReader) ComicInfoXML() []byte { return r.comicXML }
 
 // Close releases resources held by the CBZReader.

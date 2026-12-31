@@ -83,7 +83,7 @@ func (s *Server) detectCandidates(id string, exemplarPage *int) []metadata.Candi
 	names := cached.reader.PageNames()
 	outline := archive.Outline(cached.reader)
 	cached.mu.RUnlock()
-	ownBookmarks(absPath, info)
+	ownPages(absPath, info)
 
 	primary := structuralCandidates(info, outline, names)
 
@@ -141,7 +141,7 @@ func (s *Server) HandleDetectChapters(w http.ResponseWriter, r *http.Request) {
 	outline := archive.Outline(cached.reader)
 	pageCount := cached.reader.PageCount()
 	cached.mu.RUnlock()
-	ownBookmarks(absPath, info)
+	ownPages(absPath, info)
 
 	structuralCands := structuralCandidates(info, outline, pageNames)
 
