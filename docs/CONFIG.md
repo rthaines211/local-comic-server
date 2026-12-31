@@ -612,6 +612,20 @@ comics folders while it runs. It needs the key that the app started the server w
 other folders shared. For a folder that was renamed while no server ran, the app
 sets `LCS_MOVED` to `{"where it was": "where it is"}`.
 
+`next_scan_at` is when the next scan by itself is, quiet hours counted in, and null
+when LCS only scans when asked.
+
+`POST /library/refresh?folder=<path>` scans one comics folder and leaves the others
+alone. It answers 202, 404 when that isn't one of the comics folders, 503 when its
+drive is away and 409 while a scan runs. `folder_scan` in the status says how it goes:
+`path`, `running`, then `new_issues`, or `failed` or `stopped`. `whole_library` is true
+when LCS had to look at everything: a comic was gone or moved, a series has comics in
+another folder too, or nothing was scanned yet.
+
+`DELETE /library/refresh` stops the scan that runs. It answers 202, and the scan ends
+within a moment, after the series it is at; 409 when none runs. What it found stays,
+nothing is removed, and `stopped` is true until the next scan.
+
 `POST /library/{id}/refresh` scans one series: new comics in its folders and
 files that changed. It answers 202, and `series_scan` in the status says how it
 goes: `running`, then `new_issues` and `removed_issues`. `whole_library` is true

@@ -27,6 +27,8 @@ type Scheduler struct {
 	interval time.Duration
 	stop     chan struct{}
 	running  bool
+	began    time.Time // this schedule
+	tried    time.Time // the last scan started here, which may have failed
 }
 
 // lookEvery is how often the clock is looked at. A single long timer won't do:
@@ -90,7 +92,15 @@ func (s *Scheduler) Interval() string {
 
 func (s *Scheduler) loop(d, settle time.Duration, stop chan struct{}) {
 	began := time.Now().Round(0) // Round drops the clock that stops during sleep
-	var tried time.Time          // the last scan started here, which may have failed
+	var tried time.Time
+	note := func() {
+		s.mu.Lock()
+		if s.stop == stop { // else another schedule took over
+			s.began, s.tried = began, tried
+		}
+		s.mu.Unlock()
+	}
+	note()
 	for {
 		now := time.Now().Round(0)
 		wait := settle - now.Sub(began)
@@ -102,6 +112,7 @@ func (s *Scheduler) loop(d, settle time.Duration, stop chan struct{}) {
 		}
 		if wait <= 0 {
 			tried = now
+			note()
 			s.scanFn()
 			continue
 		}
@@ -116,6 +127,38 @@ func (s *Scheduler) loop(d, settle time.Duration, stop chan struct{}) {
 		default:
 		}
 	}
+}
+
+// Next is when a scan starts by itself, the quiet hours counted in; zero when
+// none does. It is never in the past: one that is due starts in a moment.
+func (s *Scheduler) Next() time.Time { return s.next(time.Now().Round(0)) }
+
+func (s *Scheduler) next(now time.Time) time.Time {
+	s.mu.Lock()
+	d, began, tried := s.interval, s.began, s.tried
+	s.mu.Unlock()
+	if d <= 0 {
+		return time.Time{}
+	}
+	if began.IsZero() {
+		began = now
+	}
+	var quiet config.QuietHours
+	if s.Quiet != nil {
+		quiet = s.Quiet()
+	}
+	at := now
+	if !quiet.In(now) {
+		at = now.Add(max(0, s.dueIn(d, now, began, tried)))
+	}
+	// A scan that would fall into the quiet hours, or skip their end, runs then.
+	if end := quiet.LastEnd(at); end.After(now) {
+		return end
+	}
+	if quiet.In(at) {
+		return quiet.NextEnd(at)
+	}
+	return at
 }
 
 // dueIn is how long until the next scan. A time that is still to come was

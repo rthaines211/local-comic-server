@@ -4,6 +4,11 @@
 
 ### New
 
+- **Stop a scan.** What it found stays, and nothing leaves the library because of it.
+  The next scan goes on from there.
+- **Scan one comics folder** instead of all of them. LCS still looks at everything when
+  a comic is gone or was moved, because only that shows where it went.
+- **LCS says when the next scan is,** with quiet hours counted in.
 - **A PDF is sharp when you zoom in** (with LCS for Mac that knows how). Its pages were
   drawn once, at 2048 pixels wide. The page you look at up close is now drawn again
   at twice that, and turning pages is as fast as it was.

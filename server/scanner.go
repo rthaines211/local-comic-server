@@ -176,15 +176,17 @@ func inReadingOrder(e seriesEntry, files []comicFile, stored []store.Issue) []co
 }
 
 func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin.ScanState) error {
-	return scanLibrary(comicDirs, st, coverDir, ss, nil)
+	return scanLibrary(comicDirs, st, coverDir, ss, nil, "")
 }
 
-// scanLibrary scans the library, or only one series of it: see seriesOnly.
-func scanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin.ScanState, only *seriesOnly) (err error) {
+// scanLibrary scans the library, or only one series of it (see seriesOnly), or
+// only the comics folder root (see RescanFolder); "" for all of them.
+func scanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin.ScanState, only *seriesOnly, root string) (err error) {
+	scanStopping.Store(false)
 	// The library is as the scan left it: each series is saved in one step.
 	defer caught("scanner", func() {
 		err = errScanFault
-		if ss != nil && only != nil {
+		if ss != nil && (only != nil || root != "") {
 			ss.EndSeriesScan()
 		} else if ss != nil {
 			ss.AddLog("ERROR", err.Error())
@@ -192,7 +194,7 @@ func scanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		}
 	})
 	for turn := 1; ; turn++ {
-		if err := scanFolders(comicDirs, st, coverDir, ss, only, turn < aliasTurns); err != errScanAgain {
+		if err := scanFolders(comicDirs, st, coverDir, ss, only, root, turn < aliasTurns); err != errScanAgain {
 			return err
 		}
 	}
@@ -200,7 +202,7 @@ func scanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 
 // scanFolders is one go at it. With mayRestart it returns errScanAgain, before it
 // changes anything, when it finds that aliases lead to other folders than before.
-func scanFolders(comicDirs []string, st *store.Store, coverDir string, ss *admin.ScanState, only *seriesOnly, mayRestart bool) error {
+func scanFolders(comicDirs []string, st *store.Store, coverDir string, ss *admin.ScanState, only *seriesOnly, oneRoot string, mayRestart bool) error {
 	// An organize apply renames/moves folders on disk; a scan racing it would
 	// see a stale directory listing and CASCADE-delete series whose folders
 	// just moved out from under it. Refuse until organize finishes.
@@ -210,7 +212,7 @@ func scanFolders(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		return nil
 	}
 	if ss != nil {
-		if only != nil {
+		if only != nil || oneRoot != "" {
 			ss.StartSeriesScan()
 		} else {
 			ss.StartScan()
@@ -221,7 +223,9 @@ func scanFolders(comicDirs []string, st *store.Store, coverDir string, ss *admin
 	abort := func(msg string, err error) error {
 		if ss != nil && errors.Is(err, ErrFoldersChanged) {
 			ss.DropScan()
-		} else if ss != nil && only != nil {
+		} else if ss != nil && errors.Is(err, ErrScanStopped) {
+			ss.StopScan()
+		} else if ss != nil && (only != nil || oneRoot != "") {
 			ss.EndSeriesScan() // RescanSeries says how it went
 		} else if ss != nil {
 			ss.AddLog("ERROR", msg)
@@ -249,6 +253,9 @@ func scanFolders(comicDirs []string, st *store.Store, coverDir string, ss *admin
 	}
 	chosen := comicDirs
 	comicDirs = store.LibraryRoots()
+	if oneRoot != "" && !slices.Contains(comicDirs, oneRoot) {
+		return wholeScan(oneRoot + " is inside another comics folder")
+	}
 	if only != nil {
 		if err := only.find(st); err != nil {
 			return wholeScan(err.Error())
@@ -330,7 +337,7 @@ func scanFolders(comicDirs []string, st *store.Store, coverDir string, ss *admin
 	}
 	walk := &libraryWalk{seen: map[string][]string{}, failed: skip} // a failed read is not an empty folder
 	walk.enter = func(dir, name string) bool {
-		if foldersChanging.Load() {
+		if cutShort() != nil {
 			return false // what was found is dropped below
 		}
 		// A root inside this root is walked as its own.
@@ -399,6 +406,13 @@ func scanFolders(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		if !only.near(root) {
 			continue
 		}
+		if oneRoot != "" && root != oneRoot { // left alone, as if its drive were away
+			partial = true
+			skipped = append(skipped, root)
+			walk.away = append(walk.away, root)
+			usable--
+			continue
+		}
 		if store.RootOffline(root) {
 			skip(root, errRootOffline) // never opened; its series are left alone
 			walk.away = append(walk.away, root)
@@ -450,8 +464,8 @@ func scanFolders(comicDirs []string, st *store.Store, coverDir string, ss *admin
 	if only == nil { // a link in its folders ends a scan of one series below
 		walk.follow()
 	}
-	if foldersChanging.Load() {
-		return abort("stopping: the comics folders change", ErrFoldersChanged)
+	if why := cutShort(); why != nil {
+		return abort(why.Error(), why)
 	}
 	if only == nil && mayRestart && followsAliases {
 		recheckRoots() // an alias on a drive that went away isn't gone
@@ -476,6 +490,15 @@ func scanFolders(comicDirs []string, st *store.Store, coverDir string, ss *admin
 			return wholeScan("not every folder of the series can be read")
 		}
 		if entries, err = only.entries(st, entries, seen); err != nil {
+			return wholeScan(err.Error())
+		}
+	}
+
+	if oneRoot != "" {
+		if len(skipped) > len(comicDirs)-1 {
+			return wholeScan("not every folder in it can be read")
+		}
+		if err := folderAlone(st, oneRoot, seen); err != nil {
 			return wholeScan(err.Error())
 		}
 	}
@@ -620,6 +643,15 @@ func scanFolders(comicDirs []string, st *store.Store, coverDir string, ss *admin
 	if only != nil && (len(entries) != 1 || ids.of(entries[0]) != only.series || !strings.EqualFold(entries[0].dir, only.folder)) {
 		return wholeScan("its folders are more than one series now")
 	}
+	if oneRoot != "" {
+		for _, e := range entries {
+			if more, err := spreads(st, ids.of(e), e, protected); err != nil {
+				return abort("aborting: cannot read the database", fmt.Errorf("scanner: comics of %s: %w", e.dir, err))
+			} else if more {
+				return wholeScan(e.dir + " belongs to a series in another folder")
+			}
+		}
+	}
 	for i := range entries {
 		if e := &entries[i]; len(e.twins) > 0 || len(e.parts) > 0 {
 			if e.listed, err = listedComics(st, ids.of(*e)); err != nil {
@@ -746,8 +778,8 @@ func scanFolders(comicDirs []string, st *store.Store, coverDir string, ss *admin
 	})
 
 	for turn, e := range entries {
-		if foldersChanging.Load() { // the series so far are whole, and nothing was removed
-			return abort("stopping: the comics folders change", ErrFoldersChanged)
+		if why := cutShort(); why != nil { // the series so far are whole, and nothing was removed
+			return abort(why.Error(), why)
 		}
 		seriesID := ids.of(e)
 		allIDs = append(allIDs, seriesID)
@@ -1071,7 +1103,7 @@ func scanFolders(comicDirs []string, st *store.Store, coverDir string, ss *admin
 	}
 
 	enough := time.Now().Add(scanDetailsTime)
-	if err := readDetails(st, readsAtOnce, func() bool { return time.Now().After(enough) || foldersChanging.Load() }); err != nil {
+	if err := readDetails(st, readsAtOnce, func() bool { return time.Now().After(enough) || cutShort() != nil }); err != nil {
 		log.Printf("scanner: reading titles and dates: %v", err)
 	}
 
@@ -1102,7 +1134,10 @@ func scanFolders(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		}
 	}
 
-	if ss != nil {
+	if ss != nil && oneRoot != "" {
+		ss.AddLog("DONE", "scan complete · "+oneRoot)
+		ss.EndSeriesScan()
+	} else if ss != nil {
 		ss.FinishScan(admin.ScanResult{
 			SeriesCount:       len(allIDs),
 			NewCount:          newCount,

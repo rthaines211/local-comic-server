@@ -173,3 +173,28 @@ func TestSchedulerQuietHours(t *testing.T) {
 		}
 	}
 }
+
+func TestNextScan(t *testing.T) {
+	day := func(h, m int) time.Time { return time.Date(2026, 12, 31, h, m, 0, 0, time.Local) }
+	for _, c := range []struct {
+		interval, quiet string
+		now, last, want time.Time
+	}{
+		{"", "", day(12, 0), day(11, 0), time.Time{}},
+		{"6h0m0s", "", day(12, 0), day(11, 0), day(17, 0)},
+		{"6h0m0s", "", day(12, 0), day(2, 0), day(12, 0)},                              // due
+		{"6h0m0s", "16:00-20:00", day(12, 0), day(11, 0), day(20, 0)},                  // it falls into them
+		{"24h0m0s", "01:00-07:00", day(0, 30), day(0, 20), day(7, 0)},                  // one runs right after them
+		{"30m0s", "23:00-07:00", day(23, 30), day(22, 50), day(7, 0).AddDate(0, 0, 1)}, // in them
+		{"24h0m0s", "01:00-07:00", day(8, 0), day(7, 30), day(7, 0).AddDate(0, 0, 1)},  // before the day is over
+		{"6h0m0s", "01:00-07:00", day(12, 0), day(12, 0).AddDate(1, 0, 0), day(12, 0)}, // a wrong clock
+	} {
+		s := NewScheduler(func() {})
+		s.LastScan = func() time.Time { return c.last }
+		s.Quiet = func() config.QuietHours { return config.ParseQuietHours(c.quiet) }
+		s.interval, _ = time.ParseDuration(c.interval)
+		if got := s.next(c.now); !got.Equal(c.want) {
+			t.Errorf("%s %s at %s: %s, want %s", c.interval, c.quiet, c.now, got, c.want)
+		}
+	}
+}
