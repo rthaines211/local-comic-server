@@ -67,6 +67,7 @@ func readDetails(st *store.Store, atOnce int, stop func() bool) error {
 		}
 	})
 	begin := 0
+	var alone pace // for what isn't read ahead
 	for _, sr := range unread {
 		details := map[string]store.FileDetails{}
 		var pages []func()
@@ -81,6 +82,7 @@ func readDetails(st *store.Store, atOnce int, stop func() bool) error {
 			}
 			r, read := ahead.take(turn)
 			if !read || r.ok && r.Problem == archive.Slow { // it may have waited for the others
+				alone.next()
 				r.FileDetails, r.ok = readIssueDetails(sr.Folder, iss.ID, path)
 			}
 			d := r.FileDetails
@@ -236,6 +238,7 @@ func readFileDetails(path string) (d store.FileDetails, ok bool) {
 	}
 	ch := make(chan result, 1)
 	go func() {
+		defer caught("details: "+path, func() { ch <- result{store.FileDetails{Problem: archive.Damaged}, true} })
 		data, pages, err := archive.InspectPages(path)
 		problem := ""
 		if err != nil {

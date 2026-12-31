@@ -373,12 +373,7 @@ var coverPause = 50 * time.Millisecond
 
 // make saves a cover as name. changed says whether it looks any different.
 func (k *CoverKeeper) make(name string, cover func() (coverPicture, error)) (changed bool, err error) {
-	defer func() { // a picture that trips its decoder must not end the server
-		if p := recover(); p != nil {
-			log.Printf("covers: %s: %v", name, p)
-			changed, err = false, errNoCoverPage
-		}
-	}()
+	defer caught("covers: "+name, func() { changed, err = false, errNoCoverPage })
 	c, err := cover()
 	if !c.made {
 		log.Printf("covers: %s: %v", name, err)

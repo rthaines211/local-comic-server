@@ -32,6 +32,7 @@ type Worker struct {
 	gate         FileMutationGate
 	stop         chan struct{}
 	stopOnce     sync.Once
+	waits        bool // the last look found the library busy
 
 	// OnResult, when set, is called after each job is marked done or errored.
 	OnResult func(comicID string, err error)
@@ -64,7 +65,10 @@ func (w *Worker) Start() {
 			}
 			worked := w.ProcessOne()
 			d := w.pause
-			if !worked {
+			switch {
+			case w.waits: // a scan has the library: its end isn't told here
+				d = max(d, 5*time.Second)
+			case !worked:
 				d = 5 * time.Minute
 			}
 			select {
@@ -92,8 +96,10 @@ func (w *Worker) ProcessOne() bool {
 			once.Do(w.gate.EndWriteback)
 		}
 	}
+	w.waits = false
 	if w.gate != nil {
 		if !w.gate.BeginWriteback() {
+			w.waits = true
 			return false // another mutator is active; treat as "no work", back off
 		}
 		defer end()
