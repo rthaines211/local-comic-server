@@ -2,6 +2,8 @@ package admin
 
 import (
 	"encoding/json"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -111,5 +113,34 @@ func TestSnapshotReportsPipelineRunning(t *testing.T) {
 	b, _ := json.Marshal(snap)
 	if !strings.Contains(string(b), `"pipeline_running":true`) {
 		t.Fatalf("json missing pipeline_running: %s", b)
+	}
+}
+
+// A large library has a line for every series: what went wrong and how the scan
+// ended must still be there.
+func TestScanLogKeepsTheNewestLines(t *testing.T) {
+	ss := NewScanState()
+	ss.StartScan()
+	ss.AddLog("WARN", "early warning")
+	for i := range 300 {
+		ss.AddLog("OK", fmt.Sprintf("series %d", i))
+		if i == 250 {
+			ss.AddLog("WARN", "late warning")
+		}
+	}
+	ss.AddLog("DONE", "scan complete")
+	var got []string
+	for _, e := range ss.Snapshot().LogEntries {
+		got = append(got, e.Message)
+	}
+	if len(got) != 102 || got[0] != "early warning" || got[1] != "series 201" || !slices.Contains(got, "late warning") || got[101] != "scan complete" {
+		t.Errorf("%d lines: %v", len(got), got)
+	}
+	for i := range 1000 {
+		ss.AddLog("ERROR", fmt.Sprintf("problem %d", i))
+	}
+	entries := ss.Snapshot().LogEntries
+	if len(entries) != 200 || entries[199].Message != "problem 999" || entries[100].Message != "problem 900" {
+		t.Errorf("%d lines, last %q", len(entries), entries[len(entries)-1].Message)
 	}
 }

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -80,14 +81,24 @@ func TestExactCopiesAreListedOnce(t *testing.T) {
 	}
 }
 
+// info20 is info with the 20 pages the reading places here are of.
+func info20(t *testing.T, root, rel, details string) {
+	t.Helper()
+	files := []any{"ComicInfo.xml", []byte("<ComicInfo>" + details + "</ComicInfo>")}
+	for i := range 20 {
+		files = append(files, fmt.Sprintf("%02d.jpg", i), []byte("not a picture"))
+	}
+	writeZipOf(t, filepath.Join(root, rel), files...)
+}
+
 // A copy that was listed before: what it had goes to the comic.
 func TestAListedCopyHandsOver(t *testing.T) {
 	root, srv := t.TempDir(), newTestServer(t)
 	st := srv.Store
-	info(t, root, "Saga/Saga 001.cbz", "<Title>One</Title>")
-	info(t, root, "Saga/Saga 001 copy.cbz", "<Title>Other</Title>")
-	info(t, root, "Saga/Saga 002.cbz", "<Title>Two</Title>")
-	info(t, root, "Saga/Saga 002 copy.cbz", "<Title>Odd</Title>")
+	info20(t, root, "Saga/Saga 001.cbz", "<Title>One</Title>")
+	info20(t, root, "Saga/Saga 001 copy.cbz", "<Title>Other</Title>")
+	info20(t, root, "Saga/Saga 002.cbz", "<Title>Two</Title>")
+	info20(t, root, "Saga/Saga 002 copy.cbz", "<Title>Odd</Title>")
 	mustScan(t, srv, root)
 	one, copied := pathToID("Saga/Saga 001.cbz"), pathToID("Saga/Saga 001 copy.cbz")
 	two, copied2 := pathToID("Saga/Saga 002.cbz"), pathToID("Saga/Saga 002 copy.cbz")
@@ -115,7 +126,7 @@ func TestAListedCopyHandsOver(t *testing.T) {
 	// Details written into one of them don't bring the copy back.
 	info2 := func(rel string) {
 		b, _ := os.ReadFile(filepath.Join(root, rel))
-		info(t, root, rel, "<Title>Written by LCS</Title>")
+		info20(t, root, rel, "<Title>Written by LCS</Title>")
 		if a, _ := os.ReadFile(filepath.Join(root, rel)); slices.Equal(a, b) {
 			t.Fatal("not changed")
 		}

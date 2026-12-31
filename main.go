@@ -382,9 +382,9 @@ func main() {
 		}
 		var err error
 		if id != "" {
-			err = server.RescanSeries(cfg.ComicDirs, db, cfg.CoverDir, scanState, id)
+			err = server.RescanSeries(cfg.Snapshot().ComicDirs, db, cfg.CoverDir, scanState, id)
 		} else {
-			err = server.ScanLibrary(cfg.ComicDirs, db, cfg.CoverDir, scanState)
+			err = server.ScanLibrary(cfg.Snapshot().ComicDirs, db, cfg.CoverDir, scanState)
 		}
 		if err != nil {
 			log.Printf("scheduled scan failed: %v", err)

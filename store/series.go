@@ -288,12 +288,12 @@ func (s *Store) ReplaceIssues(seriesID string, issues []Issue) error {
 
 // SetIssueFormatIfBlank records a parsed collection format ("tpb", "hc",
 // "omnibus") on an issue that has none. An existing value — user-edited or
-// scanner-set — is never overwritten.
+// scanner-set — is never overwritten, nor is one the user emptied.
 func (s *Store) SetIssueFormatIfBlank(issueID, format string) error {
 	if format == "" {
 		return nil
 	}
-	_, err := s.db.Exec(`UPDATE issues SET format = ? WHERE id = ? AND COALESCE(format, '') = ''`,
+	_, err := s.db.Exec(`UPDATE issues SET format = ? WHERE id = ? AND COALESCE(format, '') = '' AND `+notTyped("format"),
 		strings.ToLower(format), issueID)
 	return err
 }
@@ -314,7 +314,7 @@ func (s *Store) SetIssueNumberIfBlank(issueID, number string) error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(`UPDATE issues SET number = ? WHERE id = ? AND COALESCE(number, '') = ''`,
+	if _, err := tx.Exec(`UPDATE issues SET number = ? WHERE id = ? AND COALESCE(number, '') = '' AND `+notTyped("number"),
 		number, issueID); err != nil {
 		return err
 	}
@@ -471,4 +471,24 @@ func (s *Store) ListSeriesGenres(seriesID string) ([]string, error) {
 		genres = append(genres, genre)
 	}
 	return genres, rows.Err()
+}
+
+// ShownPublishers are the publishers that series are shown with.
+func (s *Store) ShownPublishers() ([]string, error) {
+	rows, err := s.db.Query(`SELECT DISTINCT ` + shownPublisher + ` AS p
+		FROM series s LEFT JOIN series_enrichment se ON se.series_id = s.id
+		WHERE COALESCE(p, '') <> ''`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
 }

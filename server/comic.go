@@ -36,7 +36,7 @@ func (s *Server) resolveComicPath(id string) (string, error) {
 		return "", fmt.Errorf("invalid path")
 	}
 	var places []string
-	for _, root := range s.ComicDirs {
+	for _, root := range s.comicDirs() {
 		if store.RootOffline(root) {
 			continue // a stat on a dead mount can hang
 		}
@@ -90,7 +90,7 @@ func (s *Server) listedPath(id, filename string) string {
 // longer in a library folder. Never look it up by name: another library folder
 // can hold one of the same name.
 func (s *Server) seriesFolder(series *store.Series) string {
-	for _, root := range s.ComicDirs {
+	for _, root := range s.comicDirs() {
 		if rel, err := filepath.Rel(root, series.FolderPath); err != nil || !filepath.IsLocal(rel) {
 			continue
 		}

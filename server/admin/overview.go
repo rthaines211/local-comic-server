@@ -60,7 +60,7 @@ func (a *Admin) handleOverview(w http.ResponseWriter, r *http.Request) {
 	cacheSize, cacheCap := a.Cache.Stats()
 
 	var volumes []VolumeInfo
-	for _, dir := range a.ComicDirs {
+	for _, dir := range a.libraryDirs() {
 		vi := VolumeInfo{Path: dir}
 		for _, s := range allSeries {
 			if len(s.FolderPath) >= len(dir) && s.FolderPath[:len(dir)] == dir {

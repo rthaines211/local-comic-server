@@ -229,9 +229,9 @@ func (s *Store) UpdateIssueMetadata(comicID string, p IssueMetadataPatch) error 
 	}
 
 	// Keep issue_enrichment overlay in sync for title/summary, and note there
-	// that the number was typed.
+	// that the number or format was typed.
 	// If no enrichment row exists, create a minimal one with required NOT NULL columns.
-	if p.Title != nil || p.Summary != nil || p.Number != nil {
+	if p.Title != nil || p.Summary != nil || p.Number != nil || p.Format != nil {
 		now := time.Now().UnixMilli()
 		if _, err := tx.Exec(`
 			INSERT INTO issue_enrichment(issue_id, comicvine_issue_id, enriched_at)
@@ -265,6 +265,9 @@ func (s *Store) UpdateIssueMetadata(comicID string, p IssueMetadataPatch) error 
 		}
 		if p.Number != nil {
 			manual = append(manual, "number")
+		}
+		if p.Format != nil {
+			manual = append(manual, "format")
 		}
 		if err := markManual(tx, "issue_enrichment", "issue_id", comicID, manual...); err != nil {
 			return err

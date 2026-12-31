@@ -126,3 +126,72 @@ func TestHandlePatchSeriesMetadata(t *testing.T) {
 		t.Fatalf("want 400 for empty series patch, got %d", rec.Code)
 	}
 }
+
+// A person who empties the year means it, whatever the files say.
+func TestEmptiedYearStaysEmpty(t *testing.T) {
+	root := t.TempDir()
+	tagged(t, root, "Saga/Saga 001.cbz", "<Year>2012</Year><Genre>Horror</Genre>")
+	srv := newTestServer(t)
+	mustScan(t, srv, root)
+	year := func() (int, string) {
+		t.Helper()
+		var sync SyncResponse
+		call(t, srv, "GET", "/sync?since=0", "", &sync)
+		return sync.Series[0].Year + sync.Series[0].StartYear, sync.Series[0].ID
+	}
+	was, id := year()
+	if was != 2012 {
+		t.Fatalf("year %d", was)
+	}
+	if code := call(t, srv, "PATCH", "/series/"+id+"/metadata", `{"year":0}`, nil); code != 204 {
+		t.Fatal(code)
+	}
+	tagged(t, root, "Saga/Saga 001.cbz", "<Year>2013</Year><Genre>Horror</Genre><Title>Changed</Title>")
+	mustScan(t, srv, root)
+	if now, _ := year(); now != 0 {
+		t.Errorf("year %d", now)
+	}
+}
+
+// Emptying a comic's number or format is an edit too, which scans leave alone.
+func TestEmptiedNumberAndFormatStayEmpty(t *testing.T) {
+	root := t.TempDir()
+	tagged(t, root, "Saga/Saga v01 (2012) (TPB).cbz", "")
+	tagged(t, root, "Saga/Saga v02 (2013) (TPB).cbz", "")
+	srv := newTestServer(t)
+	mustScan(t, srv, root)
+	issues := func() []IssueResponse {
+		t.Helper()
+		var sync SyncResponse
+		call(t, srv, "GET", "/sync?since=0", "", &sync)
+		return sync.Series[0].Issues
+	}
+	match := func() { // what a match fills in
+		t.Helper()
+		for _, i := range issues() {
+			if err := srv.Store.SetIssueFormatIfBlank(i.ID, "tpb"); err != nil {
+				t.Fatal(err)
+			}
+			if err := srv.Store.SetIssueNumberIfBlank(i.ID, "9"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	match()
+	was := issues()
+	for _, i := range was {
+		if i.Number == "" || i.Format != "tpb" {
+			t.Fatalf("%s: number %q, format %q", i.Name, i.Number, i.Format)
+		}
+	}
+	if code := call(t, srv, "PATCH", "/comics/"+was[0].ID+"/metadata", `{"number":"","format":""}`, nil); code != 204 {
+		t.Fatal(code)
+	}
+	mustScan(t, srv, root)
+	match()
+	for _, i := range issues() {
+		if edited := i.ID == was[0].ID; edited != (i.Number == "") || edited != (i.Format == "") {
+			t.Errorf("%s: number %q, format %q", i.Name, i.Number, i.Format)
+		}
+	}
+}

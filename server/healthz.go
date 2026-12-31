@@ -15,7 +15,7 @@ import (
 // while every file read fails — the status-endpoint healthcheck never caught
 // that, so autoheal never restarted the container.
 func (s *Server) HandleHealthz(w http.ResponseWriter, r *http.Request) {
-	for _, dir := range s.ComicDirs {
+	for _, dir := range s.comicDirs() {
 		if store.RootOffline(dir) {
 			continue // known to be away: restarting the server won't bring it back
 		}
