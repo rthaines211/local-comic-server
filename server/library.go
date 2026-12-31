@@ -58,8 +58,12 @@ type IssueResponse struct {
 	PageCount       float64  `json:"page_count,omitempty"`
 	Characters      []string `json:"characters,omitempty"`
 
-	// An annual shown in a series with regular issues, after them.
-	Annual bool `json:"annual,omitempty"`
+	// An annual shown in a series with regular issues, after them. Its number
+	// is in AnnualNumber and Number is empty: SpinRack before 1.3 knows nothing
+	// of annuals and would list a second "#1", where without a number it shows
+	// the file's name.
+	Annual       bool   `json:"annual,omitempty"`
+	AnnualNumber string `json:"annual_number,omitempty"`
 	// The annual's own series, when it is in a folder of its own.
 	AnnualSeriesID string `json:"annual_series_id,omitempty"`
 	// Where the user reads it: a comic id, or store.ReadAtEnd. Empty = when
@@ -67,6 +71,14 @@ type IssueResponse struct {
 	ReadAfter string `json:"read_after,omitempty"`
 
 	isAnnual bool
+}
+
+// IssueNumber is the issue's number, an annual's included.
+func (i IssueResponse) IssueNumber() string {
+	if i.Annual && i.Number == "" {
+		return i.AnnualNumber
+	}
+	return i.Number
 }
 
 type SeriesDetailResponse struct {
