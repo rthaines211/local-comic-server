@@ -227,8 +227,8 @@ func fillFromNextTx(tx *sql.Tx, seriesID string, details map[string]FileDetails)
 			return false, err
 		}
 		if d, ok := details[id]; ok {
-			fill(&writer, d.Writer, "creators")
-			fill(&penciller, d.Penciller, "creators")
+			fill(&writer, d.Writer, "writer")
+			fill(&penciller, d.Penciller, "penciller")
 			fill(&publisher, d.Publisher, "publisher")
 		}
 	}
@@ -253,8 +253,8 @@ func takeFileDetailsTx(tx *sql.Tx, seriesID string, d FileDetails, wasGenre stri
 		value        any
 		empty        bool
 	}{
-		{"writer", "creators", d.Writer, d.Writer == ""},
-		{"penciller", "creators", d.Penciller, d.Penciller == ""},
+		{"writer", "writer", d.Writer, d.Writer == ""},
+		{"penciller", "penciller", d.Penciller, d.Penciller == ""},
 		{"publisher", "publisher", d.Publisher, d.Publisher == ""},
 		{"year", "start_year", d.Year, d.Year == 0},
 	} {

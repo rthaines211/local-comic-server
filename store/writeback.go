@@ -304,6 +304,7 @@ func (s *Store) ConfirmedSeriesMissingCreatorIDs() ([]string, error) {
 		   AND se.creators NOT IN ('', '[]')
 		   AND se.creators NOT LIKE '%"id":%'
 		   AND se.manual_fields NOT LIKE '%"creators"%'
+		   AND se.manual_fields NOT LIKE '%"writer"%' AND se.manual_fields NOT LIKE '%"penciller"%'
 		 ORDER BY sm.series_id`, MatchStateConfirmed)
 	if err != nil {
 		return nil, err

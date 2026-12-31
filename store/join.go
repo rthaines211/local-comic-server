@@ -105,6 +105,7 @@ func (s *Store) SeriesClaims(seriesID string) (SeriesClaims, error) {
 	values := map[string]string{
 		"description": desc, "publisher": publisher,
 		"start_year": strconv.Itoa(year), "creators": creators,
+		"writer": creators, "penciller": creators,
 	}
 	var cols []string
 	_ = json.Unmarshal([]byte(manual), &cols) // bad JSON -> no edits, as in markManual

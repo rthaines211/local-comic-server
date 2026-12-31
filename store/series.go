@@ -83,7 +83,7 @@ func scanSeriesRow(row interface{ Scan(...any) error }) (Series, error) {
 // otherwise stay empty forever — preserving "the user's value" over a blank
 // preserves nothing, and the file identity checks in the scanner mean such a
 // row is never reconsidered. Only genuinely empty columns are filled, so a real
-// in-app edit is still never overwritten. Name is excluded: it is derived from
+// in-app edit is still never overwritten; nor is a credit someone emptied. Name is excluded: it is derived from
 // the folder, not the file, and is renameable in-app.
 func (s *Store) UpsertSeries(series Series) error {
 	// created_at is set once at insert and never touched on conflict — it's the
@@ -100,21 +100,28 @@ func (s *Store) UpsertSeries(series Series) error {
 			folder_path = excluded.folder_path,
 			issue_count = excluded.issue_count,
 			cover_path = excluded.cover_path,
-			writer     = COALESCE(NULLIF(series.writer, ''), excluded.writer),
-			penciller  = COALESCE(NULLIF(series.penciller, ''), excluded.penciller),
+			writer     = CASE WHEN `+typedBlank("writer")+` THEN '' ELSE COALESCE(NULLIF(series.writer, ''), excluded.writer) END,
+			penciller  = CASE WHEN `+typedBlank("penciller")+` THEN '' ELSE COALESCE(NULLIF(series.penciller, ''), excluded.penciller) END,
 			publisher  = COALESCE(NULLIF(series.publisher, ''), excluded.publisher),
 			year       = COALESCE(NULLIF(series.year, 0), excluded.year),
 			updated_at = CURRENT_TIMESTAMP
 		WHERE excluded.folder_path IS NOT series.folder_path
 		   OR excluded.issue_count IS NOT series.issue_count
 		   OR excluded.cover_path IS NOT series.cover_path
-		   OR (COALESCE(series.writer, '') = '' AND COALESCE(excluded.writer, '') <> '')
-		   OR (COALESCE(series.penciller, '') = '' AND COALESCE(excluded.penciller, '') <> '')
+		   OR (COALESCE(series.writer, '') = '' AND COALESCE(excluded.writer, '') <> '' AND NOT `+typedBlank("writer")+`)
+		   OR (COALESCE(series.penciller, '') = '' AND COALESCE(excluded.penciller, '') <> '' AND NOT `+typedBlank("penciller")+`)
 		   OR (COALESCE(series.publisher, '') = '' AND COALESCE(excluded.publisher, '') <> '')
 		   OR (COALESCE(series.year, 0) = 0 AND COALESCE(excluded.year, 0) <> 0)
 	`, series.ID, series.Name, series.FolderPath, series.IssueCount, series.CoverPath,
 		series.Writer, series.Penciller, series.Publisher, series.Year, createdAt)
 	return err
+}
+
+// typedBlank is whether someone typed nothing as a series' writer or penciller,
+// for the ON CONFLICT of an insert into series.
+func typedBlank(col string) string {
+	return `(COALESCE(series.` + col + `, '') = '' AND EXISTS (SELECT 1 FROM series_enrichment se WHERE se.series_id = series.id
+		AND (se.manual_fields LIKE '%"` + col + `"%' OR se.manual_fields LIKE '%"creators"%')))`
 }
 
 func (s *Store) GetSeries(id string) (*Series, error) {

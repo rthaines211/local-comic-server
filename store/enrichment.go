@@ -324,7 +324,25 @@ func (s *Store) listEnrichmentStates(statuses ...string) ([]EnrichmentState, err
 }
 
 func (s *Store) UpsertSeriesEnrichment(e SeriesEnrichment) error {
-	_, err := s.db.Exec(`
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var stored string
+	switch err := tx.QueryRow(`SELECT creators FROM series_enrichment WHERE series_id = ?`, e.SeriesID).Scan(&stored); {
+	case err == nil:
+		typed, err := typedInTx(tx, e.SeriesID)
+		if err != nil {
+			return err
+		}
+		if e.Creators, err = mergeCredits(stored, e.Creators, typed); err != nil {
+			return err
+		}
+	case !errors.Is(err, sql.ErrNoRows):
+		return err
+	}
+	if _, err := tx.Exec(`
 		INSERT INTO series_enrichment
 			(series_id, comicvine_volume_id, description, publisher, start_year, creators,
 			 genre, gcd_series_id, secondary_source, volume_name, status, enriched_at)
@@ -334,7 +352,7 @@ func (s *Store) UpsertSeriesEnrichment(e SeriesEnrichment) error {
 			description = `+keepManual("series_enrichment", "description")+`,
 			publisher = `+keepManual("series_enrichment", "publisher")+`,
 			start_year = `+keepManual("series_enrichment", "start_year")+`,
-			creators = `+keepManual("series_enrichment", "creators")+`,
+			creators = excluded.creators,
 			genre = excluded.genre,
 			gcd_series_id = excluded.gcd_series_id,
 			secondary_source = excluded.secondary_source,
@@ -342,8 +360,10 @@ func (s *Store) UpsertSeriesEnrichment(e SeriesEnrichment) error {
 			status = excluded.status,
 			enriched_at = excluded.enriched_at
 	`, e.SeriesID, e.VolumeID, e.Description, e.Publisher, e.StartYear, e.Creators,
-		e.Genre, e.GCDSeriesID, e.SecondarySource, e.VolumeName, e.Status, e.EnrichedAt)
-	return err
+		e.Genre, e.GCDSeriesID, e.SecondarySource, e.VolumeName, e.Status, e.EnrichedAt); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Store) GetSeriesEnrichment(seriesID string) (*SeriesEnrichment, error) {
@@ -415,14 +435,29 @@ func (s *Store) ClearMatchDetails(seriesID string) error {
 	}
 	defer tx.Rollback()
 
+	typed, err := typedInTx(tx, seriesID)
+	if err != nil {
+		return err
+	}
+	var creators string
+	switch err := tx.QueryRow(`SELECT creators FROM series_enrichment WHERE series_id = ?`, seriesID).Scan(&creators); {
+	case err == nil:
+		if creators, err = mergeCredits(creators, "[]", typed); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`UPDATE series_enrichment SET creators = ? WHERE series_id = ?`, creators, seriesID); err != nil {
+			return err
+		}
+	case !errors.Is(err, sql.ErrNoRows):
+		return err
+	}
 	for _, q := range []string{
 		`DELETE FROM series_enrichment WHERE series_id = ? AND manual_fields IN ('', '[]')`,
 		`UPDATE series_enrichment SET comicvine_volume_id = 0, gcd_series_id = 0, volume_name = '',
 			genre = '', secondary_source = '', status = 'manual', ` +
 			blankUnlessTyped("series_enrichment", "description", "''") + `, ` +
 			blankUnlessTyped("series_enrichment", "publisher", "''") + `, ` +
-			blankUnlessTyped("series_enrichment", "start_year", "0") + `, ` +
-			blankUnlessTyped("series_enrichment", "creators", "'[]'") + ` WHERE series_id = ? AND manual_fields NOT IN ('', '[]')`,
+			blankUnlessTyped("series_enrichment", "start_year", "0") + ` WHERE series_id = ? AND manual_fields NOT IN ('', '[]')`,
 	} {
 		if _, err := tx.Exec(q, seriesID); err != nil {
 			return err
