@@ -36,6 +36,8 @@ type ComicInfo struct {
 	Editor      string    `xml:"Editor,omitempty" json:"editor,omitempty"`
 	Publisher   string    `xml:"Publisher" json:"publisher"`
 	Genre       string    `xml:"Genre" json:"genre"`
+	Characters  string    `xml:"Characters,omitempty" json:"characters,omitempty"`
+	Teams       string    `xml:"Teams,omitempty" json:"teams,omitempty"`
 	Year        int       `xml:"-" json:"year"`
 	Month       int       `xml:"-" json:"month,omitempty"`
 	Day         int       `xml:"-" json:"day,omitempty"`

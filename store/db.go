@@ -520,7 +520,7 @@ func migrate(db *sql.DB) error {
 		return err
 	}
 	if _, err := db.Exec(removedSchema + looksSchema + copiesSchema + leftOutSchema + aliasesSchema + matchBeforeSchema + pageChecksSchema + firstPagesSchema +
-		movedSchema + listsSchema + unreadSchema + syncClockSchema + kosyncSchema + vineIssuesSchema + issuePickSchema); err != nil {
+		movedSchema + listsSchema + unreadSchema + syncClockSchema + kosyncSchema + vineIssuesSchema + issuePickSchema + changesSchema); err != nil {
 		return err
 	}
 	if err := migrateAnnounced(db); err != nil {
@@ -613,6 +613,12 @@ func migrate(db *sql.DB) error {
 		"ALTER TABLE issue_file_dates ADD COLUMN arcs TEXT",
 		"ALTER TABLE issue_file_dates ADD COLUMN series TEXT NOT NULL DEFAULT ''",
 		"CREATE INDEX IF NOT EXISTS idx_issue_file_problem ON issue_file_dates(problem) WHERE problem <> ''",
+		// Who is in the comic according to its own details, as JSON lists, NULL = not
+		// looked for yet.
+		"ALTER TABLE issue_file_dates ADD COLUMN characters TEXT",
+		"ALTER TABLE issue_file_dates ADD COLUMN teams TEXT",
+		// Who someone typed for the issue, as JSON by job (store/people.go).
+		"ALTER TABLE issue_enrichment ADD COLUMN people TEXT NOT NULL DEFAULT ''",
 		// What is kept in and above a series' folder (store/folder_facts.go).
 		"ALTER TABLE series ADD COLUMN folder_name TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE series ADD COLUMN folder_publisher TEXT NOT NULL DEFAULT ''",

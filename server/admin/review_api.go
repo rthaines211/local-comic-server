@@ -121,6 +121,10 @@ func (a *Admin) RegisterAPI(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /comics/{id}/match", a.deciding(a.apiPickIssue))
 	mux.HandleFunc("DELETE /comics/{id}/match", a.deciding(a.apiUnpickIssue))
 	mux.HandleFunc("POST /series/{id}/match-name", a.apiMatchName)
+	mux.HandleFunc("GET /review/matching", a.apiMatching)
+	mux.HandleFunc("GET /review/set-aside", a.apiSetAside)
+	mux.HandleFunc("GET /changes", a.apiChanges)
+	mux.HandleFunc("POST /changes/{id}/undo", a.deciding(a.apiUndoChange))
 	mux.HandleFunc("GET /admin/match/data", a.apiMatchData)
 	a.registerAdminAPI(mux)
 }
@@ -240,7 +244,12 @@ func (a *Admin) apiReviewList(w http.ResponseWriter, r *http.Request) {
 		}
 		items = append(items, it)
 	}
-	apiJSON(w, map[string]any{"count": len(items), "items": items})
+	out := map[string]any{"count": len(items), "items": items}
+	if err := a.reviewExtras(out); err != nil {
+		apiFail(w, err)
+		return
+	}
+	apiJSON(w, out)
 }
 
 // fillGuess resolves the series' chosen volume (or, absent one, its first
@@ -391,7 +400,7 @@ func (a *Admin) apiReviewConfirm(w http.ResponseWriter, r *http.Request) {
 	if a.matcher() == nil {
 		confirm = a.vineConfirm
 	}
-	if err := confirm(r.PathValue("id")); err != nil {
+	if err := a.noted(r.PathValue("id"), func() error { return confirm(r.PathValue("id")) }); err != nil {
 		apiFail(w, err)
 		return
 	}
@@ -419,7 +428,9 @@ func (a *Admin) apiReviewVolume(w http.ResponseWriter, r *http.Request) {
 	if a.matcher() == nil {
 		pick = a.vinePick
 	}
-	if err := pick(r.Context(), r.PathValue("id"), body.Source, body.VolumeID, body.Replace); err != nil {
+	if err := a.noted(r.PathValue("id"), func() error {
+		return pick(r.Context(), r.PathValue("id"), body.Source, body.VolumeID, body.Replace)
+	}); err != nil {
 		apiFail(w, err)
 		return
 	}
@@ -463,7 +474,7 @@ func (a *Admin) takeOff(w http.ResponseWriter, r *http.Request, withData, withKe
 	if a.matcher() == nil {
 		do = withKey
 	}
-	if err := do(r.PathValue("id")); err != nil {
+	if err := a.noted(r.PathValue("id"), func() error { return do(r.PathValue("id")) }); err != nil {
 		apiFail(w, err)
 		return
 	}
