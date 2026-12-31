@@ -124,6 +124,16 @@ func (s *Store) ListVineTags(seriesID string) (map[string]VineTag, error) {
 	return m, rows.Err()
 }
 
+// requeueUnsure has a series looked up again that LCS had to ask a person about.
+// What a person decided has no last attempt.
+const requeueUnsure = `UPDATE enrichment_state SET status = 'queued', attempts = 0, last_attempt_at = 0
+	WHERE series_id = ? AND status IN ('pending_review', 'unmatched') AND last_attempt_at > 0`
+
+func (s *Store) RequeueUnsure(seriesID string) error {
+	_, err := s.db.Exec(requeueUnsure, seriesID)
+	return err
+}
+
 // ListUnreadFiles lists the comics to read for details, by series.
 func (s *Store) ListUnreadFiles() ([]UnreadSeries, error) {
 	rows, err := s.db.Query(`SELECT s.id, s.folder_path, COALESCE(s.cover_path, ''), i.id, i.filename, i.size, i.root
@@ -208,10 +218,8 @@ func (s *Store) SaveFileDetails(seriesID, first string, details map[string]FileD
 		}
 	}
 	if tagged {
-		// It says what LCS had to ask a person. What a person decided has no
-		// last attempt.
-		if _, err := tx.Exec(`UPDATE enrichment_state SET status = 'queued', attempts = 0, last_attempt_at = 0
-			WHERE series_id = ? AND status IN ('pending_review', 'unmatched') AND last_attempt_at > 0`, seriesID); err != nil {
+		// It says what LCS had to ask a person.
+		if _, err := tx.Exec(requeueUnsure, seriesID); err != nil {
 			return err
 		}
 	}
