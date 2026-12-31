@@ -4,6 +4,13 @@
 
 ### New
 
+- **Smart lists with several names in one rule**: publisher is DC Comics or Marvel
+  (`any_of`, with a `|` between the names).
+- **How many series a smart list would have**, before it is saved
+  (`POST /smart-filters/preview`).
+- **A deleted collection or smart list can come back as it was**, with its color,
+  its place and its series: the delete answers what `POST /collections/restore` or
+  `/smart-filters/restore` takes.
 - **An older LCS leaves a newer library alone.** Go back a version and it says
   which LCS used the library last, and stops without changing anything. How to go
   back is in [docs/GOING-BACK.md](docs/GOING-BACK.md).
