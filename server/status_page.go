@@ -3,7 +3,9 @@ package server
 import (
 	_ "embed"
 	"html/template"
+	"net"
 	"net/http"
+	"os"
 	"strings"
 
 	"github.com/rthaines211/gutter-server/server/admin"
@@ -26,7 +28,7 @@ func (s *Server) HandleStatusPage(w http.ResponseWriter, r *http.Request) {
 	match := false
 	var dirs []string
 	if s.Admin != nil {
-		dirs = s.Admin.ComicDirs
+		dirs = s.chosenDirs()
 		if s.Admin.ScanState != nil {
 			snap = s.Admin.ScanState.Snapshot()
 		}
@@ -39,6 +41,21 @@ func (s *Server) HandleStatusPage(w http.ResponseWriter, r *http.Request) {
 		count, _ = s.Store.SeriesCount()
 		if in, err := s.Store.AnnualParents(); err == nil {
 			tucked = len(in)
+		}
+	}
+	port := "80"
+	host := r.Host
+	if h, p, err := net.SplitHostPort(r.Host); err == nil {
+		host, port = h, p
+	}
+	urls := []string{scheme + "://" + r.Host}
+	local := onlyThisComputer(host)
+	if local {
+		urls = nil
+		if !inContainer() {
+			for _, ip := range lanAddresses(networks()) {
+				urls = append(urls, scheme+"://"+net.JoinHostPort(ip, port))
+			}
 		}
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -54,6 +71,73 @@ func (s *Server) HandleStatusPage(w http.ResponseWriter, r *http.Request) {
 		"Notices":    notices,
 		"Dirs":       strings.Join(dirs, ", "),
 		"Match":      match,
-		"URL":        scheme + "://" + r.Host,
+		"URLs":       urls,
+		"Local":      local,
+		"Container":  inContainer(),
+		"Port":       port,
 	})
+}
+
+// onlyThisComputer says a host name means the computer it is typed on, so an
+// iPad can't use it.
+func onlyThisComputer(host string) bool {
+	host = strings.TrimSuffix(strings.ToLower(strings.Trim(host, "[]")), ".")
+	ip := net.ParseIP(host)
+	return host == "localhost" || strings.HasSuffix(host, ".localhost") || ip != nil && (ip.IsLoopback() || ip.IsUnspecified())
+}
+
+// inContainer: Docker's own network is all a container sees, not the
+// computer's address.
+var inContainer = func() bool {
+	for _, f := range []string{"/.dockerenv", "/run/.containerenv"} {
+		if _, err := os.Stat(f); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+// network is one of the computer's network connections with an address on it.
+type network struct {
+	name string
+	vpn  bool // point to point: a device at home isn't on it
+	ip   net.IP
+}
+
+var networks = func() (out []network) {
+	ifs, _ := net.Interfaces()
+	for _, i := range ifs {
+		if i.Flags&net.FlagUp == 0 || i.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		addrs, _ := i.Addrs()
+		for _, a := range addrs {
+			if n, ok := a.(*net.IPNet); ok {
+				out = append(out, network{i.Name, i.Flags&net.FlagPointToPoint != 0, n.IP})
+			}
+		}
+	}
+	return out
+}
+
+// lanAddresses picks the addresses other devices at home can use. A VPN's
+// counts only when there is nothing else, and Docker's own networks never do.
+func lanAddresses(all []network) []string {
+	var home, vpn []string
+	for _, n := range all {
+		ip := n.ip.To4()
+		if ip == nil || !ip.IsGlobalUnicast() ||
+			strings.HasPrefix(n.name, "docker") || strings.HasPrefix(n.name, "br-") || strings.HasPrefix(n.name, "veth") {
+			continue
+		}
+		if n.vpn {
+			vpn = append(vpn, ip.String())
+		} else {
+			home = append(home, ip.String())
+		}
+	}
+	if len(home) > 0 {
+		return home
+	}
+	return vpn
 }

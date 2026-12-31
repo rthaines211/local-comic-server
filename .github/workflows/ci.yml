@@ -19,7 +19,8 @@ jobs:
           go-version: "1.26"
       - run: go test ./...
 
-  # What only a Mac does: HEIC pages, through macOS's own reader.
+  # What only a Mac does: HEIC pages, through macOS's own reader, and Finder
+  # aliases.
   # On an Intel Mac, because GitHub's others can take too long to be free.
   mac:
     runs-on: macos-15-intel
@@ -29,6 +30,7 @@ jobs:
         with:
           go-version: "1.26"
       - run: go test ./archive
+      - run: go test ./server -run Alias
 
   # Builds the image and runs it the way the README does: catches a broken
   # Dockerfile, entrypoint or auth before a tag ships it.

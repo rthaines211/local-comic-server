@@ -384,6 +384,86 @@ func (s *Store) DeleteIssueMatchesForSeries(seriesID string) error {
 	return err
 }
 
+// MatchedWithoutDetails returns the comics of a series that are matched to a
+// ComicVine issue and have no details from one, with that issue.
+func (s *Store) MatchedWithoutDetails(seriesID string) (map[string]string, error) {
+	rows, err := s.db.Query(`
+		SELECT im.issue_id, im.upstream_id FROM issue_match im JOIN issues i ON i.id = im.issue_id
+		WHERE i.series_id = ? AND im.source = ? AND NOT EXISTS (
+			SELECT 1 FROM issue_enrichment e WHERE e.issue_id = im.issue_id AND e.comicvine_issue_id <> 0)`,
+		seriesID, SourceComicVine)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var issue, upstream string
+		if err := rows.Scan(&issue, &upstream); err != nil {
+			return nil, err
+		}
+		out[issue] = upstream
+	}
+	return out, rows.Err()
+}
+
+// MatchedWith is the matching data file the library was last matched with by
+// itself, and when: changes noted before that are dealt with.
+func (s *Store) MatchedWith() (file string, at int64, err error) {
+	err = s.db.QueryRow(`SELECT file, at FROM matched_with`).Scan(&file, &at)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", 0, nil
+	}
+	return file, at, err
+}
+
+func (s *Store) SetMatchedWith(file string, at int64) error {
+	_, err := s.db.Exec(`INSERT OR REPLACE INTO matched_with (one, file, at) VALUES (1, ?, ?)`, file, at)
+	return err
+}
+
+// ListChangedSince returns the series with comics that came or changed since at,
+// and when.
+func (s *Store) ListChangedSince(at int64) (map[string]int64, error) {
+	rows, err := s.db.Query(`SELECT series_id, added_at FROM pipeline_pending WHERE added_at >= ?`, at)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int64{}
+	for rows.Next() {
+		var id string
+		var added int64
+		if err := rows.Scan(&id, &added); err != nil {
+			return nil, err
+		}
+		out[id] = added
+	}
+	return out, rows.Err()
+}
+
+// TakeOverVineMatches gives the series matched with only a ComicVine key the same
+// match for a matching data file, and leaves alone those a person said have none:
+// choosing a file is no reason to ask again. Series that have a match from a data
+// file keep it.
+func (s *Store) TakeOverVineMatches(nowMs int64) error {
+	if _, err := s.db.Exec(`
+		INSERT INTO series_match (series_id, source, volume_id, state, method, candidates, penalties, confirmed_at, confirmed_by, updated_at)
+		SELECT e.series_id, ?, CAST(e.comicvine_volume_id AS TEXT), ?, '', '[]', '{}', ?, CASE e.status WHEN 'confirmed' THEN 'human' ELSE 'pipeline' END, ?
+		FROM series_enrichment e
+		WHERE e.comicvine_volume_id > 0 AND NOT EXISTS (SELECT 1 FROM series_match m WHERE m.series_id = e.series_id)`,
+		SourceComicVine, MatchStateConfirmed, nowMs, nowMs); err != nil {
+		return err
+	}
+	_, err := s.db.Exec(`
+		INSERT INTO series_match (series_id, source, volume_id, state, method, candidates, penalties, dont_match, updated_at)
+		SELECT es.series_id, ?, '', ?, '', '[]', '{}', 1, ?
+		FROM enrichment_state es JOIN series s ON s.id = es.series_id
+		WHERE es.status = 'skipped' AND NOT EXISTS (SELECT 1 FROM series_match m WHERE m.series_id = es.series_id)`,
+		SourceComicVine, MatchStateNoMatch, nowMs)
+	return err
+}
+
 func (s *Store) ListIssueMatchesForSeries(seriesID string) ([]IssueMatch, error) {
 	rows, err := s.db.Query(`
 		SELECT im.issue_id, im.source, im.upstream_id, im.state, im.confidence, im.method
@@ -404,6 +484,26 @@ func (s *Store) ListIssueMatchesForSeries(seriesID string) ([]IssueMatch, error)
 			return nil, err
 		}
 		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// SureIssueMatches is the one issue that a comic is matched to for certain, by the
+// comic's id. A book that holds several issues isn't in it.
+func (s *Store) SureIssueMatches() (map[string]string, error) {
+	rows, err := s.db.Query(`SELECT issue_id, MIN(source || ':' || upstream_id) FROM issue_match
+		WHERE state IN (?, ?) AND source = 'comicvine' GROUP BY issue_id HAVING COUNT(*) = 1`, MatchStateConfirmed, MatchStateHighConfidence)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var id, issue string
+		if err := rows.Scan(&id, &issue); err != nil {
+			return nil, err
+		}
+		out[id] = issue
 	}
 	return out, rows.Err()
 }

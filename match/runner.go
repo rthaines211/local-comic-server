@@ -9,6 +9,8 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -56,14 +58,20 @@ const MethodLiveVolumeNumber = "live_volume_number"
 const MethodMetronVolumeNumber = "metron_volume_number"
 
 type Runner struct {
-	st     *store.Store
-	cv     *localcv.DB
-	live   *comicvine.Client // nil = offline only
-	metron *metron.Client    // nil = no fallback
-	roots  []string
-	nowMs  func() int64
+	st      *store.Store
+	cv      *localcv.DB
+	live    *comicvine.Client // nil = offline only
+	metron  *metron.Client    // nil = no fallback
+	rootsMu sync.RWMutex
+	roots   []string
+	nowMs   func() int64
 
 	gcd *gcd.DB // nil = GCD pass off
+
+	oneMu    sync.Mutex // held while one series is matched or decided about
+	atMu     sync.Mutex // guards the next two
+	at       func()     // stops the matching of the series a run is at
+	deciding int        // people waiting or at it
 
 	// Volume indexes by canonical name, one per dump, built on first use and
 	// dropped at the start of each Run so a replaced dump is picked up.
@@ -74,8 +82,35 @@ type Runner struct {
 }
 
 type volumeIndex struct {
-	all   []localcv.Volume
+	all []localcv.Volume
+	// byKey has each volume under its CanonicalKey, and under its JoinedKey where
+	// that is another.
 	byKey map[string][]localcv.Volume
+}
+
+// named returns the volumes of a name, "Batman & Robin" also for "Batman and Robin".
+func (x *volumeIndex) named(name string) []localcv.Volume {
+	key, joined := parse.CanonicalKey(name), parse.JoinedKey(name)
+	out := x.byKey[key]
+	if joined == key {
+		return out
+	}
+	out = slices.Clone(out)
+	for _, v := range x.byKey[joined] {
+		if !slices.ContainsFunc(out, func(o localcv.Volume) bool { return o.VolumeID == v.VolumeID }) {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// VolumesNamed returns the volumes of a name in one dump.
+func (r *Runner) VolumesNamed(source, name string) ([]localcv.Volume, error) {
+	idx, err := r.volumes(source)
+	if err != nil {
+		return nil, err
+	}
+	return idx.named(name), nil
 }
 
 // volumes returns the canonical-name index for one dump, building it on
@@ -107,6 +142,9 @@ func (r *Runner) volumes(source string) (*volumeIndex, error) {
 	for _, v := range all {
 		k := parse.CanonicalKey(v.Name)
 		idx.byKey[k] = append(idx.byKey[k], v)
+		if joined := parse.JoinedKey(v.Name); joined != k {
+			idx.byKey[joined] = append(idx.byKey[joined], v)
+		}
 	}
 	*slot = idx
 	return idx, nil
@@ -135,12 +173,16 @@ type SearchHit struct {
 // kept; without it (nil) the newest are. A linear scan over ~250k names is a few
 // milliseconds.
 func (r *Runner) SearchVolumes(q string, limit int, fit func(localcv.Volume) int) ([]SearchHit, error) {
-	var words []string
-	for _, w := range strings.Fields(q) {
-		if k := parse.CanonicalKey(w); k != "" {
-			words = append(words, k)
+	// "&" is left out, and "and" finds it too.
+	keysOf := func(q string) (words []string) {
+		for _, w := range strings.Fields(q) {
+			if k := parse.CanonicalKey(w); k != "" {
+				words = append(words, k)
+			}
 		}
+		return words
 	}
+	words, joined := keysOf(q), keysOf(parse.Joined(q))
 	if len(words) == 0 {
 		return nil, nil
 	}
@@ -152,15 +194,10 @@ func (r *Runner) SearchVolumes(q string, limit int, fit func(localcv.Volume) int
 		}
 		var hits []localcv.Volume
 		for _, v := range idx.all {
-			k := parse.CanonicalKey(v.Name)
-			ok := true
-			for _, w := range words {
-				if !strings.Contains(k, w) {
-					ok = false
-					break
-				}
+			hasAll := func(k string, words []string) bool {
+				return !slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(k, w) })
 			}
-			if ok {
+			if hasAll(parse.CanonicalKey(v.Name), words) || hasAll(parse.JoinedKey(v.Name), joined) {
 				hits = append(hits, v)
 			}
 		}
@@ -215,7 +252,16 @@ func NewRunner(st *store.Store, cv *localcv.DB, roots []string, nowMs func() int
 	return &Runner{st: st, cv: cv, roots: roots, nowMs: nowMs}
 }
 
+// SetRoots tells it that a library folder was added or removed.
+func (r *Runner) SetRoots(roots []string) {
+	r.rootsMu.Lock()
+	r.roots = roots
+	r.rootsMu.Unlock()
+}
+
 type Result struct {
+	// Filled are the comics of confirmed series that got their details.
+	Filled []string       `json:"-"`
 	Series int            `json:"series"`
 	Issues int            `json:"issues"`
 	States map[string]int `json:"states"`
@@ -223,7 +269,61 @@ type Result struct {
 }
 
 // Run matches every series that has no human decision recorded against it.
-func (r *Runner) Run(ctx context.Context) (Result, error) {
+func (r *Runner) Run(ctx context.Context) (Result, error) { return r.RunSome(ctx, nil) }
+
+// Decide keeps the matcher away from every series until done is called, for a
+// person's decision: a run that was at that series would write its guess over it.
+// It doesn't wait for a large folder: a run that is at one starts it again after.
+func (r *Runner) Decide() (done func()) {
+	r.atMu.Lock()
+	r.deciding++
+	if r.at != nil {
+		r.at()
+	}
+	r.atMu.Unlock()
+	r.oneMu.Lock()
+	return func() {
+		r.atMu.Lock()
+		r.deciding--
+		r.atMu.Unlock()
+		r.oneMu.Unlock()
+	}
+}
+
+// Alone runs do, which matches one series, when no person is deciding. It runs
+// again when one came between.
+func (r *Runner) Alone(ctx context.Context, do func(context.Context) error) error {
+	for {
+		again, err := r.alone(ctx, do)
+		if !again || ctx.Err() != nil {
+			return err
+		}
+	}
+}
+
+func (r *Runner) alone(ctx context.Context, do func(context.Context) error) (again bool, err error) {
+	r.oneMu.Lock()
+	defer r.oneMu.Unlock()
+	r.atMu.Lock()
+	if r.deciding > 0 {
+		r.atMu.Unlock()
+		runtime.Gosched()
+		return true, nil
+	}
+	one, cancel := context.WithCancel(ctx)
+	defer cancel()
+	r.at = cancel
+	r.atMu.Unlock()
+	err = do(one)
+	r.atMu.Lock()
+	r.at = nil
+	r.atMu.Unlock()
+	return errors.Is(err, context.Canceled) && ctx.Err() == nil, err
+}
+
+// RunSome is Run for the series want says yes to, nil for all. It is asked with
+// the match a series has, nil for none.
+func (r *Runner) RunSome(ctx context.Context, want func(*store.Series, *store.SeriesMatch) bool) (Result, error) {
 	res := Result{States: map[string]int{}}
 
 	all, err := r.st.ListSeries()
@@ -242,42 +342,57 @@ func (r *Runner) Run(ctx context.Context) (Result, error) {
 			continue
 		}
 
-		existing, err := r.st.GetSeriesMatch(s.ID)
-		if err != nil && !errors.Is(err, store.ErrNotFound) {
+		if err := r.Alone(ctx, func(ctx context.Context) error { return r.runOne(ctx, s, want, &res) }); err != nil {
 			return res, err
 		}
-		if existing != nil && (existing.DontMatch || existing.State == store.MatchStateConfirmed) {
-			// Confirmed series are settled, but issues bought after
-			// confirmation have no match row and the offline passes will
-			// never see them again. Fill those from the live volume.
-			if existing.State == store.MatchStateConfirmed && !existing.DontMatch {
-				fr, err := r.FillConfirmed(ctx, s)
-				if err != nil {
-					log.Printf("match: fill %s: %v", s.ID, err)
-					res.Errors++
-				}
-				res.Issues += len(fr.Bound)
-			}
-			continue
-		}
-
-		n, state, err := r.matchSeries(ctx, s, "", "")
-		if err != nil {
-			// A vanished path means the external drive went away. Stop the
-			// whole run rather than marking every remaining series no_match.
-			if errors.Is(err, fs.ErrNotExist) {
-				return res, err
-			}
-			log.Printf("match: series %s: %v", s.ID, err)
-			res.Errors++
-			continue
-		}
-
-		res.Series++
-		res.Issues += n
-		res.States[state]++
 	}
 	return res, nil
+}
+
+// runOne is Run for one series. An error ends the run.
+func (r *Runner) runOne(ctx context.Context, s store.Series, want func(*store.Series, *store.SeriesMatch) bool, res *Result) error {
+	existing, err := r.st.GetSeriesMatch(s.ID)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	if want != nil && !want(&s, existing) {
+		return nil
+	}
+	if existing != nil && (existing.DontMatch || existing.State == store.MatchStateConfirmed) {
+		// Confirmed series are settled, but issues bought after
+		// confirmation have no match row and the offline passes will
+		// never see them again. Fill those from the live volume.
+		if existing.State == store.MatchStateConfirmed && !existing.DontMatch {
+			filled, err := r.fillAndApply(ctx, s)
+			if errors.Is(err, context.Canceled) {
+				return err
+			}
+			if err != nil {
+				log.Printf("match: fill %s: %v", s.ID, err)
+				res.Errors++
+			}
+			res.Issues += len(filled)
+			res.Filled = append(res.Filled, filled...)
+		}
+		return nil
+	}
+
+	n, state, err := r.matchSeries(ctx, s, "", "")
+	if err != nil {
+		// A vanished path means the external drive went away. Stop the
+		// whole run rather than marking every remaining series no_match.
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, context.Canceled) {
+			return err
+		}
+		log.Printf("match: series %s: %v", s.ID, err)
+		res.Errors++
+		return nil
+	}
+
+	res.Series++
+	res.Issues += n
+	res.States[state]++
+	return nil
 }
 
 // Rematch runs the passes for one series with the volume a human chose in
@@ -513,6 +628,7 @@ func (r *Runner) matchSeries(ctx context.Context, s store.Series, forcedSource, 
 				volumeVotes[pinnedVolume] += bound
 			}
 			matched += bound
+			numbered := bound
 
 			// A name or tag pin that bound nothing offline is a guess we don't
 			// spend API budget on; the folder falls through to no_match.
@@ -531,12 +647,15 @@ func (r *Runner) matchSeries(ctx context.Context, s store.Series, forcedSource, 
 			for st, n := range liveStates {
 				stateVote[st] += n
 				matched += n
+				numbered += n
 			}
 			// Pass 4: Metron, for what live ComicVine couldn't bind.
 			for st, n := range r.metronBind(ctx, folder, liveLeft, vid) {
 				stateVote[st] += n
 				matched += n
+				numbered += n
 			}
+			takeBackNoMatch(stateVote, numbered)
 		}
 	}
 
@@ -553,14 +672,7 @@ func (r *Runner) matchSeries(ctx context.Context, s store.Series, forcedSource, 
 				matched += n
 				total += n
 			}
-			// Each bound issue cast one no_match vote in pass 1; those votes are
-			// superseded. Votes for issues Metron did NOT bind must survive, so a
-			// partial bind can't promote the whole series.
-			if v := stateVote[store.MatchStateNoMatch] - total; v > 0 {
-				stateVote[store.MatchStateNoMatch] = v
-			} else {
-				delete(stateVote, store.MatchStateNoMatch)
-			}
+			takeBackNoMatch(stateVote, total)
 		}
 	}
 
@@ -627,13 +739,7 @@ func (r *Runner) matchSeries(ctx context.Context, s store.Series, forcedSource, 
 					}
 					volumeVotes[gid] += bound
 					matched += bound
-					// Each bound issue cast one no_match vote in pass 1;
-					// those votes are superseded, the rest survive.
-					if v := stateVote[store.MatchStateNoMatch] - bound; v > 0 {
-						stateVote[store.MatchStateNoMatch] = v
-					} else {
-						delete(stateVote, store.MatchStateNoMatch)
-					}
+					takeBackNoMatch(stateVote, bound)
 				}
 			}
 		}
@@ -695,6 +801,15 @@ func (r *Runner) matchSeries(ctx context.Context, s store.Series, forcedSource, 
 		return matched, "", err
 	}
 	return matched, state, nil
+}
+
+// takeBackNoMatch takes back the no_match votes of issues that a later pass bound:
+// pass 1 gave one to each it had no hash for. Those of the issues nothing bound
+// stay, so a few bound ones can't speak for the whole series.
+func takeBackNoMatch(votes map[string]int, bound int) {
+	if votes[store.MatchStateNoMatch] -= bound; votes[store.MatchStateNoMatch] <= 0 {
+		delete(votes, store.MatchStateNoMatch)
+	}
 }
 
 // dominantState picks the series-level state from its issues' states.
@@ -769,7 +884,7 @@ func (r *Runner) pinByName(folder parse.Folder, items []unmatchedIssue, source s
 		log.Printf("match: %s volume index: %v", source, err)
 		return ""
 	}
-	cands := idx.byKey[parse.CanonicalKey(folder.Series)]
+	cands := idx.named(folder.Series)
 	if len(cands) == 1 && allCollections(items) {
 		return strconv.FormatInt(cands[0].VolumeID, 10)
 	}
@@ -898,7 +1013,10 @@ var ErrOffline = errors.New("the folder of this series is offline; connect it an
 // us no unmount signal to test, and silently stopping the batch would be worse
 // than carrying on.
 func (r *Runner) libraryGone() bool {
-	for _, root := range r.roots {
+	r.rootsMu.RLock()
+	roots := r.roots
+	r.rootsMu.RUnlock()
+	for _, root := range roots {
 		if store.RootOffline(root) {
 			continue // declared away; its series are skipped before they get here
 		}

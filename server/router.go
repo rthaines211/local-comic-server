@@ -17,7 +17,7 @@ import (
 )
 
 type Server struct {
-	ComicDirs  []string
+	ComicDirs  []string // at the start; ask comicDirs or chosenDirs
 	Store      *store.Store
 	Cache      *cache.LRU
 	CoverDir   string
@@ -52,6 +52,7 @@ type Server struct {
 	previews       previewGrowth
 	swaps          sync.Map // the comics that noticeSwap is busy with
 	pageCheck      pageCheck
+	twice          twiceCheck
 
 	// servedComics maps comic ID -> unix-nano time last served (page or
 	// download), for the enrichment app's active-file check.
@@ -87,6 +88,24 @@ func NewServer(comicDirs []string, store *store.Store, lru *cache.LRU) *Server {
 			return ocr.RunTesseract(img)
 		},
 	}
+}
+
+// comicDirs is every folder that comics can be in: the chosen ones and those that
+// Finder aliases lead to.
+func (s *Server) comicDirs() []string {
+	if s.Store == nil {
+		return s.chosenDirs()
+	}
+	return s.Store.WithAliases(s.chosenDirs())
+}
+
+// chosenDirs is the comics folders as they are now: one can be added or removed
+// while the server runs.
+func (s *Server) chosenDirs() []string {
+	if s.Admin != nil && s.Admin.Config != nil {
+		return s.Admin.Config.Snapshot().ComicDirs
+	}
+	return s.ComicDirs
 }
 
 type route struct {
@@ -141,6 +160,9 @@ func (s *Server) routes() []route {
 		{"GET /library/check", s.HandlePageCheck},
 		{"POST /library/check", s.HandleStartPageCheck},
 		{"DELETE /library/check", s.HandleStopPageCheck},
+		{"GET /library/duplicates", s.HandleTwice},
+		{"POST /library/duplicates", s.HandleStartTwice},
+		{"DELETE /library/duplicates", s.HandleStopTwice},
 		{"GET /collections", s.HandleListCollections},
 		{"POST /collections", s.HandleCreateCollection},
 		{"PUT /collections/{id}", s.HandleUpdateCollection},
@@ -233,11 +255,25 @@ func (s *Server) NewRouter() http.Handler {
 		// With no password it's the only thing between a web page and the library.
 		handler = refuseCrossSite(handler)
 	}
-	handler = corsMiddleware(handler)
+	handler = protectPages(corsMiddleware(handler))
 	if s.Admin != nil && s.Admin.RequestLog != nil {
 		handler = s.Admin.RequestLog.Middleware(handler)
 	}
 	return handler
+}
+
+// protectPages keeps other websites from showing LCS inside a page of theirs,
+// where a hidden button could change the library, and browsers from taking a
+// file for another kind than it is or telling other sites of an address here.
+func protectPages(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", "frame-ancestors 'none'; base-uri 'self'; object-src 'none'")
+		h.Set("X-Frame-Options", "DENY") // the same for old browsers
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "same-origin")
+		next.ServeHTTP(w, r)
+	})
 }
 
 func corsMiddleware(next http.Handler) http.Handler {

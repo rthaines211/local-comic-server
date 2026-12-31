@@ -4,6 +4,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"time"
@@ -53,8 +54,8 @@ func (a *Admin) handleConfig(w http.ResponseWriter, r *http.Request) {
 	data := a.baseData("settings")
 	data.Title = "Config"
 
-	dirs := make([]DirStatus, 0, len(a.ComicDirs))
-	for _, d := range a.ComicDirs {
+	dirs := []DirStatus{}
+	for _, d := range a.libraryDirs() {
 		mounted := false
 		if !store.RootOffline(d) {
 			_, err := os.Stat(d)
@@ -109,9 +110,9 @@ func (a *Admin) handleConfig(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *Admin) handleAddDir(w http.ResponseWriter, r *http.Request) {
-	dir := r.FormValue("dir")
-	if dir == "" {
-		http.Error(w, "dir is required", http.StatusBadRequest)
+	dir := filepath.Clean(r.FormValue("dir"))
+	if !filepath.IsAbs(dir) {
+		http.Error(w, "dir must be the full path of a folder", http.StatusBadRequest)
 		return
 	}
 	if err := a.addDir(dir); err != nil {
@@ -139,9 +140,12 @@ func (a *Admin) removeDir(dir string) error {
 }
 
 func (a *Admin) syncDirs() {
-	a.ComicDirs = a.Config.Snapshot().ComicDirs
-	if err := a.Store.UseLibraryRoots(a.ComicDirs); err != nil {
+	dirs := a.libraryDirs()
+	if err := a.Store.UseLibraryRoots(dirs); err != nil {
 		log.Printf("admin: library folders: %v", err)
+	}
+	if a.Match != nil {
+		a.Match.SetRoots(dirs)
 	}
 }
 

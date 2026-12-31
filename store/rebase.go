@@ -22,7 +22,10 @@ import (
 // One stays a library folder of its own when its series are already listed
 // that way (it was added before the outer one), because new ids would cost a
 // device its downloads, and while it is offline, so that nothing opens it.
+//
+// The folders that aliases lead to count too.
 func (s *Store) UseLibraryRoots(dirs []string) error {
+	dirs = s.WithAliases(dirs)
 	var clean []string
 	for _, d := range dirs {
 		if d = filepath.Clean(d); !slices.Contains(clean, d) {

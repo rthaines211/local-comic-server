@@ -24,7 +24,7 @@ import (
 // number. Once the library is repaired this scans a few hundred rows and writes
 // nothing.
 func backfillCollectionNumbers(db *sql.DB) error {
-	rows, err := db.Query(`SELECT id, filename FROM issues WHERE COALESCE(number, '') = ''`)
+	rows, err := db.Query(`SELECT id, filename FROM issues WHERE COALESCE(number, '') = '' AND ` + notTyped("number"))
 	if err != nil {
 		return err
 	}
@@ -64,7 +64,7 @@ func backfillCollectionNumbers(db *sql.DB) error {
 //
 // Blank-only and idempotent, for the same reason as the number backfill above.
 func backfillAnnualFormats(db *sql.DB) error {
-	rows, err := db.Query(`SELECT id, filename FROM issues WHERE COALESCE(format, '') = ''`)
+	rows, err := db.Query(`SELECT id, filename FROM issues WHERE COALESCE(format, '') = '' AND ` + notTyped("format"))
 	if err != nil {
 		return err
 	}

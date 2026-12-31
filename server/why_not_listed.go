@@ -33,6 +33,7 @@ const (
 	whyDocument    = "document" // a PDF that is no comic
 	whyPicture     = "picture"  // a page, not a comic
 	whyEbook       = "ebook"
+	whyAlias       = "alias" // from the Finder
 	whyWrongKind   = "wrong_kind"
 	whyNovel       = "novel"
 	whyBetterCopy  = "better_copy" // the same comic in a better kind of file, beside it
@@ -195,6 +196,9 @@ func (s *Server) whyComicNotListed(path, root string) (notListed, error) {
 		return out, nil
 	}
 	if !isComicName(name) {
+		if maybeAlias(name) && isAlias(path) {
+			return because(whyAlias, s.aliasText(path))
+		}
 		kind := kindOf(name)
 		return because(kind, wrongKindText(kind, name))
 	}

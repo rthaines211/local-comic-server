@@ -43,7 +43,8 @@ func lookup(s *store.Series) (name string, year int, named bool) {
 
 // NormalizeName lowercases, drops parenthesized groups ("(2016)") and
 // volume suffixes ("Vol. 2", "v3"), makes letters plain (parse.Fold), and
-// collapses punctuation/whitespace. It leaves out a leading The, as people do in the names of folders.
+// collapses punctuation/whitespace. "&" and "+" between names are "and"
+// (parse.Joined). It leaves out a leading The, as people do in the names of folders.
 func NormalizeName(s string) string {
 	s = spelled(s)
 	if rest := strings.TrimPrefix(s, "the "); rest != "" {
@@ -58,6 +59,7 @@ func spelled(s string) string {
 	s = parenRe.ReplaceAllString(s, " ")
 	s = volRe.ReplaceAllString(s, " ")
 	s = parse.ArticleFirst(strings.TrimSpace(s))
+	s = parse.Joined(s)
 	s = punctRe.ReplaceAllString(s, " ")
 	return spaceRe.ReplaceAllString(strings.TrimSpace(s), " ")
 }
@@ -104,7 +106,7 @@ func score(name string, year, issueCount int, v comicvine.Volume) int {
 }
 
 func volumeFacts(v comicvine.Volume) Facts {
-	return Facts{Name: v.Name, Year: v.StartYear, Issues: v.CountOfIssues, Publisher: v.Publisher}
+	return Facts{Name: v.Name, Year: v.StartYear, Issues: v.CountOfIssues, Publisher: v.Publisher, Books: Books(v.Description)}
 }
 
 // Match scores search results against the scanned series. Auto-apply only
@@ -150,13 +152,14 @@ func sure(w Wanted, list []comicvine.Volume) bool {
 	threshold := autoThresholdWithYear
 	if w.Year == 0 {
 		threshold = autoThresholdNoYear
-		// Year-less auto requires at least two results so the margin test is
-		// meaningful — a single result trivially "wins" with no real comparison.
-		if len(list) < 2 {
-			return false
-		}
 		// Boys can be The Boys, but then the year has to say so.
 		if spelled(w.Name) != spelled(list[0].Name) {
+			return false
+		}
+		// With nothing else found there is only the name, so the publisher mustn't
+		// say otherwise.
+		if len(list) < 2 && !w.foreign() && (metadata.ReprintPublisher(list[0].Publisher) ||
+			w.Publisher != "" && list[0].Publisher != "" && !samePublisher(w.Publisher, list[0].Publisher)) {
 			return false
 		}
 	}
@@ -165,7 +168,7 @@ func sure(w Wanted, list []comicvine.Volume) bool {
 		return false
 	}
 	for _, v := range list[1:] {
-		if w.onlyForeign(volumeFacts(list[0]), volumeFacts(v)) {
+		if w.noRival(volumeFacts(list[0]), volumeFacts(v)) {
 			continue
 		}
 		ahead := first-score(w.Name, w.Year, w.Issues, v) >= autoMargin || yearTells(w, list[0], v)

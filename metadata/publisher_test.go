@@ -61,7 +61,7 @@ func TestPublishersHaveOneSpelling(t *testing.T) {
 	seen := map[string]string{}
 	for canon, others := range publisherSpellings {
 		for _, name := range append(others, canon) {
-			if got := CanonicalPublisher(name); got != canon {
+			if got := OnePublisher(name); got != canon {
 				t.Errorf("%q is %q, want %q", name, got, canon)
 			}
 			if was := seen[publisherKey(name)]; was != "" && was != canon {
@@ -74,13 +74,13 @@ func TestPublishersHaveOneSpelling(t *testing.T) {
 		"VIZ Media LLC": "Viz", "VIZ Media": "Viz", "Oni Press, Inc.": "Oni Press", "TITAN": "Titan Comics",
 		"Kodansha": "Kodansha", "Titan Books": "Titan Books", "Vertigo": "Vertigo", "Acme, Inc.": "Acme, Inc.",
 	} {
-		if got := CanonicalPublisher(in); got != want {
+		if got := OnePublisher(in); got != want {
 			t.Errorf("%q is %q, want %q", in, got, want)
 		}
 	}
 	// A folder and a tag give one publisher.
 	for folder, canon := range folderPublishers {
-		if got := CanonicalPublisher(canon); got != canon {
+		if got := OnePublisher(canon); got != canon {
 			t.Errorf("folder %q gives %q, a tag %q", folder, canon, got)
 		}
 	}

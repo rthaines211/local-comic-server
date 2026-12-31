@@ -4,13 +4,15 @@ import (
 	"database/sql"
 	"fmt"
 	"log"
+	"sync/atomic"
 	"time"
 
 	_ "github.com/mattn/go-sqlite3"
 )
 
 type Store struct {
-	db *sql.DB
+	db      *sql.DB
+	aliases atomic.Pointer[map[string]string] // as read by Aliases
 }
 
 func NewStore(dbPath string) (*Store, error) {
@@ -113,6 +115,13 @@ func migrate(db *sql.DB) error {
 		id  TEXT NOT NULL
 	);
 	INSERT OR IGNORE INTO server_identity (one, id) VALUES (1, lower(hex(randomblob(16))));
+
+	-- The matching data file the library was last matched with by itself, and when.
+	CREATE TABLE IF NOT EXISTS matched_with (
+		one  INTEGER PRIMARY KEY CHECK (one = 1),
+		file TEXT NOT NULL,
+		at   INTEGER NOT NULL
+	);
 
 	-- When the library was last scanned from start to end.
 	CREATE TABLE IF NOT EXISTS last_scan (
@@ -441,7 +450,7 @@ func migrate(db *sql.DB) error {
 	if err != nil {
 		return err
 	}
-	if _, err := db.Exec(removedSchema + looksSchema + copiesSchema + leftOutSchema + matchBeforeSchema + pageChecksSchema); err != nil {
+	if _, err := db.Exec(removedSchema + looksSchema + copiesSchema + leftOutSchema + aliasesSchema + matchBeforeSchema + pageChecksSchema); err != nil {
 		return err
 	}
 	if err := migrateAnnounced(db); err != nil {
@@ -519,6 +528,8 @@ func migrate(db *sql.DB) error {
 		// looked for yet.
 		"ALTER TABLE issue_file_dates ADD COLUMN vine_issue INTEGER",
 		"ALTER TABLE issue_file_dates ADD COLUMN vine_volume INTEGER NOT NULL DEFAULT 0",
+		// How many pages the file has, 0 = can't tell, NULL = not counted yet.
+		"ALTER TABLE issue_file_dates ADD COLUMN pages INTEGER",
 		// The story arcs the comic names, as JSON (store/filearcs.go), NULL = not
 		// looked for yet.
 		"ALTER TABLE issue_file_dates ADD COLUMN arcs TEXT",
@@ -535,6 +546,7 @@ func migrate(db *sql.DB) error {
 		// 1 = someone typed the name, which may be the one the folder gives.
 		"ALTER TABLE series ADD COLUMN name_typed INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE enrichment_state ADD COLUMN refresh_tries INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE enrichment_state ADD COLUMN looked_for TEXT NOT NULL DEFAULT ''",
 	}
 	for _, stmt := range alters {
 		db.Exec(stmt) // ignore "duplicate column" errors

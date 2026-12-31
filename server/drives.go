@@ -53,7 +53,7 @@ func (s *Server) driveOf(path string) string {
 	drive, ok := store.RootOf(path)
 	if !ok {
 		drive = filepath.Dir(path)
-		for _, root := range s.ComicDirs {
+		for _, root := range s.comicDirs() {
 			if inside(path, root) {
 				drive = filepath.Clean(root)
 			}
@@ -151,7 +151,7 @@ func (s *Server) comicPlaces(id string) []string {
 		return []string{listed}
 	}
 	var out []string
-	for _, root := range s.ComicDirs {
+	for _, root := range s.comicDirs() {
 		if !store.RootOffline(root) {
 			out = append(out, filepath.Join(root, cleaned))
 		}

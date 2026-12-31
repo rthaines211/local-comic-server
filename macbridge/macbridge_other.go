@@ -6,3 +6,12 @@ import "errors"
 
 // Open is only available on macOS with cgo.
 func Open(string) (string, error) { return "", errors.New("macbridge: macOS only") }
+
+// FollowsAliases says whether this build can tell where a Finder alias leads.
+const FollowsAliases = false
+
+// ResolveAlias is only available on macOS with cgo.
+func ResolveAlias(string) (string, error) { return "", errors.New("macbridge: macOS only") }
+
+// WriteAlias is only available on macOS with cgo.
+func WriteAlias(target, path string) error { return errors.New("macbridge: macOS only") }

@@ -7,6 +7,13 @@
 - **Manga opens from right to left.** A comic whose ComicInfo.xml says
   `YesAndRightToLeft` opens that way in LCS and SpinRack, whatever kind of file
   it is. Only ePUBs did. A direction you picked for a series stays.
+- **Comics you own twice.** The browser page lists comics that are there more than
+  once in your folders, with their sizes, so you can clear space yourself. LCS
+  deletes nothing.
+- **The server's own page shows an address that works.** Opened on the computer
+  LCS runs on, it told you to type `localhost` into your iPad. Now it shows the
+  computer's address on your network. Its App Store and website links are
+  today's too.
 - **A better copy shows at once.** Swap a comic for another file of the same name
   and its new pages, previews, cover, page count and title show the next time
   you open it, without a scan and also when the new file has an older date. A
@@ -70,6 +77,24 @@
   and less often. One you took a match off, or said has none, is left alone.
 - **Titles and dates added later show up.** A series that still comes out is looked
   up again every month. What you typed stays, and a finished series is left alone.
+- **The Inbox fills by itself with a ComicVine dump.** LCS matches the whole
+  library once with a new file, and after each scan what is new. It only makes
+  guesses for you to check: no file is renamed or moved, and nothing you chose
+  changes. Titles of new comics in series you confirmed are filled in, too.
+- **Accept every likely match at once.** `/review` marks the guesses LCS is
+  nearly sure of (`likely`). `POST /review/accept` takes up to 100 of them, only
+  as you saw them, and `POST /review/accept/undo` takes them back.
+- **Why the Inbox stands still.** `/review` gives `problem` ("key", "limit" or
+  "down") and `continues_at`, when LCS tries ComicVine again.
+- **"and", "&" and "+" are the same word** when LCS matches: Batman & Robin.
+- **More series match by themselves with a key:** one without a year when
+  ComicVine has exactly one series by that name with enough issues, and a few
+  issues of a series that ComicVine also lists as books. A series that waits in
+  the Inbox is looked up again when it gets more comics or a publisher.
+- **A dump that is a bit behind still matches.** A series with a few issues more
+  than the dump has gets a guess instead of no match.
+- **A dump that can't be read is named.** `/admin/match/data` says which file and
+  why, and LCS no longer asks for a ComicVine key instead.
 - **How far ComicVine lookups have come.** `/enrichment/status` also gives
   `total` and `waiting` series, `problem` ("key" when ComicVine refuses the API
   key, "limit" or "down") and `continues_at` while the lookups are paused.
@@ -338,8 +363,9 @@
   "Œdipus" is "Oedipus" now, and "Sandman, The" is "The Sandman".
 - **One spelling for a publisher.** Viz Media and VIZ Media are "Viz", Titan is
   "Titan Comics", Oni is "Oni Press", and so on for some thirty publishers, so
-  that each has one section and one filter. A smart list saved with another
-  spelling keeps working.
+  that each has one section and one filter in LCS and in SpinRack 1.3. An older
+  SpinRack is sent the name it had before, because it locks series by that. A
+  smart list saved with another spelling keeps working.
 - **Who is reading what.** `GET /now` tells LCS's menu bar which comic and page
   each device is on, how many series each folder has, the newest ones, and the
   pages read on each of the last seven days. It goes by the pages a device
@@ -355,6 +381,14 @@
 
 ### Fixed
 
+- **A folder added on the browser page works at once.** Its comics were listed, but
+  no page opened until a restart.
+- **A scan's log keeps its newest lines.** With more than 100 series, the last line
+  and late warnings were thrown away.
+- **Finder aliases to comics folders are followed** on a Mac, as links are. Its
+  series stay when the drive that the alias leads to is away.
+- **Other websites can't show LCS inside a page of theirs**, where a hidden button
+  could change your library.
 - **A scan no longer drops a series' comics while LCS is busy.** When a scan, the
   reading of details and the ComicVine lookups saved something at the same moment,
   one of them could fail with "database is locked". Now they wait for each other.

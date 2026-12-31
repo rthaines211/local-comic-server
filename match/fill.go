@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"slices"
 	"strconv"
 
 	"github.com/rthaines211/gutter-server/match/localcv"
@@ -153,6 +154,36 @@ func (r *Runner) FillConfirmed(ctx context.Context, s store.Series) (FillResult,
 		}
 	}
 	return res, nil
+}
+
+// fillAndApply is FillConfirmed, and gives the comics their details: those it
+// just bound, and those an earlier run bound without. It returns both.
+func (r *Runner) fillAndApply(ctx context.Context, s store.Series) ([]string, error) {
+	fr, err := r.FillConfirmed(ctx, s)
+	if err != nil {
+		return nil, err
+	}
+	bare, err := r.st.MatchedWithoutDetails(s.ID)
+	if err != nil {
+		return nil, err
+	}
+	filled := fr.Bound
+	for id, upstream := range bare {
+		n, err := strconv.ParseInt(upstream, 10, 64)
+		if err != nil || slices.Contains(filled, id) {
+			continue
+		}
+		if _, err := r.cv.IssueByID(n); err == nil { // else there are none to give
+			filled = append(filled, id)
+		}
+	}
+	if len(filled) == 0 {
+		return nil, nil
+	}
+	if err := r.Apply(s.ID); err != nil {
+		return nil, err
+	}
+	return filled, r.st.TouchSeries(s.ID)
 }
 
 // fillByHash tries the first-page hash for one new file. hit means a match
