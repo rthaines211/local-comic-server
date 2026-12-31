@@ -147,19 +147,17 @@ func TestSmartFilterCreateNameRequired(t *testing.T) {
 // smartList saves a list with one rule and returns the ids it finds, joined.
 func smartList(t *testing.T, srv *Server, field, op, value string) string {
 	t.Helper()
-	body, _ := json.Marshal(map[string]any{
-		"name":       "x",
-		"conditions": []map[string]string{{"field": field, "op": op, "value": value}},
-	})
-	w := httptest.NewRecorder()
-	srv.HandleCreateSmartFilter(w, httptest.NewRequest("POST", "/smart-filters", bytes.NewReader(body)))
-	var created map[string]int64
-	json.NewDecoder(w.Body).Decode(&created)
-	id := strconv.FormatInt(created["id"], 10)
+	// Straight into the library: one from before LCS refused some is still there.
+	rules, _ := json.Marshal([]smartFilterCondition{{field, op, value}})
+	n, err := srv.Store.CreateSmartFilter("x", "", "", string(rules), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := strconv.FormatInt(n, 10)
 
 	req := httptest.NewRequest("GET", "/smart-filters/"+id+"/series", nil)
 	req.SetPathValue("id", id)
-	w = httptest.NewRecorder()
+	w := httptest.NewRecorder()
 	srv.HandleSmartFilterSeries(w, req)
 	if w.Code != 200 {
 		t.Fatalf("%s %s %q: got %d, body: %s", field, op, value, w.Code, w.Body.String())

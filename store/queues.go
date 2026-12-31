@@ -77,6 +77,11 @@ func (s *Store) SaveQueue(q Queue, seriesIDs []string, from ListFrom) error {
 	if err != nil {
 		return err
 	}
+	if ours != nil {
+		if list.Items, err = keepHidden(tx, list.Items, ours.Items); err != nil {
+			return err
+		}
+	}
 	q.Name, q.Icon, q.Color, q.Position, seriesIDs = list.Name, list.Icon, list.Color, list.Position, list.Items
 
 	if _, err := tx.Exec(`

@@ -404,7 +404,7 @@ func (s *Store) listEnrichmentStates(statuses ...string) ([]EnrichmentState, err
 	}
 	rows, err := s.db.Query(`
 		SELECT series_id, status, candidates, chosen_volume_id, attempts, last_attempt_at, failure
-		FROM enrichment_state WHERE status IN (?`+strings.Repeat(",?", len(statuses)-1)+`)
+		FROM enrichment_state WHERE status IN (?`+strings.Repeat(",?", len(statuses)-1)+`) AND series_id NOT IN `+hiddenSeries+`
 		ORDER BY series_id ASC
 	`, args...)
 	if err != nil {

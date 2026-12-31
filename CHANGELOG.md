@@ -4,6 +4,19 @@
 
 ### New
 
+- **Hide a series without touching its files**, for samples, magazines and books that
+  aren't comics. It is gone from every shelf, list, search and device, and one list
+  has them all to show them again, with their places and collections as they were.
+- **Smart lists know four more things**: the series' name, its folder, the type of its
+  files (CBR, PDF), and when it was last read.
+- **A smart list can take series that fit any of its rules**, not only all of them.
+- **A rule that can never work is refused, with the reason.** Letters for a year were
+  saved, and the list then stayed empty.
+- **Very large libraries are quicker.** With 10,000 series and 200,000 comics a smart
+  list takes 0.15 seconds in place of 0.75, the list of all series 0.15 in place of
+  1.4, and a device's first sync 3 in place of 8.5.
+- **A collection's own order holds.** A series that was added, or hidden, while someone
+  sorted a collection keeps its place.
 - **A comic you're reading stays readable when its drive goes away.** While you
   read from an external drive or a network share, the server keeps a copy of that
   comic on its own disk, so every page still loads after the drive is unplugged or

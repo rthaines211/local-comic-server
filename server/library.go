@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -40,7 +41,7 @@ type LibrarySeriesResponse struct {
 	// answer as it is, and otherwise knows both from /sync.
 	CreatedAt  string `json:"created_at,omitempty"`
 	Started    bool   `json:"started,omitempty"` // a comic is partly read
-	lastReadAt string
+	lastReadAt int64
 }
 
 // libraryEntry is one series as the Library lists it: series with what its
@@ -148,7 +149,7 @@ type SeriesDetailResponse struct {
 }
 
 func (s *Server) HandleListLibrary(w http.ResponseWriter, r *http.Request) {
-	allSeries, err := s.Store.ListShownSeries()
+	rows, err := s.libraryRowsFor(r)
 	if err != nil {
 		writeInternalError(w, err)
 		return
@@ -177,21 +178,13 @@ func (s *Server) HandleListLibrary(w http.ResponseWriter, r *http.Request) {
 		fmt.Sscanf(v, "%d", &yearMax)
 	}
 
-	extras := s.enrichmentExtras()
 	var result []LibrarySeriesResponse
-	for _, series := range allSeries {
-		// Apply enrichment overrides before any filter/sort logic reads these fields.
-		var seriesExtra seriesExtras
-		if e, ok := extras[series.ID]; ok {
-			seriesExtra = e
-			series = mergeSeries(series, e)
-		}
-
+	for _, series := range rows {
 		if q != "" && !strings.Contains(parse.Fold(series.Name), q) {
 			continue
 		}
 
-		readCount := s.readBy(r, series)
+		readCount := series.reading.Read
 
 		if statusFilter != "" && statusFilter != "all" {
 			match := false
@@ -224,28 +217,12 @@ func (s *Server) HandleListLibrary(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 
-		genres, err := s.Store.ListSeriesGenres(series.ID)
-		if err != nil || genres == nil {
-			genres = []string{}
+		if genreFilter != "" && !slices.Contains(series.genres, genreFilter) {
+			continue
 		}
 
-		if genreFilter != "" {
-			found := false
-			for _, g := range genres {
-				if g == genreFilter {
-					found = true
-					break
-				}
-			}
-			if !found {
-				continue
-			}
-		}
-
-		entry := libraryEntry(series, seriesExtra, genres, readCount)
-		if !isGuest(r) {
-			entry.lastReadAt = s.lastReadTime(series)
-		}
+		entry := libraryEntry(series.Series, series.extra, series.genres, readCount)
+		entry.lastReadAt = series.reading.LastAt
 		result = append(result, entry)
 	}
 
@@ -460,47 +437,6 @@ func (s *Server) HandleRefreshLibrary(w http.ResponseWriter, r *http.Request) {
 	}()
 
 	w.WriteHeader(http.StatusAccepted)
-}
-
-// seriesProgress is the stored progress of every issue in a series. It
-// lists the series' issue rows, not its folder, so a twin-folder issue
-// (ScanLibrary) counts too, and so do the annuals shown in the series.
-func (s *Server) seriesProgress(series store.Series) map[string]store.Progress {
-	ids, err := s.Store.ShownIssueIDs(series.ID)
-	if err != nil {
-		return nil
-	}
-	progress, _ := s.Store.GetProgressForComics(ids)
-	return progress
-}
-
-func (s *Server) lastReadTime(series store.Series) string {
-	var latest string
-	for _, progress := range s.seriesProgress(series) {
-		ts := progress.UpdatedAt.Format("2006-01-02T15:04:05Z")
-		if ts > latest {
-			latest = ts
-		}
-	}
-	return latest
-}
-
-func (s *Server) countReadIssues(series store.Series) int {
-	read, _ := s.readingState(series)
-	return read
-}
-
-// readingState is how many of a series' comics are read, and whether one is
-// partly read. A comic opened and left on its first page isn't, as in the app.
-func (s *Server) readingState(series store.Series) (read int, started bool) {
-	for _, progress := range s.seriesProgress(series) {
-		if progress.CurrentPage >= progress.TotalPages {
-			read++
-		} else if progress.CurrentPage > 0 {
-			started = true
-		}
-	}
-	return read, started
 }
 
 // issueRows is one series row's own issues; buildIssueList adds its annuals.

@@ -28,8 +28,10 @@ func (s *Store) ListProgressUpdatedSince(sinceUnixSec int64) ([]Progress, error)
 	rows, err := s.db.Query(`
 		SELECT comic_id, current_page, total_pages, updated_at
 		FROM reading_progress
-		WHERE CAST(strftime('%s', updated_at) AS INTEGER) > ?
-	`, sinceUnixSec)
+		WHERE (CAST(strftime('%s', updated_at) AS INTEGER) > ?1
+			OR comic_id IN (SELECT id FROM issues WHERE series_id IN (SELECT id FROM series WHERE shown_again > ?1
+				UNION SELECT annual_id FROM series_annuals WHERE parent_id IN (SELECT id FROM series WHERE shown_again > ?1))))
+			AND `+notHiddenComic, sinceUnixSec)
 	if err != nil {
 		return nil, err
 	}
@@ -51,12 +53,12 @@ func (s *Store) ListSeriesIDs() ([]string, error) {
 }
 
 func (s *Store) ListProgressComicIDs() ([]string, error) {
-	return s.listIDs(`SELECT comic_id FROM reading_progress`)
+	return s.listIDs(`SELECT comic_id FROM reading_progress WHERE ` + notHiddenComic)
 }
 
 // ListIssueIDs lists every comic in the library.
 func (s *Store) ListIssueIDs() ([]string, error) {
-	return s.listIDs(`SELECT id FROM issues`)
+	return s.listIDs(`SELECT id FROM issues WHERE series_id NOT IN ` + hiddenSeries)
 }
 
 func (s *Store) listIDs(query string, args ...any) ([]string, error) {
