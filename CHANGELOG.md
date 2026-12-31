@@ -4,16 +4,19 @@
 
 ### New
 
-- **Undo a rename.** The last batch of new names (one comic, a folder, a file
-  name pattern, or organizing the library) can be put back in one go: on the
-  admin console's Organize page, or by an app with `POST /renames/undo`. Reading
-  places, bookmarks, matches and typed names go along. A name that something else
-  has by now is left alone, and you can try that one again. LCS keeps the last 20
-  batches.
-- **Series in publisher folders can be renamed.** "Marvel/Saga" gets a new folder
-  name, file names from your pattern, and organizing, like any other. The series
-  in folders inside it keep everything too. A folder you added to LCS yourself, or
-  that has one inside it, is never renamed.
+- **Exact matches from tagged comics.** ComicTagger, Mylar and similar apps leave
+  ComicVine's number in a comic. With a ComicVine key LCS now matches by that
+  number, whatever the folder is called. If the comics of a folder don't agree,
+  or you typed another year, it asks you. With a ComicVine dump the series the
+  numbers belong to is LCS's guess. After this update LCS reads the details of
+  every comic once more, in the background.
+- **New libraries are looked up faster.** ComicVine's hourly limit counts for each
+  kind of request. LCS counted them all together, so lists of issues used up the
+  searches. It still stays under every limit, also after a restart.
+- **Series without a match are looked up again**, after three weeks and then less
+  and less often. One you took a match off, or said has none, is left alone.
+- **Titles and dates added later show up.** A series that still comes out is looked
+  up again every month. What you typed stays, and a finished series is left alone.
 - **How far ComicVine lookups have come.** `/enrichment/status` also gives
   `total` and `waiting` series, `problem` ("key" when ComicVine refuses the API
   key, "limit" or "down") and `continues_at` while the lookups are paused.
@@ -54,6 +57,16 @@
 - **The publisher from the folder above.** Untagged series in a folder called
   Marvel, DC Comics or another publisher LCS knows show that publisher. This is
   only shown, never written into the comics.
+- **Undo a rename.** The last batch of new names (one comic, a folder, a file
+  name pattern, or organizing the library) can be put back in one go: on the
+  admin console's Organize page, or by an app with `POST /renames/undo`. Reading
+  places, bookmarks, matches and typed names go along. A name that something else
+  has by now is left alone, and you can try that one again. LCS keeps the last 20
+  batches.
+- **Series in publisher folders can be renamed.** "Marvel/Saga" gets a new folder
+  name, file names from your pattern, and organizing, like any other. The series
+  in folders inside it keep everything too. A folder you added to LCS yourself, or
+  that has one inside it, is never renamed.
 - **Bins stay out of the library.** Comics deleted on a Synology, QNAP or Windows
   drive came back as series from its recycle bin. LCS no longer looks into those
   bins, nor into the drives' system folders. A comic put back within 30 days has
@@ -229,20 +242,14 @@
 
 ### Fixed
 
-- **A rename that is cut off is made good.** When LCS or the computer stopped
-  between the disk and the library, the comic came back as a new one without its
-  reading place. LCS now writes down each rename first, and finishes it at the
-  next start.
-- **A typed ending is understood.** "Saga 001.cbz" became "Saga 001.cbz.cbz".
-- **No names a network drive can't store.** File name patterns and organizing
-  replace signs such as `:` and `?` ("Batman: Year One" is "Batman - Year One").
-  A name you type with one is refused, with the reason. So are names Windows keeps
-  for itself, and folders that end with a dot.
-- **A comic is checked before it replaces the old one.** With writing on, LCS
-  reads the comic with its new details back and compares every page. When
-  something is off, or another app changed the comic meanwhile, the original stays
-  as it was. A comment in the file is kept too.
-- **A full disk or a read-only folder is named** when a rename can't be done.
+- **Typing a writer changes only the writer.** Someone who wrote and drew a series
+  stays as its artist, and colorists, letterers and the rest stay too. The same
+  goes for the artist.
+- **Genres you typed stay as you typed them.** The Grand Comics Database no longer
+  adds its own.
+- **Undo forgets a wrong pick.** The Inbox offered the series you had just rejected
+  as LCS's own guess. Now the guess from before the pick is back, and so is what
+  LCS thought of each issue.
 - **Series with common names can be matched.** ComicVine knows 72 series named
   just "Batman", and LCS looked at 30 of what it found, so DC's of 2016 was
   never offered. It now looks at 100, for the same one lookup. When you search
@@ -290,6 +297,20 @@
 - **A comic can't be renamed out of the library.** A name that starts with a dot
   makes a file hidden, and the next scan dropped the comic. Such a name is
   refused, with the reason.
+- **A rename that is cut off is made good.** When LCS or the computer stopped
+  between the disk and the library, the comic came back as a new one without its
+  reading place. LCS now writes down each rename first, and finishes it at the
+  next start.
+- **A typed ending is understood.** "Saga 001.cbz" became "Saga 001.cbz.cbz".
+- **No names a network drive can't store.** File name patterns and organizing
+  replace signs such as `:` and `?` ("Batman: Year One" is "Batman - Year One").
+  A name you type with one is refused, with the reason. So are names Windows keeps
+  for itself, and folders that end with a dot.
+- **A comic is checked before it replaces the old one.** With writing on, LCS
+  reads the comic with its new details back and compares every page. When
+  something is off, or another app changed the comic meanwhile, the original stays
+  as it was. A comment in the file is kept too.
+- **A full disk or a read-only folder is named** when a rename can't be done.
 - **Renaming waits for a scan.** A scan that was going on took the renamed comic
   or series for one that was gone. A rename now waits up to 12 seconds for it,
   and is then refused with nothing changed (503, "LCS is scanning your

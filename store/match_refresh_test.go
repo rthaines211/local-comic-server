@@ -50,7 +50,7 @@ func TestOldMatchesAreLookedUpOnce(t *testing.T) {
 	}
 	defer st.Close()
 	r, _ := st.NextMatchRefresh(time.Now())
-	if err := st.MatchRefreshed(r, true, time.Now()); err != nil {
+	if err := st.MatchRefreshed(r, true, false, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if r, err := st.NextMatchRefresh(time.Now().AddDate(1, 0, 0)); r != nil || err != nil {

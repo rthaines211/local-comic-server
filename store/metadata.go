@@ -91,40 +91,21 @@ func (s *Store) UpdateSeriesMetadata(seriesID string, p SeriesMetadataPatch) err
 			eargs = append(eargs, *p.Year)
 		}
 
-		// When writer or penciller is patched, rewrite the creators JSON array so the
-		// read-time enrichment merge (server/sync.go) picks up the manual values.
-		// Roles "writer" and "penciller/inker/artist" are identified by substring per
-		// server/enrichment_merge.go. We replace existing entries for the affected role
-		// and keep other roles untouched.
+		// The credits shown are the match's list, so what was typed goes in there.
 		if p.Writer != nil || p.Penciller != nil {
-			// Load existing creators JSON.
 			var existingJSON string
 			_ = tx.QueryRow(`SELECT COALESCE(creators,'[]') FROM series_enrichment WHERE series_id = ?`, seriesID).Scan(&existingJSON)
 			var creators []Creator
 			if err := json.Unmarshal([]byte(existingJSON), &creators); err != nil {
 				creators = nil
 			}
-
-			// Filter out roles being replaced.
-			filtered := creators[:0]
-			for _, c := range creators {
-				role := strings.ToLower(c.Role)
-				if p.Writer != nil && strings.Contains(role, "writer") {
-					continue
-				}
-				if p.Penciller != nil && (strings.Contains(role, "pencil") || strings.Contains(role, "artist")) {
-					continue
-				}
-				filtered = append(filtered, c)
+			if p.Writer != nil {
+				creators = typeCredit(creators, *p.Writer, "writer", WriterJob)
 			}
-			// Append new entries for non-empty values.
-			if p.Writer != nil && *p.Writer != "" {
-				filtered = append(filtered, Creator{Name: *p.Writer, Role: "writer"})
+			if p.Penciller != nil {
+				creators = typeCredit(creators, *p.Penciller, "penciller", PencillerJob)
 			}
-			if p.Penciller != nil && *p.Penciller != "" {
-				filtered = append(filtered, Creator{Name: *p.Penciller, Role: "penciller"})
-			}
-			creatorsJSON, err := json.Marshal(filtered)
+			creatorsJSON, err := json.Marshal(creators)
 			if err != nil {
 				return err
 			}
@@ -148,8 +129,11 @@ func (s *Store) UpdateSeriesMetadata(seriesID string, p SeriesMetadataPatch) err
 		if p.Year != nil {
 			manual = append(manual, "start_year")
 		}
-		if p.Writer != nil || p.Penciller != nil {
-			manual = append(manual, "creators")
+		if p.Writer != nil {
+			manual = append(manual, "writer")
+		}
+		if p.Penciller != nil {
+			manual = append(manual, "penciller")
 		}
 		if p.Genres != nil {
 			manual = append(manual, "genres")

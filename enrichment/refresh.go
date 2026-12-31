@@ -1,30 +1,35 @@
 package enrichment
 
 import (
+	"cmp"
 	"time"
 
 	"github.com/rthaines211/gutter-server/comicvine"
 	"github.com/rthaines211/gutter-server/store"
 )
 
-// refreshOne looks up one matched series that got a new comic, and fills in
-// the issues that have no details. What the series and its other issues have
-// stays as it is. It returns true when it did work, like processOne.
+// refreshOne looks up one matched series that got a new comic or still comes out,
+// and fills in the issues that have no details. In one that still comes out it
+// takes over what ComicVine has added to the others as well. It returns true when
+// it did work, like processOne.
 func (w *Worker) refreshOne(nowMs int64) (bool, error) {
 	now := time.UnixMilli(nowMs)
 	r, err := w.Store.NextMatchRefresh(now)
 	if r == nil || err != nil {
 		return false, err
 	}
-	if w.Client.Available() < peopleReserve {
+	if w.room(comicvine.Lists) != nil {
 		return false, nil
 	}
 	vines, err := w.Client.RefreshVolumeIssues(r.VolumeID)
 	if w.note(err) != nil {
+		if spent(err) {
+			return false, nil
+		}
 		if comicvine.Outage(err) {
 			return false, err // still due
 		}
-		if serr := w.Store.MatchRefreshed(r, true, now); serr != nil {
+		if serr := w.Store.MatchRefreshed(r, true, false, now); serr != nil {
 			return false, serr
 		}
 		return true, err
@@ -41,11 +46,12 @@ func (w *Worker) refreshOne(nowMs int64) (bool, error) {
 	if err != nil || e.VolumeID != r.VolumeID {
 		return true, ignoreGone(err)
 	}
-	filled, missing, err := w.saveIssues(r.SeriesID, e.VolumeName, vines, true)
+	running := comicvine.Running(vines, now)
+	filled, missing, err := w.saveIssues(r.SeriesID, e.VolumeName, vines, !running)
 	if err != nil {
 		return false, err
 	}
-	if err := w.Store.MatchRefreshed(r, missing > 0, now); err != nil {
+	if err := w.Store.MatchRefreshed(r, missing > 0, running, now); err != nil {
 		return false, err
 	}
 	if filled > 0 {
@@ -62,12 +68,17 @@ func ignoreGone(err error) error {
 }
 
 // saveIssues gives a series' issues the details of the volume's issues with
-// the same number; onlyNew leaves those alone that ComicVine already filled.
-// missing counts the numbered issues the volume doesn't have. What a person
-// typed stays (store.UpsertIssueEnrichment). Callers hold w.writes.
+// the same number; onlyNew leaves those alone that ComicVine already filled, and
+// filled counts the ones that changed. A comic that has its ComicVine number in
+// it is that issue, unless its own number says otherwise. missing counts the
+// numbered issues the volume doesn't have. What a person typed stays
+// (store.UpsertIssueEnrichment), and what ComicVine doesn't say any more too.
+// Callers hold w.writes.
 func (w *Worker) saveIssues(seriesID, volumeName string, vines []comicvine.Issue, onlyNew bool) (filled, missing int, err error) {
 	byNumber := make(map[string]comicvine.Issue, len(vines))
+	byID := make(map[int]comicvine.Issue, len(vines))
 	for _, vi := range vines {
+		byID[vi.ID] = vi
 		byNumber[NormalizeIssueNumber(vi.Number)] = vi
 	}
 	issues, err := w.Store.ListIssues(seriesID)
@@ -83,24 +94,43 @@ func (w *Worker) saveIssues(seriesID, volumeName string, vines []comicvine.Issue
 		return 0, 0, err
 	}
 	kinds := kindsOf(series, issues)
+	tags, err := w.Store.ListVineTags(seriesID)
+	if err != nil {
+		return 0, 0, err
+	}
 
 	now := time.Now().UnixMilli()
 	for _, i := range issues {
 		number := NormalizeIssueNumber(i.Number)
-		if number == "" || !kinds.inVolume(i.ID, volumeName) || onlyNew && have[i.ID].VineID != 0 {
+		was := have[i.ID]
+		if onlyNew && was.VineID != 0 {
 			continue
 		}
-		vi, ok := byNumber[number]
-		if !ok {
-			missing++
-			continue
+		vi, ok := byID[tags[i.ID].Issue]
+		if !ok || number != "" && number != NormalizeIssueNumber(vi.Number) {
+			if number == "" || !kinds.inVolume(i.ID, volumeName) {
+				continue
+			}
+			if vi, ok = byNumber[number]; !ok {
+				missing++
+				continue
+			}
+		}
+		title, summary, date := vi.Title, vi.Summary, vi.CoverDate
+		if was.VineID == vi.ID {
+			title, summary, date = cmp.Or(title, was.Title), cmp.Or(summary, was.Summary), cmp.Or(date, was.CoverDate)
+			if title == was.Title && summary == was.Summary && date == was.CoverDate {
+				continue
+			}
 		}
 		if err := w.Store.UpsertIssueEnrichment(store.IssueEnrichment{
 			IssueID:    i.ID,
 			VineID:     vi.ID,
-			Title:      vi.Title,
-			Summary:    vi.Summary,
-			CoverDate:  vi.CoverDate,
+			Title:      title,
+			Summary:    summary,
+			CoverDate:  date,
+			PageCount:  was.PageCount,
+			Characters: was.Characters,
 			EnrichedAt: now,
 		}); err != nil {
 			return filled, missing, err

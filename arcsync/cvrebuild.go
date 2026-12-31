@@ -94,13 +94,8 @@ func (r *CVRebuilder) RunOnce() error {
 // skipped (fetched_at stays 0, so it retries next hour); it never fails
 // RunOnce or touches the arcs rebuilt above.
 func (r *CVRebuilder) fetchArcDescriptions() {
-	// The Available() > 30 check is advisory, not a hard reservation: the
-	// enrichment worker shares the same token bucket and can drain it
-	// between this check and any GetStoryArc call below, at which point
-	// Client.get's limiter.wait() just blocks this background goroutine
-	// until the bucket refills. That's intended — it only delays the
-	// descriptions backfill, it never errors or drops work.
-	if r.descSrc == nil || r.descSrc.Available() <= 30 {
+	// Nothing else asks about arcs, and ComicVine counts those on their own.
+	if r.descSrc == nil || r.descSrc.Available(comicvine.Arcs) <= 30 {
 		return
 	}
 	targets, err := r.store.ArcsNeedingDescription(maxArcDescriptionsPerRun, arcDescVersion)
@@ -113,6 +108,9 @@ func (r *CVRebuilder) fetchArcDescriptions() {
 		sa, err := r.descSrc.GetStoryArc(target.CVArcID)
 		if err != nil {
 			log.Printf("arcsync: arc description fetch failed for %s: %v", target.ArcID, err)
+			if comicvine.Outage(err) {
+				break // the rest would get the same answer
+			}
 			continue
 		}
 		text := comicvine.ArcDescriptionPlainText(sa.Description, sa.Deck)

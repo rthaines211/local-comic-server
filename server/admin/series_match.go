@@ -134,6 +134,10 @@ func (a *Admin) pick(ctx context.Context, id, source, vol string, replace bool) 
 		putBack()
 		return err
 	}
+	if err := a.Store.KeepMatchBefore(id, before, issues); err != nil {
+		putBack()
+		return err
+	}
 	// The old match's titles and dates would stay on issues the new one lacks.
 	if err := a.Store.ClearMatchDetails(id); err != nil {
 		return err
@@ -202,12 +206,7 @@ func (a *Admin) clearMatch(id string, dontMatch bool) error {
 		return err
 	}
 	if m.State == store.MatchStateConfirmed {
-		ims, err := a.Store.ListIssueMatchesForSeries(id)
-		if err != nil {
-			return err
-		}
-		state := deriveUnconfirmState(m.VolumeID, m.Penalties, len(ims) > 0)
-		if err := a.Store.SetSeriesMatchState(id, state, time.Now().UnixMilli()); err != nil {
+		if err := a.toGuess(*m); err != nil {
 			return err
 		}
 	}
@@ -216,6 +215,20 @@ func (a *Admin) clearMatch(id string, dontMatch bool) error {
 	}
 	a.keepWorkerOff(id)
 	return a.Store.TouchSeries(id)
+}
+
+// toGuess makes a confirmed match a guess again. One a person picked was never
+// LCS's guess: what it took the place of comes back instead, ties to issues and all.
+func (a *Admin) toGuess(m store.SeriesMatch) error {
+	now := time.Now().UnixMilli()
+	if done, err := a.Store.RestoreMatchBefore(m.SeriesID, now); err != nil || done {
+		return err
+	}
+	ims, err := a.Store.ListIssueMatchesForSeries(m.SeriesID)
+	if err != nil {
+		return err
+	}
+	return a.Store.SetSeriesMatchState(m.SeriesID, deriveUnconfirmState(m.VolumeID, m.Penalties, len(ims) > 0), now)
 }
 
 // keepWorkerOff stops the ComicVine worker from guessing at a series a person
@@ -337,7 +350,7 @@ func (a *Admin) vineFillMatch(info *SeriesMatchInfo) error {
 		h.Year = strconv.Itoa(e.StartYear)
 	}
 	// On disk since the match was made, so this seldom asks ComicVine.
-	if a.Vine.Client.Available() > 0 {
+	if a.Vine.Client.Available(comicvine.Volumes) > 0 {
 		if v, err := a.Vine.Client.GetVolume(e.VolumeID); err == nil {
 			h = vineHit(enrichment.NewCandidate(v.Volume))
 		}
