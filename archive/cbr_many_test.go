@@ -1,17 +1,15 @@
 package archive
 
 import (
-	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"path/filepath"
 	"sync"
 	"testing"
 )
 
 // Twenty comics opened three times at once, with room for only a few of them:
-// each gives all its pages, or is unpacked again.
+// each gives all its pages.
 func TestTwentyCBRsOpenedThreeTimesAtOnce(t *testing.T) {
 	useCBRCache(t, t.TempDir())
 	var evicting sync.WaitGroup
@@ -40,15 +38,13 @@ func TestTwentyCBRsOpenedThreeTimesAtOnce(t *testing.T) {
 						t.Errorf("%s: %v", filepath.Base(path), err)
 						return
 					}
+					defer r.Close()
 					if r.PageCount() != pages {
 						t.Errorf("%s: %d pages", filepath.Base(path), r.PageCount())
 						return
 					}
 					for p := range pages {
 						rc, _, err := r.PageAt(p)
-						if err != nil && limit > 0 && errors.Is(err, fs.ErrNotExist) {
-							return // cleared since; the server opens it again
-						}
 						if err != nil {
 							t.Error(err)
 							return
@@ -65,4 +61,43 @@ func TestTwentyCBRsOpenedThreeTimesAtOnce(t *testing.T) {
 		wg.Wait()
 		evicting.Wait()
 	}
+}
+
+// A comic that is over the limit alone keeps its pages while it is open, and
+// goes once it is closed.
+func TestOpenCBRIsNotEvicted(t *testing.T) {
+	useCBRCache(t, t.TempDir())
+	var evicting sync.WaitGroup
+	oldEvict, oldMax := evictSoon, cbrCacheMaxBytes
+	evictSoon = func() { evicting.Go(EvictCBRCache) }
+	cbrCacheMaxBytes = 5
+	defer func() { evictSoon, cbrCacheMaxBytes = oldEvict, oldMax }()
+	path := filepath.Join(t.TempDir(), "Saga 001.cbr")
+	write(t, path, rar4([2]string{"1.jpg", "one"}, [2]string{"2.jpg", "two"}))
+	first, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	evicting.Wait()
+	pages := func(want bool) {
+		t.Helper()
+		EvictCBRCache()
+		rc, _, err := first.PageAt(1)
+		if err == nil {
+			rc.Close()
+		}
+		if (err == nil) != want {
+			t.Errorf("page: %v, want it there: %v", err, want)
+		}
+	}
+	pages(true)
+	second.Close()
+	second.Close() // counts once
+	pages(true)
+	first.Close()
+	pages(false)
 }

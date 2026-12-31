@@ -46,7 +46,10 @@ const removedSchema = `
 	CREATE TABLE IF NOT EXISTS library_folders (
 		path  TEXT PRIMARY KEY,
 		inode INTEGER NOT NULL
-	);`
+	);
+	-- Folders below a library folder that another drive or share was mounted on
+	-- in the last scan that saw them.
+	CREATE TABLE IF NOT EXISTS inner_mounts (path TEXT PRIMARY KEY);`
 
 // removedTables are the tables whose rows go when their series does, parents
 // first. A new one with ON DELETE CASCADE belongs here (TestRemovedTables).
@@ -405,5 +408,36 @@ func (s *Store) FolderInode(path string) (inode uint64, ok bool) {
 func (s *Store) SetFolderInode(path string, inode uint64) error {
 	_, err := s.db.Exec(`INSERT INTO library_folders (path, inode) VALUES (?1, ?2)
 		ON CONFLICT(path) DO UPDATE SET inode = ?2 WHERE inode <> ?2`, path, int64(inode))
+	return err
+}
+
+// InnerMounts lists the folders inside library folders that are known to be
+// another drive or share.
+func (s *Store) InnerMounts() ([]string, error) {
+	rows, err := s.db.Query(`SELECT path FROM inner_mounts ORDER BY path`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// AddInnerMount notes a folder as another drive or share.
+func (s *Store) AddInnerMount(path string) error {
+	_, err := s.db.Exec(`INSERT OR IGNORE INTO inner_mounts (path) VALUES (?)`, path)
+	return err
+}
+
+// ForgetInnerMount takes back AddInnerMount.
+func (s *Store) ForgetInnerMount(path string) error {
+	_, err := s.db.Exec(`DELETE FROM inner_mounts WHERE path = ?`, path)
 	return err
 }

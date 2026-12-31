@@ -53,19 +53,19 @@ func (s *Server) HandlePageThumbnail(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if resolveErr != nil {
-		writeJSONError(w, http.StatusNotFound, resolveErr.Error())
+		s.writeNotFound(w, id, resolveErr)
 		return
 	}
 
 	cached, err := getArchive(absPath)
 	if err != nil {
-		writeInternalError(w, err)
+		s.writeNotOpened(w, absPath, err)
 		return
 	}
 	defer cached.release()
 	rc, _, err := cached.pageAt(num)
 	if err != nil {
-		writeJSONError(w, http.StatusNotFound, err.Error())
+		s.writeNoPage(w, cached, num, err)
 		return
 	}
 	defer rc.Close()

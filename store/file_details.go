@@ -13,6 +13,7 @@ type FileDetails struct {
 	Title, Summary string
 	Date           string // YYYY-MM-DD, YYYY-MM or YYYY
 	Number         string // only when the file's name has none
+	Problem        string // why the comic can't be read: archive.Problem and the like, "" when it can
 
 	// What a series takes from its first comic.
 	Writer, Penciller, Publisher string
@@ -90,7 +91,7 @@ func (s *Store) ListUnreadFiles() ([]UnreadSeries, error) {
 	rows, err := s.db.Query(`SELECT s.id, s.folder_path, COALESCE(s.cover_path, ''), i.id, i.filename, i.size, i.root
 		FROM issues i JOIN series s ON s.id = i.series_id
 		LEFT JOIN issue_file_dates f ON f.issue_id = i.id
-		WHERE f.issue_id IS NULL OR f.size < 0 OR (i.size > 0 AND f.size <> i.size) OR (i.mtime > 0 AND f.mtime <> i.mtime)
+		WHERE f.issue_id IS NULL OR f.size < 0 OR f.problem IS NULL OR f.problem IN ('slow', 'no_access') OR (i.size > 0 AND f.size <> i.size) OR (i.mtime > 0 AND f.mtime <> i.mtime)
 		ORDER BY s.name COLLATE NOCASE, s.id, i.position`)
 	if err != nil {
 		return nil, err
@@ -154,11 +155,11 @@ func (s *Store) SaveFileDetails(seriesID, first string, details map[string]FileD
 			}
 			changed = changed || fresh
 		}
-		if _, err := tx.Exec(`INSERT INTO issue_file_dates (issue_id, title, summary, date, number, genre, size, mtime)
-			SELECT id, ?, ?, ?, ?, ?, size, mtime FROM issues WHERE id = ?
+		if _, err := tx.Exec(`INSERT INTO issue_file_dates (issue_id, title, summary, date, number, genre, problem, size, mtime)
+			SELECT id, ?, ?, ?, ?, ?, ?, size, mtime FROM issues WHERE id = ?
 			ON CONFLICT(issue_id) DO UPDATE SET title = excluded.title, summary = excluded.summary, date = excluded.date,
-				number = excluded.number, genre = excluded.genre, size = excluded.size, mtime = excluded.mtime`,
-			d.Title, d.Summary, d.Date, d.Number, genre, id); err != nil {
+				number = excluded.number, genre = excluded.genre, problem = excluded.problem, size = excluded.size, mtime = excluded.mtime`,
+			d.Title, d.Summary, d.Date, d.Number, genre, d.Problem, id); err != nil {
 			return err
 		}
 	}
@@ -216,4 +217,31 @@ func takeFileDetailsTx(tx *sql.Tx, seriesID string, d FileDetails, wasGenre stri
 		return changed, nil
 	}
 	return true, setGenresTx(tx, seriesID, d.Genres)
+}
+
+// UnreadableComic is a comic that can't be read, and why (FileDetails.Problem).
+type UnreadableComic struct {
+	ID, SeriesID, Path, Problem string
+}
+
+// ListUnreadableComics lists the comics that can't be read, by series.
+func (s *Store) ListUnreadableComics() ([]UnreadableComic, error) {
+	rows, err := s.db.Query(`SELECT i.id, s.id, s.folder_path, i.filename, i.root, f.problem
+		FROM issue_file_dates f JOIN issues i ON i.id = f.issue_id JOIN series s ON s.id = i.series_id
+		WHERE f.problem <> '' ORDER BY s.name COLLATE NOCASE, s.id, i.position`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []UnreadableComic
+	for rows.Next() {
+		var c UnreadableComic
+		var folder, filename, root string
+		if err := rows.Scan(&c.ID, &c.SeriesID, &folder, &filename, &root, &c.Problem); err != nil {
+			return nil, err
+		}
+		c.Path = filepath.Join(IssueDir(folder, c.ID, filename, root), filename)
+		out = append(out, c)
+	}
+	return out, rows.Err()
 }

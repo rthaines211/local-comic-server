@@ -44,12 +44,15 @@ func ReadFileDetails(st *store.Store, stop func() bool) error {
 			}
 			path := filepath.Join(store.IssueDir(sr.Folder, iss.ID, iss.Filename, iss.Root), iss.Filename)
 			d, ok := readIssueDetails(sr.Folder, iss.ID, path)
-			if !ok && !fileReads(path) {
+			if !ok {
 				failures[root]++
 				continue // asked again after the next scan
 			}
 			failures[root] = 0
-			details[iss.ID] = d // nothing, for a damaged comic, until it changes
+			details[iss.ID] = d // only its Problem, for a damaged comic, until it changes
+			if d.Problem != "" {
+				log.Printf("details: %s: %s", path, problemText(d.Problem, path))
+			}
 			if scanFileDelay > 0 {
 				time.Sleep(scanFileDelay)
 			}
@@ -108,33 +111,45 @@ func readIssueDetails(folder, id, path string) (store.FileDetails, bool) {
 	return d, ok
 }
 
-// readFileDetails reads a comic's ComicInfo.xml. ok is false when the file
-// couldn't be opened.
+// readFileDetails reads a comic's ComicInfo.xml, and notes in Problem why the
+// comic can't be read. ok is false when its drive didn't give us the file.
 func readFileDetails(path string) (d store.FileDetails, ok bool) {
 	type result struct {
 		d  store.FileDetails
 		ok bool
 	}
+	if archive.IsPDF(path) {
+		archive.PreparePDF() // slow once; not this file's fault, so not on its clock
+	}
 	ch := make(chan result, 1)
 	go func() {
-		data, err := archive.ReadComicInfo(path)
+		data, err := archive.Inspect(path)
+		problem := ""
 		if err != nil {
-			ch <- result{}
-			return
+			if problem = whyNot(path, err); problem == missing || problem == driveAway {
+				ch <- result{}
+				return
+			}
+			if problem == "" {
+				log.Printf("details: %s: %v", path, err)
+			}
 		}
 		info, err := metadata.ParseComicInfo(data)
 		if err != nil {
 			log.Printf("details: %s: %v", path, err)
 			info = &metadata.ComicInfo{}
 		}
-		ch <- result{fileDetails(info), true}
+		d := fileDetails(info)
+		d.Problem = problem
+		ch <- result{d, true}
 	}()
+	timeout := scanTimeoutFor(path)
 	select {
 	case r := <-ch:
 		return r.d, r.ok
-	case <-time.After(scanFileTimeout):
-		log.Printf("details: timeout reading %s (>%s), skipping", path, scanFileTimeout)
-		return store.FileDetails{}, false
+	case <-time.After(timeout):
+		log.Printf("details: timeout reading %s (>%s), skipping", path, timeout)
+		return store.FileDetails{Problem: archive.Slow}, fileReads(path)
 	}
 }
 

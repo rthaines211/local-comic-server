@@ -72,6 +72,10 @@ func OpenCBZ(path string) (*CBZReader, error) {
 	sort.Slice(r.pages, func(i, j int) bool {
 		return PageLess(r.pages[i].Name, r.pages[j].Name)
 	})
+	if len(r.pages) > 0 && r.pages[0].Flags&1 != 0 {
+		zr.Close()
+		return nil, fmt.Errorf("opening cbz: %w", ErrLocked)
+	}
 	return r, nil
 }
 

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/rthaines211/gutter-server/archive"
 	"github.com/rthaines211/gutter-server/internal/testpdf"
 	"github.com/rthaines211/gutter-server/server/admin"
 )
@@ -124,6 +125,10 @@ func TestScanLeavesOutEPUBsThatAreNoComics(t *testing.T) {
 	}
 	if got := locked(); !slices.Equal(got, []string{"Mixed 002.epub"}) {
 		t.Errorf("locked %q", got)
+	}
+	if s := scanStatus(t, srv); len(s.UnreadableComics) != 1 || s.UnreadableComics[0].Path != filepath.Join(dir, "Mixed", "Mixed 002.epub") ||
+		s.UnreadableComics[0].Code != archive.Locked || !strings.Contains(s.UnreadableComics[0].Text, "store") {
+		t.Errorf("unreadable %+v", s.UnreadableComics)
 	}
 
 	// Replaced with one that opens: the next scan lists it.

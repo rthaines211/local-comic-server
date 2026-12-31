@@ -34,8 +34,26 @@ type ScanSnapshot struct {
 	LogEntries      []ScanLogEntry `json:"log_entries"`
 	// File names of copy-locked ePUBs that can't be listed; set by the handler.
 	LockedEPUBs []string `json:"locked_epubs"`
+	// Comics that can't be read, at most MaxUnreadable of them, and how many
+	// there are; set by the handler. A copy-locked ePUB isn't in the library, so
+	// it has no id.
+	UnreadableComics     []UnreadableComic `json:"unreadable_comics"`
+	UnreadableComicCount int               `json:"unreadable_comic_count"`
 	// Folders the last scan couldn't read. Their series are kept as they were.
 	UnreadableFolders []string `json:"unreadable_folders"`
+}
+
+// MaxUnreadable keeps the status small: it is asked for every few seconds.
+const MaxUnreadable = 200
+
+// UnreadableComic is a comic that can't be read. Code and Text are those a
+// device gets when it asks for the comic.
+type UnreadableComic struct {
+	ID       string `json:"id,omitempty"`
+	SeriesID string `json:"series_id,omitempty"`
+	Path     string `json:"path"`
+	Code     string `json:"code"`
+	Text     string `json:"text"`
 }
 
 type ScanState struct {

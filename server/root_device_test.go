@@ -17,10 +17,14 @@ func fakeDevices(t *testing.T) map[string]uint64 {
 		if _, err := os.Stat(p); err != nil {
 			return 0, false
 		}
-		if d, ok := devs[p]; ok {
-			return d, true
+		for ; ; p = filepath.Dir(p) { // what is in a folder is on its device
+			if d, ok := devs[p]; ok {
+				return d, true
+			}
+			if p == filepath.Dir(p) {
+				return 1, true
+			}
 		}
-		return 1, true
 	}
 	t.Cleanup(func() { deviceOf = real })
 	return devs

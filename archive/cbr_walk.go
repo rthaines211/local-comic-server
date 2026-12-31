@@ -47,6 +47,10 @@ func walkArchive(path string, whole bool, visit func(name string, write func(io.
 			return err
 		}
 	}
+	// unarr hands over what is locked as if it were the pages.
+	if err := findLock(path); err != nil {
+		return fmt.Errorf("opening cbr: %w", err)
+	}
 	a, err := unarr.NewArchive(path)
 	if err != nil {
 		return fmt.Errorf("opening cbr: %w", err)
@@ -107,7 +111,7 @@ func check7zSize(path string) error {
 	var total int64
 	for a.Entry() == nil {
 		if total += int64(a.Size()); total > max7zBytes {
-			return fmt.Errorf("opening cb7: over %d MB unpacked", max7zBytes>>20)
+			return fmt.Errorf("opening cb7: %w: over %d MB unpacked", ErrTooLarge, max7zBytes>>20)
 		}
 	}
 	return nil
