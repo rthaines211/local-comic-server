@@ -125,10 +125,10 @@ func (s *Server) HandleSync(w http.ResponseWriter, r *http.Request) {
 			UpdatedAt:  series.UpdatedAt.UTC().Format(time.RFC3339),
 			Issues:     s.buildIssueList(series),
 
+			Description:  comicvine.StripHTML(series.Description),
 			annualFields: s.annualFieldsFor(series, annualLinks),
 		}
 		if e, ok := extras[series.ID]; ok {
-			resp.Description = comicvine.StripHTML(e.Description)
 			resp.StartYear = e.StartYear
 			resp.Creators = e.Creators
 			resp.EnrichmentStatus = e.Status

@@ -36,6 +36,7 @@ func (s *Store) UpdateSeriesMetadata(seriesID string, p SeriesMetadataPatch) err
 	}
 	if p.Name != nil {
 		add("name", *p.Name)
+		add("name_typed", 1)
 	}
 	if p.Publisher != nil {
 		add("publisher", *p.Publisher)
