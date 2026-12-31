@@ -52,6 +52,8 @@ jobs:
         with:
           go-version-file: go.mod
       - run: sudo -E env "PATH=$PATH" SCAN_SPEED=1 go test ./internal/wholeserver -run ScanSpeed -v
+      # Smart lists in a library of 10,000 series, each in under half a second.
+      - run: LARGE_LIBRARY=1 go test ./server -run LargeLibrary -v
 
   # Every feed of the catalog against the official OPDS rules, and opened with the
   # code of KOReader, Foliate and Thorium Reader.

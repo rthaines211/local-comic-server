@@ -3,6 +3,7 @@ package server
 import (
 	"fmt"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -81,6 +82,37 @@ func TestHiddenSeriesIsNowhere(t *testing.T) {
 	} {
 		if code := askJSON(t, srv, "PUT", "/library/hidden", body, nil); code != want {
 			t.Errorf("%s: %d, want %d", body, code, want)
+		}
+	}
+}
+
+// Someone who wonders where a comic went hears that it was hidden.
+func TestWhyAHiddenComicIsNotListed(t *testing.T) {
+	srv, root := newTestServer(t), t.TempDir()
+	addComic(t, root, "Saga/Saga 001.cbz", "a")
+	mustScan(t, srv, root)
+	all, err := srv.Store.ListSeries()
+	if err != nil || len(all) != 1 {
+		t.Fatal(all, err)
+	}
+	if err := srv.Store.SetSeriesHidden([]string{all[0].ID}, true); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"Saga/Saga 001.cbz", "Saga"} {
+		if n := why(t, srv, filepath.Join(root, p)); n.Listed || n.Code != "hidden_series" {
+			t.Errorf("%s: %+v", p, n)
+		}
+	}
+}
+
+func TestAnnualIssueByItsName(t *testing.T) {
+	for name, want := range map[string]bool{
+		"Batman Annual 01.cbz": true, "BATMAN ANNUAL 1 (2016).cbz": true, "Batman Special 1.cbz": true,
+		"Giant-Size Batman 1.cbz": true,
+		"Batman 001.cbz":          false, "Batman 001 (Digital).cbz": false,
+	} {
+		if got := isAnnualIssue(store.Issue{Filename: name}, "Batman"); got != want {
+			t.Errorf("%s: %v", name, got)
 		}
 	}
 }

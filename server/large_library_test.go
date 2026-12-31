@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -49,11 +50,15 @@ func fillLargeLibrary(t *testing.T, srv *Server) {
 }
 
 // TestLargeLibrary times what a window or an iPad waits for with 10,000 series
-// and 200,000 comics. The limits are several times what it takes, for a busy
-// computer; a query for each series goes far over them.
+// and 200,000 comics:
+//
+//	LARGE_LIBRARY=1 go test ./server -run LargeLibrary -v
+//
+// The limit is twice what it takes on a quiet computer; a query for each series
+// goes far over it.
 func TestLargeLibrary(t *testing.T) {
-	if testing.Short() {
-		t.Skip("takes a few seconds")
+	if os.Getenv("LARGE_LIBRARY") == "" {
+		t.Skip("only with LARGE_LIBRARY=1")
 	}
 	srv := newTestServer(t)
 	fillLargeLibrary(t, srv)
