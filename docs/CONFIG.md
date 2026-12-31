@@ -473,6 +473,12 @@ when no scan went well since LCS started. A comic that only got another name or
 place counts as neither. `skipped_folders` names the folders the scan couldn't
 read (`path`, `code`, `text`).
 
+`POST /library/changed` tells LCS that something in a comics folder changed. It
+scans once nothing has changed for 5 seconds, at the latest after 30, and waits
+longer when scans take long. Nothing happens while `scan_interval` is `off`. The
+Mac app sends this when macOS says that a folder changed; a script on another
+system can too.
+
 `POST /library/{id}/refresh` scans one series: new comics in its folders and
 files that changed. It answers 202, and `series_scan` in the status says how it
 goes: `running`, then `new_issues` and `removed_issues`. `whole_library` is true

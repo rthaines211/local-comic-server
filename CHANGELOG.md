@@ -4,6 +4,10 @@
 
 ### New
 
+- **New comics show within a minute (Mac app).** macOS tells LCS when something in
+  your comics folders changes, and LCS looks right away instead of at the next
+  scan. A comic that is still being copied is waited for. Not when scans are set
+  to "only when I ask", and not for what another computer puts on a network drive.
 - **Comics you own twice.** The browser page lists comics that are there more than
   once in your folders, with their sizes, so you can clear space yourself. LCS
   deletes nothing.
