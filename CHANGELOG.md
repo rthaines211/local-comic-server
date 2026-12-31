@@ -4,6 +4,22 @@
 
 ### New
 
+- **iPads sync with far less data.** Lists and details go out squeezed to every
+  app that takes gzip, which all of them do by themselves. The first sync of a
+  big library is a small part of what it was, which counts most away from home.
+- **A sync in which nothing changed can be under 1 KB.** `GET /sync` always lists
+  every series and finished comic, so that a device can drop what is gone. With
+  `ids=digest` it sends a short sum of each list instead (`id_digests`), and the
+  app asks for the lists only when its own sum differs. Apps that don't ask get
+  the lists as before.
+- **Reading lists and story arcs keep up with a renamed folder.** After some
+  renames an iPad kept a list that pointed at a series that was gone.
+- **Reading counts on the day you read.** Pages per day went by London time, so an
+  evening in America landed on the next day. A streak is no longer cut in two when
+  the clocks change.
+- **Impossible reading places are refused** with status 400 and a reason: a page
+  below zero, a comic without pages, a session of more than a day or in the
+  future. A comic saved as page 0 of 0 showed as finished; those are cleaned up.
 - **A better copy shows at once.** Swap a comic for another file of the same name
   and its new pages, previews, cover, page count and title show the next time
   you open it, without a scan and also when the new file has an older date. A

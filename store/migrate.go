@@ -50,9 +50,17 @@ func migrateComicIDTx(tx *sql.Tx, oldID, newID string) error {
 		// UPDATE OR REPLACE: if a row with newID already exists (including secondary UNIQUE constraints
 		// like bookmarks' (comic_id,page_num)), the conflicting row is silently replaced. Callers must
 		// ensure the new ID has no live data; renames guarantee this because the target path didn't exist.
-		if _, err := tx.Exec(`UPDATE OR REPLACE `+m.table+` SET `+m.col+`=? WHERE `+m.col+`=?`,
-			newID, oldID); err != nil {
+		res, err := tx.Exec(`UPDATE OR REPLACE `+m.table+` SET `+m.col+`=? WHERE `+m.col+`=?`,
+			newID, oldID)
+		if err != nil {
 			return err
+		}
+		if n, _ := res.RowsAffected(); n > 0 && m.table == "story_arc_issues" {
+			// A client only re-reads a list whose updated_at moved.
+			if _, err := tx.Exec(`UPDATE story_arcs SET updated_at = CURRENT_TIMESTAMP
+				WHERE id IN (SELECT arc_id FROM story_arc_issues WHERE issue_id = ?)`, newID); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -146,6 +154,20 @@ func migrateSeriesFolderTx(tx *sql.Tx, oldSeriesID, newSeriesID, newFolderPath, 
 		return err
 	}
 
+	if newSeriesID != oldSeriesID {
+		// To a client it is another series, and the lists it is in have changed:
+		// it only re-reads what has a new updated_at.
+		for _, q := range []string{
+			`UPDATE series SET updated_at = CURRENT_TIMESTAMP WHERE id = ?1 AND ?2 = ?2`,
+			`UPDATE queues SET updated_at = CURRENT_TIMESTAMP WHERE ?1 = ?1 AND id IN (SELECT queue_id FROM queue_series WHERE series_id = ?2)`,
+			`UPDATE collections SET updated_at = CURRENT_TIMESTAMP WHERE ?1 = ?1 AND id IN (SELECT collection_id FROM collection_series WHERE series_id = ?2)`,
+		} {
+			if _, err := tx.Exec(q, newSeriesID, oldSeriesID); err != nil {
+				return err
+			}
+		}
+	}
+
 	// 2. Remap all series-keyed child tables.
 	// UPDATE OR REPLACE: if a conflicting row with newSeriesID already exists, it is silently replaced.
 	// Caller guarantees the target series ID has no live data (folder rename ensures this).
@@ -213,15 +235,6 @@ func (s *Store) MoveSeries(moves []SeriesMove) error {
 	}
 	const via = "moving:" // no series or comic id has a colon
 	for _, m := range moves {
-		// A client only re-reads a list whose updated_at moved.
-		for _, q := range []string{
-			`UPDATE queues SET updated_at = CURRENT_TIMESTAMP WHERE id IN (SELECT queue_id FROM queue_series WHERE series_id = ?)`,
-			`UPDATE collections SET updated_at = CURRENT_TIMESTAMP WHERE id IN (SELECT collection_id FROM collection_series WHERE series_id = ?)`,
-		} {
-			if _, err := tx.Exec(q, m.From); err != nil {
-				return err
-			}
-		}
 		found := map[string]bool{}
 		out := make([]IDPair, len(m.Issues))
 		for i, p := range m.Issues {

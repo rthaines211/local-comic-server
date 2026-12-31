@@ -1,8 +1,12 @@
 package server
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
@@ -39,12 +43,35 @@ type SyncResponse struct {
 	ServerTime  int64                     `json:"server_time"`
 	Series      []SyncSeriesResponse      `json:"series"`
 	Progress    []ReadingProgressResponse `json:"progress"`
-	SeriesIDs   []string                  `json:"series_ids"`
-	ProgressIDs []string                  `json:"progress_ids"`
+	SeriesIDs   []string                  `json:"series_ids,omitzero"`
+	ProgressIDs []string                  `json:"progress_ids,omitzero"`
 	Queues      []QueueResponse           `json:"queues"`
-	QueueIDs    []string                  `json:"queue_ids"`
+	QueueIDs    []string                  `json:"queue_ids,omitzero"`
 	Arcs        []ArcResponse             `json:"arcs"`
-	ArcIDs      []string                  `json:"arc_ids"`
+	ArcIDs      []string                  `json:"arc_ids,omitzero"`
+
+	// In place of the four lists of ids, for who asks with ids=digest.
+	Digests *SyncDigests `json:"id_digests,omitempty"`
+}
+
+// SyncDigests says which series, places, queues and arcs there are without
+// naming them: see idDigest. A client that has the same after it took in the
+// changes has nothing to remove. One that hasn't asks again without ids=digest.
+type SyncDigests struct {
+	Series   string `json:"series"`
+	Progress string `json:"progress"`
+	Queues   string `json:"queues"`
+	Arcs     string `json:"arcs"`
+}
+
+// idDigest is the start of the SHA-256 of the ids, sorted by their bytes, with a
+// line feed after each. SpinRack does the same.
+func idDigest(ids []string) string {
+	h := sha256.New()
+	for _, id := range slices.Sorted(slices.Values(ids)) {
+		io.WriteString(h, id+"\n")
+	}
+	return hex.EncodeToString(h.Sum(nil)[:16])
 }
 
 // ArcResponse is a story arc with its member issue ids, as returned by
@@ -65,6 +92,9 @@ type ArcResponse struct {
 
 // HandleSync returns all series/progress changed since the given watermark
 // (unix milliseconds), plus full ID lists so the client can prune deletions.
+// An app that finds no list deletes everything, so they only stay out for one
+// that asks for their digests (ids=digest): with thousands of finished comics
+// they are nearly all of a sync in which nothing changed.
 func (s *Server) HandleSync(w http.ResponseWriter, r *http.Request) {
 	sinceMs, err := strconv.ParseInt(r.URL.Query().Get("since"), 10, 64)
 	if err != nil || sinceMs < 0 {
@@ -245,7 +275,7 @@ func (s *Server) HandleSync(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	json.NewEncoder(w).Encode(SyncResponse{
+	resp := SyncResponse{
 		ServerID:    serverID,
 		ServerTime:  serverTime,
 		Series:      seriesOut,
@@ -256,5 +286,10 @@ func (s *Server) HandleSync(w http.ResponseWriter, r *http.Request) {
 		QueueIDs:    queueIDs,
 		Arcs:        arcsOut,
 		ArcIDs:      arcIDs,
-	})
+	}
+	if r.URL.Query().Get("ids") == "digest" {
+		resp.Digests = &SyncDigests{idDigest(seriesIDs), idDigest(progressIDs), idDigest(queueIDs), idDigest(arcIDs)}
+		resp.SeriesIDs, resp.ProgressIDs, resp.QueueIDs, resp.ArcIDs = nil, nil, nil, nil
+	}
+	json.NewEncoder(w).Encode(resp)
 }
