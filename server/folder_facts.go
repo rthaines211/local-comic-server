@@ -3,6 +3,7 @@ package server
 import (
 	"errors"
 	"fmt"
+	"image"
 	"io"
 	"io/fs"
 	"log"
@@ -163,11 +164,11 @@ func folderCover(sr *store.Series) (coverPicture, error) {
 		return coverPicture{}, err
 	}
 	src := coverSource{path: path}
-	img, err := src.decode(data)
-	if err != nil {
-		return coverPicture{}, fmt.Errorf("%w: %w", errNoCoverPage, err)
-	}
-	small, err := smallCover(img)
+	var small []byte
+	err = src.decode(data, func(img image.Image) (err error) {
+		small, err = smallCover(img)
+		return err
+	})
 	if err != nil {
 		return coverPicture{}, fmt.Errorf("%w: %w", errNoCoverPage, err)
 	}

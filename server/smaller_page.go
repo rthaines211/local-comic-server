@@ -55,11 +55,11 @@ func smallerPage(ctx context.Context, data []byte, width int) []byte {
 	case <-ctx.Done():
 		return nil
 	}
-	img, err := archive.DecodePicture(data)
-	if err != nil {
-		return nil
-	}
-	small, err := scaledJPEG(img, width, h*width/w, draw.CatmullRom, smallerPageQuality)
+	var small []byte
+	err = archive.WithPicture(data, func(img image.Image) (err error) {
+		small, err = scaledJPEG(img, width, h*width/w, draw.CatmullRom, smallerPageQuality)
+		return err
+	})
 	if err != nil || len(small) >= len(data) {
 		return nil
 	}

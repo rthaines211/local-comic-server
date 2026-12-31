@@ -4,15 +4,36 @@ import (
 	"database/sql"
 	"fmt"
 	"log"
+	"strings"
 	"sync/atomic"
 	"time"
 
-	_ "github.com/mattn/go-sqlite3"
+	"github.com/mattn/go-sqlite3"
 )
 
 type Store struct {
 	db      *sql.DB
 	aliases atomic.Pointer[map[string]string] // as read by Aliases
+}
+
+// libraryDriver is SQLite as the library uses it. When it moves what is in the
+// -wal file into the library it has the disk itself save it, or a power cut
+// could damage the library: a Mac's plain fsync leaves it in the drive's memory.
+const libraryDriver = "sqlite3_library"
+
+func init() {
+	sql.Register(libraryDriver, &sqlite3.SQLiteDriver{ConnectHook: func(c *sqlite3.SQLiteConn) error {
+		_, err := c.Exec("PRAGMA checkpoint_fullfsync = 1", nil)
+		return err
+	}})
+}
+
+// openProblem says why the library can't be opened. It stops the start.
+func openProblem(dbPath, doing string, err error) error {
+	if IsDiskFull(err) {
+		return fmt.Errorf("the disk with the library (%s) is full. Make some room and start LCS again: %s: %w", dbPath, doing, err)
+	}
+	return fmt.Errorf("%s: %w", doing, err)
 }
 
 func NewStore(dbPath string) (*Store, error) {
@@ -23,7 +44,7 @@ func openStore(dbPath string, copyOnUpdate bool) (*Store, error) {
 	// immediate: a transaction that reads first and writes later can't wait for
 	// another writer, it fails at once with "database is locked". Taking its turn at
 	// the start, it waits for up to the busy timeout.
-	db, err := sql.Open("sqlite3", dbPath+"?_journal_mode=WAL&_txlock=immediate&_busy_timeout=5000&_foreign_keys=on")
+	db, err := sql.Open(libraryDriver, dbPath+"?_journal_mode=WAL&_txlock=immediate&_busy_timeout=5000&_foreign_keys=on")
 	if err != nil {
 		return nil, fmt.Errorf("opening database: %w", err)
 	}
@@ -31,13 +52,13 @@ func openStore(dbPath string, copyOnUpdate bool) (*Store, error) {
 	if copyOnUpdate {
 		if err := keepCopyOnUpdate(db, dbPath); err != nil {
 			db.Close()
-			return nil, fmt.Errorf("preparing for an update: %w", err)
+			return nil, openProblem(dbPath, "preparing for an update", err)
 		}
 	}
 
 	if err := migrate(db); err != nil {
 		db.Close()
-		return nil, fmt.Errorf("running migrations: %w", err)
+		return nil, openProblem(dbPath, "running migrations", err)
 	}
 
 	return &Store{db: db}, nil
@@ -473,7 +494,7 @@ func migrate(db *sql.DB) error {
 		return err
 	}
 
-	// Add columns if they don't exist (idempotent).
+	// Columns that came later. Only the ones already there are passed over.
 	alters := []string{
 		"ALTER TABLE inner_mounts ADD COLUMN linked INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE series ADD COLUMN publisher TEXT",
@@ -562,39 +583,47 @@ func migrate(db *sql.DB) error {
 		"ALTER TABLE enrichment_state ADD COLUMN looked_for TEXT NOT NULL DEFAULT ''",
 	}
 	for _, stmt := range alters {
-		db.Exec(stmt) // ignore "duplicate column" errors
+		if err := addColumn(db, stmt, nil); err != nil {
+			return err
+		}
 	}
 	// What a comic that was cut off had (partial_pages.go). Before, such a comic
 	// was called damaged, or (a CBR) complete, so those are looked at again.
-	if _, err := db.Exec("ALTER TABLE issue_file_dates ADD COLUMN partial_pages TEXT NOT NULL DEFAULT ''"); err == nil {
-		if _, err := db.Exec(`UPDATE issue_file_dates SET problem = NULL
-			WHERE problem = 'damaged' OR issue_id IN (SELECT id FROM issues WHERE filename LIKE '%.cbr')`); err != nil {
-			return err
-		}
+	if err := addColumn(db, "ALTER TABLE issue_file_dates ADD COLUMN partial_pages TEXT NOT NULL DEFAULT ''", func(tx *sql.Tx) error {
+		_, err := tx.Exec(`UPDATE issue_file_dates SET problem = NULL
+			WHERE problem = 'damaged' OR issue_id IN (SELECT id FROM issues WHERE filename LIKE '%.cbr')`)
+		return err
+	}); err != nil {
+		return err
 	}
 	// Which comics are new (tracking.go). Those of a library from before stay 0,
 	// or an update would call all of them new.
-	if _, err := db.Exec("ALTER TABLE issues ADD COLUMN added_at INTEGER NOT NULL DEFAULT 0"); err == nil {
-		if _, err := db.Exec(startTracking + ` WHERE EXISTS (SELECT 1 FROM series)`); err != nil {
-			return err
-		}
+	if err := addColumn(db, "ALTER TABLE issues ADD COLUMN added_at INTEGER NOT NULL DEFAULT 0", func(tx *sql.Tx) error {
+		_, err := tx.Exec(startTracking + ` WHERE EXISTS (SELECT 1 FROM series)`)
+		return err
+	}); err != nil {
+		return err
 	}
 	// Issues that landed in a matched series before this column existed were
 	// never looked up. Added once, so this runs once.
-	if _, err := db.Exec("ALTER TABLE enrichment_state ADD COLUMN refresh_at INTEGER NOT NULL DEFAULT 0"); err == nil {
-		if err := refreshOldMatches(db); err != nil {
-			return err
-		}
+	if err := addColumn(db, "ALTER TABLE enrichment_state ADD COLUMN refresh_at INTEGER NOT NULL DEFAULT 0", refreshOldMatches); err != nil {
+		return err
 	}
 	if err := once(db, "renew_running", renewRunning); err != nil {
 		return err
 	}
-	db.Exec("UPDATE series SET created_at = '1970-01-01 00:00:00' WHERE created_at IS NULL")
-	db.Exec("UPDATE series_match SET confirmed_by = 'human' WHERE state = 'confirmed' AND confirmed_by = ''")
-	// Lift the old bubble_zoom flag into zoom_mode once. Idempotent: Upsert keeps
-	// panel_detection equal to zoom_mode == 'bubbles', so a row later set to off
-	// or panels has panel_detection 0 and is left alone.
-	db.Exec("UPDATE reader_settings SET zoom_mode = 'bubbles' WHERE panel_detection = 1 AND zoom_mode = 'off'")
+	for _, stmt := range []string{
+		"UPDATE series SET created_at = '1970-01-01 00:00:00' WHERE created_at IS NULL",
+		"UPDATE series_match SET confirmed_by = 'human' WHERE state = 'confirmed' AND confirmed_by = ''",
+		// Lift the old bubble_zoom flag into zoom_mode once. Idempotent: Upsert keeps
+		// panel_detection equal to zoom_mode == 'bubbles', so a row later set to off
+		// or panels has panel_detection 0 and is left alone.
+		"UPDATE reader_settings SET zoom_mode = 'bubbles' WHERE panel_detection = 1 AND zoom_mode = 'off'",
+	} {
+		if _, err := db.Exec(stmt); err != nil {
+			return err
+		}
+	}
 
 	if err := backfillPublishers(db); err != nil {
 		return err
@@ -640,7 +669,7 @@ func migrate(db *sql.DB) error {
 	}
 
 	// Seed default rename templates (idempotent).
-	_, _ = db.Exec(`INSERT OR IGNORE INTO rename_templates(format, template) VALUES
+	_, err = db.Exec(`INSERT OR IGNORE INTO rename_templates(format, template) VALUES
 		('single',  '{series} #{number:03} ({year})'),
 		('annual',  '{series} Annual #{number:03} ({year})'),
 		('one-shot','{series} #{number:03} ({year})'),
@@ -648,8 +677,32 @@ func migrate(db *sql.DB) error {
 		('hc',      '{series} Vol. {number} - {title} ({year})'),
 		('omnibus', '{series} Omnibus Vol. {number} - {title} ({year})'),
 		('default', '{series} #{number:03}')`)
+	return err
+}
 
-	return nil
+// addColumn runs an ALTER TABLE ADD COLUMN, or a statement that does nothing the
+// second time. One whose column is already there is fine; any other error is the
+// caller's: a server that goes on without a column fails later, in ways nobody
+// can explain. after runs only with a column that is new, in the same
+// transaction, so a stop in between can't leave the one without the other.
+func addColumn(db *sql.DB, stmt string, after func(*sql.Tx) error) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(stmt); err != nil {
+		if strings.Contains(err.Error(), "duplicate column name") {
+			return nil
+		}
+		return fmt.Errorf("%s: %w", stmt, err)
+	}
+	if after != nil {
+		if err := after(tx); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // once does something to a library the first time a version that has it starts.
