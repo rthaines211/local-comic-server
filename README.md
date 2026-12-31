@@ -17,7 +17,7 @@ called Gutter Server until December 2026; the repository, the Docker image
 (`ghcr.io/rthaines211/gutter-server`), the Homebrew formula, the binary and
 the `GUTTER_*` settings keep that name, so existing installs need no changes.
 It scans a
-comics folder laid out as one folder per series, CBZ, CBR or PDF files inside
+comics folder laid out as one folder per series, CBZ, CBR, PDF or comic ePUB files inside
 (`<comics>/<Series>/*.cbz`), serves pages and covers, and syncs reading
 progress. Libraries laid out for Komga or Kavita work as they are; see
 [How folders become series](#how-folders-become-series). Loose files at the
@@ -41,13 +41,28 @@ specials. A folder with a year in its name (`Batman/Batman Vol. 2 (2011)`) is
 a run of its own and stays a separate series. So does a folder you matched to
 another book than the rest. LCS never moves or renames files to do this.
 
+### Annuals
+
+Annuals are shown in their series, after the regular issues, wherever you keep
+them: among the issues (`Batman (2016)/Batman Annual 001.cbz`), in a folder
+inside (`Batman (2016)/Annuals`), or in a folder beside it, the way Comic Vine
+names them (`Batman Annual (2016)`, `Absolute Batman 2025 Annual (2025)`).
+
+A folder beside it goes to the series of that name that was running when the
+annual came out, by the dates from matching or in the files' ComicInfo.xml.
+When no series or more than one fits, it stays a series of its own. You can
+take annuals out of a series, or put them in one, in SpinRack and LCS; a scan
+never changes your choice. Only the lists change: on disk, in matching and in
+renames the folder is still its own. SpinRack older than 1.3 lists them last,
+under their file names.
+
 ## What LCS does
 
 | | |
 |---|---|
-| **Serves your library** | Scans one folder per series with CBZ, CBR or PDF files inside, then serves pages and covers to your readers. It rescans every 30 minutes, or whenever you ask. |
+| **Serves your library** | Scans one folder per series with CBZ, CBR, PDF or comic ePUB files inside, then serves pages and covers to your readers. It rescans every 30 minutes, or whenever you ask. |
 | **Leaves your files alone** | The library is mounted read-only. Writing ComicInfo.xml back into your files is off unless you turn it on. |
-| **Knows your comics** | Reads ComicInfo.xml from your files. Matching and enrichment work from your own ComicVine dump, with Metron, GCD and a ComicVine API key as extras. |
+| **Knows your comics** | Reads ComicInfo.xml from your files. Looks series up with a free ComicVine API key, or in your own ComicVine dump with Metron and GCD as extras. You decide where it isn't sure. |
 | **Keeps your place** | Reading progress syncs between SpinRack and KOReader, in both directions. SpinRack also syncs bookmarks. |
 | **Speaks OPDS** | An OPDS 1.2 catalog with search, downloads and OPDS-PSE page streaming. |
 | **Has an admin console** | `/_admin/` for folders, scans, metadata matching and logs. |
@@ -69,7 +84,7 @@ Setup for each is in [OPDS and KOReader sync](docs/OPDS-KOREADER.md).
 
 1. Download [`compose.yaml`](compose.yaml).
 2. Edit it: point the comics path (`/path/to/your/comics`) at the folder that
-   holds one folder per series, with CBZ, CBR or PDF files inside, and set `GUTTER_PASSWORD`
+   holds one folder per series, with CBZ, CBR, PDF or comic ePUB files inside, and set `GUTTER_PASSWORD`
    (the server refuses to start with the placeholder `change-me`).
 3. Start it:
 

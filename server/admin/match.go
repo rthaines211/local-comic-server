@@ -973,7 +973,7 @@ func (a *Admin) handleMatchSeriesDetail(w http.ResponseWriter, r *http.Request) 
 	content.Searchable = a.Match != nil
 	if q := strings.TrimSpace(r.URL.Query().Get("q")); q != "" && a.Match != nil {
 		content.Query = q
-		vols, err := a.Match.SearchVolumes(q, 25)
+		vols, err := a.Match.SearchVolumes(q, 25, nil)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -94,6 +95,7 @@ func (s *Server) resolveComicPath(id string) (string, error) {
 	if strings.Contains(cleaned, "..") {
 		return "", fmt.Errorf("invalid path")
 	}
+	var found []string
 	for _, root := range s.ComicDirs {
 		if store.RootOffline(root) {
 			continue // a stat on a dead mount can hang
@@ -104,10 +106,51 @@ func (s *Server) resolveComicPath(id string) (string, error) {
 			continue
 		}
 		if _, err := os.Stat(abs); err == nil {
-			return abs, nil
+			found = append(found, abs)
 		}
 	}
-	return "", fmt.Errorf("comic not found")
+	if len(found) == 0 {
+		return "", fmt.Errorf("comic not found")
+	}
+	if len(found) > 1 {
+		if listed := s.listedPath(id, filepath.Base(cleaned)); slices.Contains(found, listed) {
+			return listed, nil
+		}
+	}
+	return found[0], nil
+}
+
+// listedPath is where the file of a listed comic is: in the library folder its
+// series was found in. Another can hold a folder and file of the same names,
+// which the library doesn't show.
+func (s *Server) listedPath(id, filename string) string {
+	if s.Store == nil {
+		return ""
+	}
+	seriesID, err := s.Store.SeriesIDForComic(id)
+	if err != nil {
+		return ""
+	}
+	series, err := s.Store.GetSeries(seriesID)
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(store.IssueDir(series.FolderPath, id, filename), filename)
+}
+
+// seriesFolder is a series' folder on disk, or "" when it isn't there or no
+// longer in a library folder. Never look it up by name: another library folder
+// can hold one of the same name.
+func (s *Server) seriesFolder(series *store.Series) string {
+	for _, root := range s.ComicDirs {
+		if rel, err := filepath.Rel(root, series.FolderPath); err != nil || !filepath.IsLocal(rel) {
+			continue
+		}
+		if _, err := os.Stat(series.FolderPath); err == nil {
+			return series.FolderPath
+		}
+	}
+	return ""
 }
 
 // readComicInfo resolves the comic by id, opens (or reuses cached) the archive,
@@ -132,12 +175,19 @@ func (s *Server) readComicInfo(id string) (*metadata.ComicInfo, error) {
 	cached.mu.Lock()
 	info, err := metadata.ParseComicInfo(cached.reader.ComicInfoXML())
 	pageCount := cached.reader.PageCount()
+	epub, _ := cached.reader.(*archive.EPUBReader)
 	cached.mu.Unlock()
 	if err != nil {
-		return nil, err
+		// Its details can't be read, but the comic can: a reader needs only the
+		// page count to open it.
+		log.Printf("comic info: %s: %v", filepath.Base(absPath), err)
+		info = &metadata.ComicInfo{}
 	}
 	if info.PageCount == 0 {
 		info.PageCount = pageCount
+	}
+	if epub != nil && epub.RightToLeft {
+		info.ReadingDirection = "rtl"
 	}
 	s.Cache.Set(cacheKey, info)
 	return info, nil
@@ -224,6 +274,8 @@ func (s *Server) HandleDownloadComic(w http.ResponseWriter, r *http.Request) {
 		contentType = "application/x-cb7"
 	case ".pdf":
 		contentType = "application/pdf"
+	case ".epub":
+		contentType = "application/epub+zip"
 	}
 
 	w.Header().Set("Content-Type", contentType)

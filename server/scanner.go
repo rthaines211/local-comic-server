@@ -11,6 +11,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/rthaines211/gutter-server/archive"
@@ -24,7 +25,7 @@ const scanFileTimeout = 30 * time.Second
 const maxConsecutiveScanFailures = 5
 
 var (
-	fnExtRe   = regexp.MustCompile(`(?i)\.(cbz|cbr|pdf)$`)
+	fnExtRe   = regexp.MustCompile(`(?i)\.(cbz|cbr|pdf|epub)$`)
 	fnGroupRe = regexp.MustCompile(`\([^)]*\)|\[[^\]]*\]`)
 	fnVolRe   = regexp.MustCompile(`(?i)\b(?:v|vol\.?|volume)\s*\d+\b`)
 	fnHashRe  = regexp.MustCompile(`#\s*(\d+(?:\.\d+)?)`)
@@ -45,6 +46,7 @@ func slugify(name string) string { return store.SlugifyName(name) }
 // root-relative path segment joined by "--", which no plain slug contains.
 // So same-named folders under different parents (Batman/Annuals,
 // Superman/Annuals) are separate series, and twins must share a parent.
+// LinkAnnuals shows such an annual in its series without joining the two.
 //
 // It is the id of a new series. A scan asks scanIDs, which knows the rows that
 // have an older one.
@@ -562,10 +564,16 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		ss.AddLog("DONE", fmt.Sprintf("scan complete · %d series · %d new · %d removed", len(allIDs), newCount, removedCount))
 	}
 
-	if listErr != nil {
-		return nil // can't tell what's protected: prune nothing
+	if listErr == nil { // else we can't tell what's protected: prune nothing
+		if err := st.DeleteSeriesNotIn(keepIDs); err != nil {
+			return err
+		}
 	}
-	return st.DeleteSeriesNotIn(keepIDs)
+	if err := LinkAnnuals(st); err != nil {
+		// Only where annuals are shown; the scan itself is done.
+		log.Printf("scanner: putting annuals in their series: %v", err)
+	}
+	return nil
 }
 
 // naturalLess is the shared natural, case-insensitive order (issues and pages).
@@ -604,7 +612,7 @@ func listComics(dir string) ([]string, error) {
 		return nil, err
 	}
 	var comics []string
-	archives := map[string]bool{} // base names that have a CBZ or CBR
+	rank := map[string]int{} // base name -> the best kind of file it has
 	for _, e := range entries {
 		// Dotfiles are writeback temp files (.rewrite-*, .convert-*) or macOS
 		// AppleDouble shadows (._*), never comics.
@@ -612,17 +620,85 @@ func listComics(dir string) ([]string, error) {
 			continue
 		}
 		if ext := filepath.Ext(e.Name()); comicExts[strings.ToLower(ext)] {
-			comics = append(comics, e.Name())
-			if !archive.IsPDF(e.Name()) {
-				archives[strings.ToLower(strings.TrimSuffix(e.Name(), ext))] = true
+			if archive.IsEPUB(e.Name()) && skipEPUB(filepath.Join(dir, e.Name())) {
+				continue
 			}
+			comics = append(comics, e.Name())
+			stem := strings.ToLower(strings.TrimSuffix(e.Name(), ext))
+			rank[stem] = max(rank[stem], comicRank(e.Name()))
 		}
 	}
-	// Shops sell one comic as both: "X 001.pdf" beside "X 001.cbz" is the same
-	// issue, and the archive has the original images.
+	// Shops sell one comic in several forms: "X 001.pdf" beside "X 001.cbz" is
+	// the same issue, and the archive has the original images. An ePUB has them
+	// too, so it wins over a PDF.
 	return slices.DeleteFunc(comics, func(c string) bool {
-		return archive.IsPDF(c) && archives[strings.ToLower(strings.TrimSuffix(c, filepath.Ext(c)))]
+		return comicRank(c) < rank[strings.ToLower(strings.TrimSuffix(c, filepath.Ext(c)))]
 	}), nil
+}
+
+func comicRank(name string) int {
+	switch {
+	case archive.IsPDF(name):
+		return 1
+	case archive.IsEPUB(name):
+		return 2
+	}
+	return 3
+}
+
+// skipEPUB reports whether the ePUB at path stays out of the library: a novel,
+// or a book its store locked. (A locked comic and a locked novel look the
+// same.) Each file is looked into once until it changes. One that couldn't be
+// read is listed, like a damaged CBZ: the drive may be away.
+func skipEPUB(path string) bool {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return false
+	}
+	key := fmt.Sprintf("%s|%d|%d", path, fi.Size(), fi.ModTime().UnixNano())
+	if v, ok := epubSkips.Load(path); ok && v.(epubSkip).key == key {
+		return v.(epubSkip).why != nil
+	}
+	err = archive.CheckEPUB(path)
+	if err != nil && !errors.Is(err, archive.ErrEPUB) {
+		return false
+	}
+	epubSkips.Store(path, epubSkip{key, err})
+	if err != nil {
+		log.Printf("scanner: leaving out %s: %v", path, err)
+	}
+	return err != nil
+}
+
+type epubSkip struct {
+	key string
+	why error // nil: a comic
+}
+
+var epubSkips sync.Map // path -> epubSkip
+
+// lockedEPUBs names the copy-locked ePUBs left out of these folders, sorted.
+func lockedEPUBs(roots []string) []string {
+	out := []string{}
+	epubSkips.Range(func(p, v any) bool {
+		if !errors.Is(v.(epubSkip).why, archive.ErrEPUBLocked) {
+			return true
+		}
+		path := p.(string)
+		for _, root := range roots {
+			if rel, err := filepath.Rel(root, path); err == nil && !strings.HasPrefix(rel, "..") && !store.RootOffline(root) {
+				if _, err := os.Stat(path); err == nil {
+					out = append(out, filepath.Base(path))
+				} else {
+					epubSkips.Delete(path)
+				}
+				break
+			}
+		}
+		return true
+	})
+	sort.Strings(out)
+	return out
 }
 
 var errRootOffline = errors.New("folder is offline")

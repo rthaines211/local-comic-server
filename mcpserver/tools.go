@@ -448,8 +448,9 @@ func describe(snap *Snapshot, s *server.SyncSeriesResponse) (info seriesInfo, la
 			unread++
 		}
 	}
-	if next := nextIssue(snap, s.Issues); next >= 0 {
-		iss := describeIssue(snap, s.Issues[next])
+	order := server.ReadingOrder(s.Issues)
+	if next := nextIssue(snap, order); next >= 0 {
+		iss := describeIssue(snap, order[next])
 		info.NextIssue = &iss
 	}
 	info.ID, info.Name, info.Year = s.ID, s.Name, s.Year
@@ -510,7 +511,7 @@ func sameIssue(a, b server.IssueResponse) bool {
 			return -1
 		}, brackets.ReplaceAllString(issueName(iss.Name), ""))
 	}
-	return a.Number != "" && a.Number == b.Number && letters(a) == letters(b)
+	return a.IssueNumber() != "" && a.IssueNumber() == b.IssueNumber() && letters(a) == letters(b)
 }
 
 // wasRead reports whether an issue is finished or was left on its last page.
@@ -521,7 +522,7 @@ func (s *Snapshot) wasRead(iss server.IssueResponse) bool {
 
 func describeIssue(snap *Snapshot, iss server.IssueResponse) issueInfo {
 	p := snap.Progress[iss.ID]
-	info := issueInfo{Number: iss.Number, Name: issueName(iss.Name), Title: iss.Title,
+	info := issueInfo{Number: iss.IssueNumber(), Name: issueName(iss.Name), Title: iss.Title,
 		State: snap.State(iss.ID), Pages: p.TotalPages, CoverDate: iss.CoverDate}
 	if info.Pages <= 0 {
 		info.Pages = int(iss.PageCount)
@@ -539,7 +540,7 @@ func issueName(file string) string {
 	}
 	name := path.Base(file)
 	switch ext := path.Ext(name); strings.ToLower(ext) {
-	case ".cbz", ".cbr", ".cb7", ".pdf":
+	case ".cbz", ".cbr", ".cb7", ".pdf", ".epub":
 		return strings.TrimSuffix(name, ext)
 	}
 	return name

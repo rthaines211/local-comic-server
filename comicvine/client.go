@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
 	"io"
@@ -20,6 +21,21 @@ import (
 	"strings"
 	"time"
 )
+
+// ErrKey means ComicVine didn't accept the API key; ErrLimit that it turned a
+// request away because the hour's requests are used up; ErrDown that it couldn't
+// be reached or had trouble of its own. None of them is about what was asked
+// for, so asking again later can work: see Outage.
+var (
+	ErrKey   = errors.New("comicvine: the API key wasn't accepted")
+	ErrLimit = errors.New("comicvine: too many requests this hour")
+	ErrDown  = errors.New("comicvine isn't answering")
+)
+
+// Outage is whether err says ComicVine can't be asked anything just now.
+func Outage(err error) bool {
+	return errors.Is(err, ErrKey) || errors.Is(err, ErrLimit) || errors.Is(err, ErrDown)
+}
 
 type Volume struct {
 	ID            int
@@ -103,22 +119,39 @@ func (c *Client) get(path string, params url.Values) (*envelope, error) {
 			if uerr, ok := err.(*url.Error); ok {
 				err = uerr.Err
 			}
-			return nil, fmt.Errorf("comicvine: GET %s: %w", path, err)
+			return nil, fmt.Errorf("%w: GET %s: %w", ErrDown, path, err)
 		}
 		defer resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
+		switch resp.StatusCode {
+		case http.StatusUnauthorized:
+			return nil, ErrKey
+		case 420, http.StatusTooManyRequests:
+			return nil, ErrLimit
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+		case http.StatusBadRequest, http.StatusNotFound: // about this request
 			return nil, fmt.Errorf("comicvine: HTTP %d for %s", resp.StatusCode, path)
+		default:
+			return nil, fmt.Errorf("%w: HTTP %d for %s", ErrDown, resp.StatusCode, path)
 		}
 		body, err = io.ReadAll(resp.Body)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("%w: reading %s: %w", ErrDown, path, err)
 		}
 	}
 	var env envelope
 	if err := json.Unmarshal(body, &env); err != nil {
-		return nil, fmt.Errorf("comicvine: bad JSON for %s: %w", path, err)
+		// A page saying it's down, or a hotel's sign-in page.
+		return nil, fmt.Errorf("%w: bad JSON for %s: %w", ErrDown, path, err)
 	}
-	if env.StatusCode != 1 {
+	switch env.StatusCode {
+	case 1:
+	case 100:
+		return nil, ErrKey
+	case 107:
+		return nil, ErrLimit
+	default:
 		return nil, fmt.Errorf("comicvine: API error %d: %s", env.StatusCode, env.Error)
 	}
 	if !cached {
@@ -160,12 +193,18 @@ func (r rawVolume) toVolume() Volume {
 	return v
 }
 
-func (c *Client) SearchVolumes(name string) ([]Volume, error) {
+// SearchVolumes is the search behind automatic matching. It asks for as many as
+// a person's search: with 10, the right one of a common name could be missing,
+// and another then looked like the only one.
+func (c *Client) SearchVolumes(name string) ([]Volume, error) { return c.FindVolumes(name, 30) }
+
+// FindVolumes returns up to limit volumes for a person's search.
+func (c *Client) FindVolumes(query string, limit int) ([]Volume, error) {
 	params := url.Values{
 		"format":     {"json"},
 		"resources":  {"volume"},
-		"query":      {name},
-		"limit":      {"10"},
+		"query":      {query},
+		"limit":      {strconv.Itoa(limit)},
 		"field_list": {"id,name,start_year,publisher,count_of_issues,image,description"},
 	}
 	env, err := c.get("/search/", params)

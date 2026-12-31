@@ -12,7 +12,7 @@ package server
 //	/opds/reading          in-progress issues (acquisition)
 //	/opds/search?q=        series search (navigation)
 //	/opds/opensearch.xml   OpenSearch description for /opds/search
-//	/opds/download/{id}    raw CBZ/CBR/PDF download (records the KOReader digest)
+//	/opds/download/{id}    raw CBZ/CBR/PDF/ePUB download (records the KOReader digest)
 //
 // Pages stream from the existing /comics/{id}/pages/{num} endpoint (0-based,
 // matching OPDS-PSE's {pageNumber}); covers from /comics/{id}/cover and
@@ -109,7 +109,7 @@ func opdsSeriesEntry(sr store.Series) opds.Entry {
 
 // HandleOPDSSeriesList serves every series, paged.
 func (s *Server) HandleOPDSSeriesList(w http.ResponseWriter, r *http.Request) {
-	all, err := s.Store.ListSeries()
+	all, err := s.Store.ListShownSeries()
 	if err != nil {
 		writeInternalError(w, err)
 		return
@@ -159,7 +159,7 @@ func latestSeriesUpdate(list []store.Series) time.Time {
 
 // HandleOPDSRecent serves the newest series by add date.
 func (s *Server) HandleOPDSRecent(w http.ResponseWriter, r *http.Request) {
-	all, err := s.Store.ListSeries()
+	all, err := s.Store.ListShownSeries()
 	if err != nil {
 		writeInternalError(w, err)
 		return
@@ -187,7 +187,7 @@ func (s *Server) HandleOPDSRecent(w http.ResponseWriter, r *http.Request) {
 // HandleOPDSSearch matches series by name, writer or publisher.
 func (s *Server) HandleOPDSSearch(w http.ResponseWriter, r *http.Request) {
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
-	all, err := s.Store.ListSeries()
+	all, err := s.Store.ListShownSeries()
 	if err != nil {
 		writeInternalError(w, err)
 		return
@@ -248,27 +248,10 @@ func (s *Server) HandleOPDSOpenSearch(w http.ResponseWriter, r *http.Request) {
 // HandleOPDSSeries serves one series' issues as publications.
 func (s *Server) HandleOPDSSeries(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	sr, err := s.Store.GetSeries(id)
+	sr, err := s.Store.GetShownSeries(id)
 	if err != nil || sr == nil {
 		writeJSONError(w, http.StatusNotFound, "series not found")
 		return
-	}
-	issues, err := s.Store.ListIssues(id)
-	if err != nil {
-		writeInternalError(w, err)
-		return
-	}
-	ids := make([]string, len(issues))
-	for i, iss := range issues {
-		ids[i] = iss.ID
-	}
-	progress, err := s.Store.GetProgressForComics(ids)
-	if err != nil {
-		progress = map[string]store.Progress{}
-	}
-	extras, err := s.Store.ListIssueEnrichmentForSeries(id)
-	if err != nil {
-		extras = map[string]store.IssueEnrichment{}
 	}
 	f := opds.Feed{
 		ID:      "urn:gutter:series:" + id,
@@ -277,7 +260,44 @@ func (s *Server) HandleOPDSSeries(w http.ResponseWriter, r *http.Request) {
 		Links: append(opdsCommonLinks("/opds/series/"+id, opds.TypeAcquisition),
 			opds.Link{Rel: opds.RelUp, Href: "/opds/series", Type: opds.TypeNavigation}),
 	}
+	for _, g := range s.issueGroups(sr) {
+		if err := s.addOPDSIssues(&f, g); err != nil {
+			writeInternalError(w, err)
+			return
+		}
+	}
+	writeOPDS(w, f)
+}
+
+// addOPDSIssues adds one group of a series' issues to its feed. An annual
+// from a folder of its own is titled by that folder ("Batman Annual #1").
+func (s *Server) addOPDSIssues(f *opds.Feed, g issueGroup) error {
+	issues, err := s.Store.ListIssues(g.series.ID)
+	if err != nil {
+		return err
+	}
+	shown := make(map[string]bool, len(g.issues))
+	ids := make([]string, len(g.issues))
+	for i, iss := range g.issues {
+		ids[i] = iss.ID
+		shown[iss.ID] = true
+	}
+	progress, err := s.Store.GetProgressForComics(ids)
+	if err != nil {
+		progress = map[string]store.Progress{}
+	}
+	extras, err := s.Store.ListIssueEnrichmentForSeries(g.series.ID)
+	if err != nil {
+		extras = map[string]store.IssueEnrichment{}
+	}
+	sr := g.series
+	if g.own {
+		sr.Name += " Annual"
+	}
 	for _, iss := range issues {
+		if !shown[iss.ID] {
+			continue
+		}
 		var p *store.Progress
 		if pr, ok := progress[iss.ID]; ok {
 			p = &pr
@@ -286,9 +306,9 @@ func (s *Server) HandleOPDSSeries(w http.ResponseWriter, r *http.Request) {
 		if e, ok := extras[iss.ID]; ok {
 			ie = &e
 		}
-		f.Entries = append(f.Entries, s.opdsIssueEntry(*sr, iss, ie, p))
+		f.Entries = append(f.Entries, s.opdsIssueEntry(sr, iss, ie, p))
 	}
-	writeOPDS(w, f)
+	return nil
 }
 
 // HandleOPDSReading serves in-progress issues, most recent first.
@@ -401,8 +421,7 @@ func opdsFirstNonEmpty(vals ...string) string {
 func opdsPageCountKey(id string) string { return "opds:pages:" + id }
 
 // opdsPageCount returns an issue's page count without slow work: a cached
-// count, then the reader's own total from reading progress, then (CBZ and PDF
-// only) opening the file, which reads just its index. CBR counts aren't computed here
+// count, then the reader's own total from reading progress, then (not for CBR) opening the file, which reads just its index. CBR counts aren't computed here
 // because opening a CBR may extract the whole archive; those issues get a
 // PSE link once they've been opened (progress or cache), and are always
 // downloadable.
@@ -417,7 +436,7 @@ func (s *Server) opdsPageCount(id, filename string, p *store.Progress) int {
 	if p != nil && p.TotalPages > 0 {
 		return p.TotalPages
 	}
-	if !strings.EqualFold(filepath.Ext(filename), ".cbz") && !archive.IsPDF(filename) {
+	if !strings.EqualFold(filepath.Ext(filename), ".cbz") && !archive.IsPDF(filename) && !archive.IsEPUB(filename) {
 		return 0
 	}
 	abs, err := s.resolveComicPath(id)

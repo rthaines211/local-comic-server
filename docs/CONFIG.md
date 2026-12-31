@@ -23,7 +23,7 @@ password) or `Bearer <GUTTER_API_KEY>`. Only `GET /healthz` is open.
 | `GUTTER_PASSWORD` | none | Password for every endpoint. Required unless `GUTTER_AUTH=off`. `change-me` (the compose placeholder) is refused. |
 | `GUTTER_API_KEY` | none | Optional bearer token for scripts. |
 | `GUTTER_AUTH` | unset | `off` disables authentication. Only for a trusted private network. |
-| `GUTTER_COMICVINE_KEY` | none | ComicVine API key. Adds live lookups. |
+| `GUTTER_COMICVINE_KEY` | none | ComicVine API key. Looks series up on ComicVine; see [Metadata](#metadata). |
 | `GUTTER_METRON_USER`, `GUTTER_METRON_PASS` | none | Metron account. Adds a fallback metadata source. |
 | `GUTTER_WRITEBACK` | off | `true` turns on writing metadata into your files (also needs a read-write mount). `true` or `false` overrides `writeback_disabled`. |
 | `GUTTER_SCAN_INTERVAL` | `30m` | How often to rescan. `off` means manual scans only. |
@@ -56,7 +56,7 @@ app starts it and sets these itself; set them only to run it by hand.
 | `scan_interval` | `30m` | Same as `GUTTER_SCAN_INTERVAL`. |
 | `cbr_cache_max_gb` | `2` | Disk cache for unpacked CBR files and drawn PDF pages. |
 | `scan_file_delay_ms` | `0` | Pause between files during a scan, to go easy on slow drives. |
-| `localcv_db_path` | unset | Your ComicVine dump. Matching is off without it. |
+| `localcv_db_path` | unset | Your ComicVine dump. See [Metadata](#metadata). |
 | `gcd_db_path` | unset | Optional Grand Comics Database dump. |
 | `comicvine_api_key` | unset | Same as `GUTTER_COMICVINE_KEY`. |
 | `metron_user`, `metron_pass` | unset | Same as the `GUTTER_METRON_*` variables. |
@@ -86,11 +86,38 @@ wide, or 3072 high for a two-page spread) and keeps it in the disk cache.
 - Drawing takes up to about 0.5 GB of memory. On the first PDF after an
   install, LCS prepares its PDF engine, which takes a few seconds.
 
+## ePUBs
+
+LCS reads comic ePUBs: books whose pages are pictures, as manga shops sell them
+and Kindle Comic Converter and calibre make them. Pages come in the book's own
+reading order, and SpinRack turns them right to left when the book says so.
+
+- A page of text only, such as the credits, is left out.
+- A novel isn't listed. Nor is a picture book whose words are text laid over
+  the pictures, because the words would be missing.
+- A copy-locked ePUB from a store can't be opened and isn't listed. The log and
+  `/library/refresh/status` (`locked_epubs`) name it.
+- When a folder has `X 001.epub` beside `X 001.cbz` or `X 001.cbr`, only the CBZ
+  or CBR is listed. Beside `X 001.pdf`, only the ePUB is.
+- Writers, artists, publisher, genres and date come from the book. The series
+  is still the folder, and the number comes from the file name first. Writeback
+  leaves the file alone.
+
 ## Metadata
 
-LCS reads ComicInfo.xml from your files. Matching and enrichment need your
-own ComicVine dump (`localcv_db_path`); Metron, GCD and a ComicVine API key
-only add to it. LCS does not ship a dump.
+LCS reads ComicInfo.xml from your files. To look up what each series is, it
+needs one of these:
+
+- **A ComicVine API key** (free, from your ComicVine account). LCS looks each
+  series up on ComicVine, matches the clear ones, and lists the ones it isn't
+  sure of for you to decide. ComicVine allows about 200 lookups an hour, so a
+  large library takes a while.
+- **Your own ComicVine dump** (`localcv_db_path`). It also knows many files by
+  their contents. Metron, GCD and a key only add to it. LCS does not ship one.
+
+You can change a match, take it off or undo it at any time. A match never
+renames, moves or changes a comic file unless you turned on writing (below),
+and reading progress and details you typed in stay.
 
 ## Letting LCS write to your files
 

@@ -64,8 +64,8 @@ func (s *Store) ListProgressComicIDs() ([]string, error) {
 	return s.listIDs(`SELECT comic_id FROM reading_progress`)
 }
 
-func (s *Store) listIDs(query string) ([]string, error) {
-	rows, err := s.db.Query(query)
+func (s *Store) listIDs(query string, args ...any) ([]string, error) {
+	rows, err := s.db.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}

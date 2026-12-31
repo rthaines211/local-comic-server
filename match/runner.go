@@ -125,9 +125,11 @@ type SearchHit struct {
 }
 
 // SearchVolumes finds volumes in both dumps whose canonical name contains
-// every word of q, ComicVine first, for the console's manual pin. A linear
-// scan over ~250k names is a few milliseconds.
-func (r *Runner) SearchVolumes(q string, limit int) ([]SearchHit, error) {
+// every word of q, up to limit from each, ComicVine first, for the console's
+// manual pin. fit says how well one fits what's looked for, and the best are
+// kept; without it (nil) the newest are. A linear scan over ~250k names is a few
+// milliseconds.
+func (r *Runner) SearchVolumes(q string, limit int, fit func(localcv.Volume) int) ([]SearchHit, error) {
 	var words []string
 	for _, w := range strings.Fields(q) {
 		if k := parse.CanonicalKey(w); k != "" {
@@ -163,6 +165,13 @@ func (r *Runner) SearchVolumes(q string, limit int) ([]SearchHit, error) {
 			}
 			return hits[i].Name < hits[j].Name
 		})
+		if fit != nil {
+			fits := make(map[int64]int, len(hits))
+			for _, v := range hits {
+				fits[v.VolumeID] = fit(v)
+			}
+			sort.SliceStable(hits, func(i, j int) bool { return fits[hits[i].VolumeID] > fits[hits[j].VolumeID] })
+		}
 		if len(hits) > limit {
 			hits = hits[:limit]
 		}
@@ -311,6 +320,16 @@ func (r *Runner) recordParsedFormat(issueID string, f parse.File) error {
 	}
 }
 
+// annualVolume reports whether folder and the volume chosen for it are both
+// annuals, so its files can be bound by number like any other series'.
+func (r *Runner) annualVolume(folder parse.Folder, source, volumeID string) bool {
+	if !parse.IsAnnual(folder.Series) {
+		return false
+	}
+	vol, err := r.LookupVolume(source, volumeID)
+	return err == nil && parse.IsAnnual(vol.Name)
+}
+
 // matchSeries runs the passes for one series. forced, when set, is a volume
 // id a human chose in forcedSource; it replaces the hash/name anchor.
 func (r *Runner) matchSeries(ctx context.Context, s store.Series, forcedSource, forced string) (int, string, error) {
@@ -323,6 +342,10 @@ func (r *Runner) matchSeries(ctx context.Context, s store.Series, forcedSource, 
 	}
 
 	folder := parse.ParseFolder(baseName(s.FolderPath, s.Name))
+	// The user picked "Batman Annual" for the folder "Batman Annual (2016)":
+	// its files are that volume's issues, not strays from another one.
+	ownAnnuals := forced != "" && r.annualVolume(folder, forcedSource, forced)
+	stray := func(f parse.File) bool { return f.Format == "annual" && !ownAnnuals }
 
 	var (
 		matched     int
@@ -360,7 +383,7 @@ func (r *Runner) matchSeries(ctx context.Context, s store.Series, forcedSource, 
 			// already known in this library. Count it as unmatched, keep going.
 			// An annual binds only by hash (spec §2): it stays unbound and,
 			// like an annual hit (Ruling B), casts no vote.
-			if file.Format != "annual" {
+			if !stray(file) {
 				stateVote[store.MatchStateNoMatch]++
 				unmatched = append(unmatched, unmatchedIssue{iss, file})
 			}
@@ -373,8 +396,15 @@ func (r *Runner) matchSeries(ctx context.Context, s store.Series, forcedSource, 
 		if err == nil && isReprintPublisher(up.Publisher) {
 			err = localcv.ErrNotFound
 		}
+		// A person picked another volume than the one this file's hash names:
+		// theirs stands, and pass 2 binds the file into it by number. Not for a
+		// trade, whose hash is the only thing that tells which book it is.
+		if err == nil && forced != "" && forcedSource == store.SourceComicVine && !file.IsCollection &&
+			!stray(file) && strconv.FormatInt(up.VolumeID, 10) != forced {
+			err = localcv.ErrNotFound
+		}
 		if errors.Is(err, localcv.ErrNotFound) {
-			if file.Format != "annual" { // see above: annuals bind only by hash
+			if !stray(file) { // see above: annuals bind only by hash
 				stateVote[store.MatchStateNoMatch]++
 				unmatched = append(unmatched, unmatchedIssue{iss, file})
 			}
@@ -391,7 +421,7 @@ func (r *Runner) matchSeries(ctx context.Context, s store.Series, forcedSource, 
 		// must NOT reach the folder's vote — not just the volume vote, since
 		// dominantState goes ambiguous if any vote is ambiguous, so one
 		// annual could still poison its parent series. See spec Annuals (#6).
-		if file.Format != "annual" {
+		if !stray(file) {
 			stateVote[v.State]++
 			for k, msg := range v.Penalties {
 				penalties[k] = msg
@@ -549,7 +579,7 @@ func (r *Runner) matchSeries(ctx context.Context, s store.Series, forcedSource, 
 				}
 				items = make([]unmatchedIssue, 0, len(issues))
 				for _, iss := range issues {
-					if f := parse.ParseFile(filepath.Base(iss.Filename)); f.Format != "annual" {
+					if f := parse.ParseFile(filepath.Base(iss.Filename)); !stray(f) {
 						items = append(items, unmatchedIssue{iss, f})
 					}
 				}

@@ -31,6 +31,7 @@ type SyncSeriesResponse struct {
 	Creators         []store.Creator `json:"creators,omitempty"`
 	EnrichmentStatus string          `json:"enrichment_status,omitempty"`
 	Issues           []IssueResponse `json:"issues"`
+	annualFields
 }
 
 type SyncResponse struct {
@@ -77,7 +78,7 @@ func (s *Server) HandleSync(w http.ResponseWriter, r *http.Request) {
 	}
 	serverTime := time.Now().UnixMilli()
 
-	changed, err := s.Store.ListSeriesUpdatedSince(since)
+	changed, err := s.Store.ListShownSeriesUpdatedSince(since)
 	if err != nil {
 		writeInternalError(w, err)
 		return
@@ -88,6 +89,11 @@ func (s *Server) HandleSync(w http.ResponseWriter, r *http.Request) {
 		seriesIDsForGenres[i] = changed[i].ID
 	}
 	genresBySeries, err := s.Store.ListGenresForSeries(seriesIDsForGenres)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	annualLinks, err := s.Store.ListAnnualLinks()
 	if err != nil {
 		writeInternalError(w, err)
 		return
@@ -117,6 +123,8 @@ func (s *Server) HandleSync(w http.ResponseWriter, r *http.Request) {
 			CreatedAt:  series.CreatedAt.UTC().Format(time.RFC3339),
 			UpdatedAt:  series.UpdatedAt.UTC().Format(time.RFC3339),
 			Issues:     s.buildIssueList(series),
+
+			annualFields: s.annualFieldsFor(series, annualLinks),
 		}
 		if e, ok := extras[series.ID]; ok {
 			resp.Description = comicvine.StripHTML(e.Description)
@@ -165,7 +173,7 @@ func (s *Server) HandleSync(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	seriesIDs, err := s.Store.ListSeriesIDs()
+	seriesIDs, err := s.Store.ListShownSeriesIDs()
 	if err != nil {
 		writeInternalError(w, err)
 		return

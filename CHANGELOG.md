@@ -4,10 +4,31 @@
 
 ### New
 
+- **Pick the right series yourself, with just a ComicVine key.** The series
+  LCS isn't sure of were kept where nothing could show them unless you had a
+  ComicVine dump. Now `/review` lists them with the volumes they could be, a
+  match can be replaced (`"replace": true`), taken off or undone, and
+  `GET /review/{id}` says what a series is matched to. Files and reading
+  progress stay as they are, and so do details you typed in. The choices for a
+  series come likeliest first, by name, year and how many of its issues each
+  has, and `likely` marks the first when it's clearly ahead.
+- **Annuals are part of their series.** `Batman Annual (2016)` beside
+  `Batman (2016)`, or an `Annuals` folder inside it, now shows in that series,
+  after the regular issues, instead of as a series of its own. LCS puts them
+  together on the next scan when it's sure which series they belong to, and
+  you can undo it or choose yourself. "Next issue" in SpinRack opens an annual
+  when it came out, or where you say. Files, matches and reading progress stay
+  as they are, and a queue or collection that held the annuals holds the
+  series. See [Annuals](README.md#annuals). When you pick a Comic Vine volume
+  of annuals for a folder of annuals, its files now match by number too.
 - **Folders named in Japanese, Chinese, Korean, Cyrillic and other scripts are
   series of their own.** They all landed in one series, and so did `ナルト (2002)`
   and `ワンピース (2002)`. The next scan takes them apart. Reading progress stays
   with each comic; comics that leave a series are matched again.
+- **Comic ePUBs.** ePUBs whose pages are pictures, as manga shops sell them,
+  are listed with covers and read like any other comic, right to left when the
+  book says so. Novels and copy-locked ePUBs are left out. See
+  [ePUBs](docs/CONFIG.md#epubs) for the limits.
 - **PDF comics.** PDFs in a series folder are listed, with covers, and read
   like any other comic in SpinRack and over OPDS. The next scan adds the ones
   you already have, except where the same comic is there as a CBZ or CBR. See
@@ -33,8 +54,7 @@
   series folder (`Naruto/Volume 1`, `Naruto/v02`, `Naruto/Specials`) are now
   one series, in reading order: volumes, then loose chapters, then specials.
   Before, each folder was a series of its own. A folder with a year in its
-  name (`Batman/Batman Vol. 2 (2011)`) is still its own series, and so is
-  `Annuals`. Nothing on disk moves. The next scan joins folders you already
+  name (`Batman/Batman Vol. 2 (2011)`) is still its own series. Nothing on disk moves. The next scan joins folders you already
   had, and reading progress, bookmarks, queues, collections and matches stay.
   Folders matched to different books, or with details you typed in for just
   one of them, stay apart: change the match and scan again to join them. A
@@ -42,6 +62,28 @@
 
 ### Fixed
 
+- **A series isn't matched to another of the same name without asking.** With a
+  ComicVine key, LCS could take the 1988 Wolverine for the 2003 one, or a
+  foreign edition for the original, because the right one was an issue short.
+  It now matches by itself only when nothing else of that name could be meant,
+  and leaves the rest for you to choose. Folders of collected editions are left
+  too: Vol. 2 was given issue 2's title. Matches you already have don't change.
+- **Matching carries on after an outage.** Five tries with no internet, with
+  ComicVine down or with the hour's requests used up gave a series up until the
+  next restart. Those no longer count, and it tries again within about an hour.
+- **A comic whose `ComicInfo.xml` can't be read opens.** SpinRack said it had no
+  pages.
+- **Two library folders that each hold, say, `Batman (2016)`.** The library
+  lists one of them, but renaming it, and opening its comics, went to whichever
+  folder came first. Both now use the one it lists.
+- Picking another series than the guess in Review kept the guess's issue
+  titles and dates, and a file whose contents ComicVine knew couldn't be put in
+  another series at all.
+- The ComicVine worker could replace a match you had confirmed with its own
+  guess, and gave up for good on a series after five failed lookups. It now
+  uses the year in a folder's name (`Batman (2016)`) to tell series of one name
+  apart, leaves your matches alone, waits when the key is refused or the hour's
+  lookups are used up, and tries again after a restart.
 - Picking a match in Review saves that match or nothing. The server could
   confirm another series than the one picked, or a Grand Comics Database
   series that has none of the issues.

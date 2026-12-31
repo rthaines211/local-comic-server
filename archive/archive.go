@@ -29,6 +29,8 @@ func Open(path string) (Reader, error) {
 		return OpenCBR(path)
 	case ".pdf":
 		return OpenPDF(path)
+	case ".epub":
+		return OpenEPUB(path)
 	default:
 		return nil, fmt.Errorf("unsupported format: %s", ext)
 	}

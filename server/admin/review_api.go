@@ -9,7 +9,10 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/rthaines211/gutter-server/comicvine"
+	"github.com/rthaines211/gutter-server/enrichment"
 	"github.com/rthaines211/gutter-server/match"
+	"github.com/rthaines211/gutter-server/match/localcv"
 	"github.com/rthaines211/gutter-server/store"
 )
 
@@ -27,6 +30,9 @@ type ReviewItem struct {
 	GuessYear       string `json:"guess_year"`
 	GuessIssueCount int    `json:"guess_issue_count"`
 	GuessCoverURL   string `json:"guess_cover_url"`
+	// Candidates are the volumes it could be, likeliest first; only when
+	// matching works from a ComicVine key alone.
+	Candidates []VolumeHit `json:"candidates,omitempty"`
 }
 
 // VolumeHit is one volume search result for pinning.
@@ -38,6 +44,30 @@ type VolumeHit struct {
 	Publisher  string `json:"publisher"`
 	IssueCount int    `json:"issue_count"`
 	CoverURL   string `json:"cover_url"`
+	// Likely marks the first of a series' choices when it's clearly ahead of the
+	// others, so an app can point it out.
+	Likely bool `json:"likely,omitempty"`
+}
+
+func hitFacts(h VolumeHit) enrichment.Facts {
+	year, _ := strconv.Atoi(h.Year)
+	return enrichment.Facts{Name: h.Name, Year: year, Issues: h.IssueCount}
+}
+
+// likeliestFirst orders a series' choices, and marks the first if it's clear.
+func likeliestFirst(want enrichment.Wanted, hits []VolumeHit) {
+	enrichment.Order(want, hits, hitFacts)
+	if len(hits) == 0 {
+		return
+	}
+	// The other database's copy of the same series is no rival to it.
+	var same []enrichment.Facts
+	for _, h := range hits {
+		if h.Source == hits[0].Source {
+			same = append(same, hitFacts(h))
+		}
+	}
+	hits[0].Likely = enrichment.Clear(want, same)
 }
 
 // RegisterAPI mounts the iPad review deck's JSON routes; the global
@@ -45,9 +75,11 @@ type VolumeHit struct {
 func (a *Admin) RegisterAPI(mux *http.ServeMux) {
 	mux.HandleFunc("GET /review", a.apiReviewList)
 	mux.HandleFunc("GET /review/search", a.apiReviewSearch)
+	mux.HandleFunc("GET /review/{id}", a.apiReviewGet)
 	mux.HandleFunc("POST /review/{id}/confirm", a.apiReviewConfirm)
 	mux.HandleFunc("POST /review/{id}/volume", a.apiReviewVolume)
 	mux.HandleFunc("POST /review/{id}/dont-match", a.apiReviewDontMatch)
+	mux.HandleFunc("POST /review/{id}/reset", a.apiReviewReset)
 	a.registerAdminAPI(mux)
 }
 
@@ -68,6 +100,15 @@ func apiFail(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		apiError(w, http.StatusNotFound, "series not found")
+	case errors.Is(err, comicvine.ErrKey):
+		apiError(w, http.StatusBadGateway, "ComicVine didn't accept the API key.")
+	case errors.Is(err, comicvine.ErrLimit):
+		apiError(w, http.StatusTooManyRequests, "ComicVine's lookups for this hour are used up. Try again in a few minutes.")
+	case errors.Is(err, errVine):
+		log.Printf("review api: %v", err)
+		apiError(w, http.StatusBadGateway, "Couldn't reach ComicVine. Try again.")
+	case errors.Is(err, match.ErrOffline):
+		apiError(w, http.StatusConflict, "The series' folder is offline.")
 	case errors.Is(err, ErrAlreadyConfirmed):
 		apiError(w, http.StatusConflict, "already confirmed")
 	case errors.Is(err, ErrNoVolume), errors.Is(err, ErrBadSource), errors.Is(err, ErrNoIssueMatches),
@@ -81,8 +122,8 @@ func apiFail(w http.ResponseWriter, err error) {
 
 // matchingOn writes the 412 and returns false when matching is disabled.
 func (a *Admin) matchingOn(w http.ResponseWriter) bool {
-	if a.Match == nil {
-		apiError(w, http.StatusPreconditionFailed, "matching is disabled: set localcv_db_path")
+	if a.Match == nil && a.Vine == nil {
+		apiError(w, http.StatusPreconditionFailed, "matching is disabled: add a ComicVine API key or set localcv_db_path")
 		return false
 	}
 	return true
@@ -90,6 +131,10 @@ func (a *Admin) matchingOn(w http.ResponseWriter) bool {
 
 func (a *Admin) apiReviewList(w http.ResponseWriter, r *http.Request) {
 	if !a.matchingOn(w) {
+		return
+	}
+	if a.Match == nil {
+		a.vineReviewList(w)
 		return
 	}
 	queue, err := a.Store.ListReviewQueue(store.ReviewStates...)
@@ -158,8 +203,28 @@ func (a *Admin) apiReviewSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	hits := []VolumeHit{}
-	if q := strings.TrimSpace(r.URL.Query().Get("q")); q != "" {
-		found, err := a.Match.SearchVolumes(q, 25)
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	// Without a series the answers keep the order they were found in.
+	var want *enrichment.Wanted
+	if id := r.URL.Query().Get("series"); id != "" {
+		if s, err := a.Store.GetSeries(id); err == nil {
+			x := enrichment.WantedFor(s)
+			x.Name = q
+			want = &x
+		}
+	}
+	if a.Match == nil {
+		a.vineSearch(w, q, want)
+		return
+	}
+	if q != "" {
+		var fit func(localcv.Volume) int
+		if want != nil {
+			fit = func(v localcv.Volume) int {
+				return want.Fit(hitFacts(VolumeHit{Name: v.Name, Year: v.StartYear, IssueCount: v.IssueCount}))
+			}
+		}
+		found, err := a.Match.SearchVolumes(q, 25, fit)
 		if err != nil {
 			apiFail(w, err)
 			return
@@ -172,6 +237,9 @@ func (a *Admin) apiReviewSearch(w http.ResponseWriter, r *http.Request) {
 				CoverURL: a.Match.VolumeCoverURL(h.Source, vid),
 			})
 		}
+		if want != nil {
+			likeliestFirst(*want, hits)
+		}
 	}
 	apiJSON(w, hits)
 }
@@ -180,7 +248,11 @@ func (a *Admin) apiReviewConfirm(w http.ResponseWriter, r *http.Request) {
 	if !a.matchingOn(w) {
 		return
 	}
-	if err := a.confirm(r.PathValue("id")); err != nil {
+	confirm := a.confirm
+	if a.Match == nil {
+		confirm = a.vineConfirm
+	}
+	if err := confirm(r.PathValue("id")); err != nil {
 		apiFail(w, err)
 		return
 	}
@@ -194,6 +266,8 @@ func (a *Admin) apiReviewVolume(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Source   string `json:"source"`
 		VolumeID string `json:"volume_id"`
+		// Replace lets the pick take the place of a confirmed match.
+		Replace bool `json:"replace"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.VolumeID == "" {
 		apiError(w, http.StatusBadRequest, "source and volume_id required")
@@ -202,16 +276,11 @@ func (a *Admin) apiReviewVolume(w http.ResponseWriter, r *http.Request) {
 	if body.Source == "" {
 		body.Source = store.SourceComicVine
 	}
-	id := r.PathValue("id")
-	if err := a.setVolume(r.Context(), id, body.Source, body.VolumeID); err != nil {
-		apiFail(w, err)
-		return
+	pick := a.pick
+	if a.Match == nil {
+		pick = a.vinePick
 	}
-	if err := a.pickTook(id, body.Source, body.VolumeID); err != nil {
-		apiFail(w, err)
-		return
-	}
-	if err := a.confirm(id); err != nil {
+	if err := pick(r.Context(), r.PathValue("id"), body.Source, body.VolumeID, body.Replace); err != nil {
 		apiFail(w, err)
 		return
 	}
@@ -236,11 +305,26 @@ func (a *Admin) pickTook(id, source, vol string) error {
 	return nil
 }
 
+// apiReviewDontMatch leaves the series without a match and out of the queue.
 func (a *Admin) apiReviewDontMatch(w http.ResponseWriter, r *http.Request) {
+	a.takeOff(w, r, a.noMatch, func(id string) error { return a.Vine.NoMatch(id) })
+}
+
+// apiReviewReset takes the match off and puts the series back in the queue: an
+// undo for a pick on a series that had no match before.
+func (a *Admin) apiReviewReset(w http.ResponseWriter, r *http.Request) {
+	a.takeOff(w, r, a.resetMatch, func(id string) error { return a.Vine.Reset(id) })
+}
+
+func (a *Admin) takeOff(w http.ResponseWriter, r *http.Request, withData, withKey func(id string) error) {
 	if !a.matchingOn(w) {
 		return
 	}
-	if err := a.Store.SetDontMatch(r.PathValue("id"), true); err != nil {
+	do := withData
+	if a.Match == nil {
+		do = withKey
+	}
+	if err := do(r.PathValue("id")); err != nil {
 		apiFail(w, err)
 		return
 	}

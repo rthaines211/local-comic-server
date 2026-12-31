@@ -226,7 +226,7 @@ func (s *Server) HandleStatsSummary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	allSeries, err := s.Store.ListSeries()
+	allSeries, err := s.Store.ListShownSeries()
 	if err != nil {
 		writeInternalError(w, err)
 		return
@@ -364,7 +364,7 @@ func (s *Server) HandleStatsHistory(w http.ResponseWriter, r *http.Request) {
 func stripComicExtension(name string) string {
 	ext := strings.ToLower(filepath.Ext(name))
 	switch ext {
-	case ".cbz", ".cbr", ".cb7", ".pdf":
+	case ".cbz", ".cbr", ".cb7", ".pdf", ".epub":
 		return strings.TrimSuffix(name, filepath.Ext(name))
 	}
 	return name

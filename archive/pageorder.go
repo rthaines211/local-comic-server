@@ -33,6 +33,8 @@ func ImageEntryNames(path string) ([]string, error) {
 		if all, err = a.List(); err != nil {
 			return nil, err
 		}
+	case ".pdf", ".epub":
+		return nil, nil // their order never came from names
 	default:
 		return nil, fmt.Errorf("unsupported format: %s", path)
 	}
