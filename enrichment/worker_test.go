@@ -26,9 +26,6 @@ func (f *fakeVine) SearchVolumes(name string) ([]comicvine.Volume, error) {
 	}
 	return f.searchResults[name], nil
 }
-func (f *fakeVine) FindVolumes(q string, _ int) ([]comicvine.Volume, error) {
-	return f.SearchVolumes(q)
-}
 func (f *fakeVine) GetVolume(id int) (*comicvine.VolumeDetail, error) {
 	if f.volumeErr != nil {
 		return nil, f.volumeErr

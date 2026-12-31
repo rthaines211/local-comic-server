@@ -96,7 +96,7 @@ func TestDataSearchPutsTheLikeliestFirst(t *testing.T) {
 
 // The same series in both databases is one answer twice, not a close call.
 func TestTheOtherDatabasesCopyIsNoRival(t *testing.T) {
-	want := enrichment.Wanted{Name: "Absolute Batman", Year: 2024, Issues: 28}
+	want := []enrichment.Wanted{{Name: "Absolute Batman", Year: 2024, Issues: 28}}
 	hit := func(source, id string, n int) VolumeHit {
 		return VolumeHit{Source: source, VolumeID: id, Name: "Absolute Batman", Year: "2024", IssueCount: n}
 	}

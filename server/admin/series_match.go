@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -262,7 +263,7 @@ func vineCandidates(st store.EnrichmentState, s *store.Series) []VolumeHit {
 	for _, c := range cands {
 		out = append(out, vineHit(c))
 	}
-	likeliestFirst(enrichment.WantedFor(s), out)
+	likeliestFirst([]enrichment.Wanted{enrichment.WantedFor(s)}, out)
 	return out
 }
 
@@ -351,11 +352,24 @@ func (a *Admin) vineSearch(w http.ResponseWriter, q string, want *enrichment.Wan
 		for _, c := range found {
 			hits = append(hits, vineHit(c))
 		}
-		if want != nil {
-			likeliestFirst(*want, hits)
+		if means := enrichment.Typed(q, want); len(means) > 0 {
+			likeliestFirst(means, hits)
+			hits = worthShowing(means, hits)
 		}
 	}
 	apiJSON(w, hits)
+}
+
+// worthShowing cuts an ordered answer to 30, but keeps every one of a name
+// asked for: ComicVine knows 72 named just Batman. An app draws a cover each.
+func worthShowing(means []enrichment.Wanted, hits []VolumeHit) []VolumeHit {
+	n := 0
+	return slices.DeleteFunc(hits, func(h VolumeHit) bool {
+		n++
+		return n > 30 && !slices.ContainsFunc(means, func(w enrichment.Wanted) bool {
+			return enrichment.NormalizeName(w.Name) == enrichment.NormalizeName(h.Name)
+		})
+	})
 }
 
 func (a *Admin) vineConfirm(id string) error {
