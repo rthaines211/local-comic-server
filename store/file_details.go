@@ -12,6 +12,7 @@ import (
 // FileDetails is what a comic's own file (its ComicInfo.xml) says about the
 // issue. Each is "" when it says nothing.
 type FileDetails struct {
+	Series         string // what it says the series is called
 	Title, Summary string
 	Date           string // YYYY-MM-DD, YYYY-MM or YYYY
 	Number         string // as parse.TagNumber gives it, "" for a comic among a series' specials
@@ -184,6 +185,11 @@ func (s *Store) SaveFileDetails(seriesID, first string, details map[string]FileD
 	}
 	defer tx.Rollback()
 	changed, tagged := false, false
+	var folder string
+	if err := tx.QueryRow(`SELECT folder_path FROM series WHERE id = ?`, seriesID).Scan(&folder); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	vague := saysLittle(folder)
 	wasNumber := map[string]string{} // what the files said before
 	rest := map[string]FileDetails{} // of the comics after the first
 	for id, d := range details {
@@ -192,9 +198,9 @@ func (s *Store) SaveFileDetails(seriesID, first string, details map[string]FileD
 		var wasGenre string
 		err := tx.QueryRow(`SELECT COALESCE(f.title, ''),
 				COALESCE(f.summary, ''), COALESCE(f.date, ''), COALESCE(f.number, ''), COALESCE(f.genre, ''),
-				COALESCE(f.vine_issue, 0), COALESCE(f.vine_volume, 0), COALESCE(f.pages, 0)
+				COALESCE(f.vine_issue, 0), COALESCE(f.vine_volume, 0), COALESCE(f.pages, 0), COALESCE(f.series, '')
 			FROM issues i LEFT JOIN issue_file_dates f ON f.issue_id = i.id WHERE i.id = ?`, id).
-			Scan(&was.Title, &was.Summary, &was.Date, &was.Number, &wasGenre, &was.VineIssue, &was.VineVolume, &was.Pages)
+			Scan(&was.Title, &was.Summary, &was.Date, &was.Number, &wasGenre, &was.VineIssue, &was.VineVolume, &was.Pages, &was.Series)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
@@ -202,7 +208,7 @@ func (s *Store) SaveFileDetails(seriesID, first string, details map[string]FileD
 			return err
 		}
 		changed = changed || was.Title != d.Title || was.Summary != d.Summary || was.Date != d.Date || was.Pages != d.Pages
-		tagged = tagged || d.VineIssue > 0 && d.VineIssue != was.VineIssue || d.VineVolume > 0 && d.VineVolume != was.VineVolume
+		tagged = tagged || d.VineIssue > 0 && d.VineIssue != was.VineIssue || d.VineVolume > 0 && d.VineVolume != was.VineVolume || vague && d.Series != was.Series
 		wasNumber[id] = was.Number
 		if id == first {
 			fresh, err := takeFileDetailsTx(tx, seriesID, d, wasGenre)
@@ -213,12 +219,12 @@ func (s *Store) SaveFileDetails(seriesID, first string, details map[string]FileD
 		} else if d.Writer != "" || d.Penciller != "" || d.Publisher != "" {
 			rest[id] = d
 		}
-		if _, err := tx.Exec(`INSERT INTO issue_file_dates (issue_id, title, summary, date, number, genre, vine_issue, vine_volume, arcs, pages, problem, size, mtime)
-			SELECT id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, size, mtime FROM issues WHERE id = ?
-			ON CONFLICT(issue_id) DO UPDATE SET title = excluded.title, summary = excluded.summary, date = excluded.date,
+		if _, err := tx.Exec(`INSERT INTO issue_file_dates (issue_id, series, title, summary, date, number, genre, vine_issue, vine_volume, arcs, pages, problem, size, mtime)
+			SELECT id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, size, mtime FROM issues WHERE id = ?
+			ON CONFLICT(issue_id) DO UPDATE SET series = excluded.series, title = excluded.title, summary = excluded.summary, date = excluded.date,
 				number = excluded.number, genre = excluded.genre,
 				vine_issue = excluded.vine_issue, vine_volume = excluded.vine_volume, arcs = excluded.arcs, pages = excluded.pages, problem = excluded.problem, size = excluded.size, mtime = excluded.mtime`,
-			d.Title, d.Summary, d.Date, d.Number, genre, d.VineIssue, d.VineVolume, arcsJSON(d.Arcs), d.Pages, d.Problem, id); err != nil {
+			d.Series, d.Title, d.Summary, d.Date, d.Number, genre, d.VineIssue, d.VineVolume, arcsJSON(d.Arcs), d.Pages, d.Problem, id); err != nil {
 			return err
 		}
 	}

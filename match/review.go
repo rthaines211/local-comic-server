@@ -83,8 +83,12 @@ func (r *Runner) Reverify(seriesID string) error {
 		byIssue[im.IssueID] = im
 	}
 
-	folder := parse.ParseFolder(store.SeriesFolderName(s))
-	title := seriesTitle(*s, issues)
+	called := *s
+	if err := r.st.NameFromFiles(&called); err != nil {
+		return err
+	}
+	folder := parse.ParseFolder(store.SeriesFolderName(&called))
+	title := seriesTitle(called, issues)
 	stateVote := map[string]int{}
 	volumeVotes := map[string]int{}
 	penalties := map[string]string{}

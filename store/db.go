@@ -577,6 +577,7 @@ func migrate(db *sql.DB) error {
 		// The story arcs the comic names, as JSON (store/filearcs.go), NULL = not
 		// looked for yet.
 		"ALTER TABLE issue_file_dates ADD COLUMN arcs TEXT",
+		"ALTER TABLE issue_file_dates ADD COLUMN series TEXT NOT NULL DEFAULT ''",
 		"CREATE INDEX IF NOT EXISTS idx_issue_file_problem ON issue_file_dates(problem) WHERE problem <> ''",
 		// What is kept in and above a series' folder (store/folder_facts.go).
 		"ALTER TABLE series ADD COLUMN folder_name TEXT NOT NULL DEFAULT ''",
@@ -674,6 +675,9 @@ func migrate(db *sql.DB) error {
 		return err
 	}
 	if err := once(db, "unusual_numbers", rereadUnusualNumbers); err != nil {
+		return err
+	}
+	if err := once(db, "series_in_details", rereadVagueFolders); err != nil {
 		return err
 	}
 	if err := once(db, "repair_places", repairPlaces); err != nil {

@@ -185,6 +185,20 @@ func (r *Runner) issuesFor(source string, id int64) ([]localcv.Issue, error) {
 	return r.cv.IssuesByVolume(id)
 }
 
+// NumbersIn lists the numbers of a volume's issues.
+func (r *Runner) NumbersIn(source, volumeID string) ([]string, error) {
+	id, err := strconv.ParseInt(volumeID, 10, 64)
+	if err != nil {
+		return nil, nil
+	}
+	issues, err := r.issuesFor(source, id)
+	numbers := make([]string, len(issues))
+	for i, iss := range issues {
+		numbers[i] = iss.IssueNumber
+	}
+	return numbers, err
+}
+
 // SearchHit is a console search result: a volume and which dump it is from.
 type SearchHit struct {
 	localcv.Volume
@@ -504,6 +518,9 @@ func (r *Runner) matchSeries(ctx context.Context, s store.Series, forcedSource, 
 		return 0, "", ErrOffline
 	}
 
+	if err := r.st.NameFromFiles(&s); err != nil {
+		return 0, "", err
+	}
 	folder := parse.ParseFolder(store.SeriesFolderName(&s))
 	foreign := foreignEdition(&s, issues)
 	title := seriesTitle(s, issues)
