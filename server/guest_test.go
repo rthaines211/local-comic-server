@@ -19,7 +19,7 @@ import (
 // the owner's reading and devices, the Mac's disks, and running LCS.
 var ownersOnly = []string{
 	"GET /library/{id}/recap",
-	"GET /library/why",
+	"GET /library/why", "GET /library/duplicates",
 	"GET /library/check",
 	"GET /page-flags",
 	"GET /stats/summary",

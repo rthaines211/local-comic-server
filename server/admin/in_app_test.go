@@ -39,6 +39,9 @@ func TestTheAppsServerHasNoConsole(t *testing.T) {
 		if w := get("GET", "/_admin/"); !strings.Contains(w.Body.String(), "in the LCS app") {
 			t.Errorf("GET /_admin/: %d", w.Code)
 		}
+		if w := get("GET", "/_admin/duplicates"); w.Code != 200 || !strings.Contains(w.Body.String(), "own twice") || strings.Contains(w.Body.String(), `href="/_admin/config"`) {
+			t.Errorf("GET /_admin/duplicates: %d", w.Code)
+		}
 		if w := get("POST", "/_admin/scanner/schedule"); w.Code != http.StatusGone {
 			t.Errorf("POST: %d", w.Code)
 		}

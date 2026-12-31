@@ -189,6 +189,7 @@ func (a *Admin) EndWriteback() { a.writebackRunning.Store(false) }
 
 // PageData is passed to every admin template.
 type PageData struct {
+	InApp         bool // only this page is served: no links to the others
 	ActivePage    string
 	Title         string
 	Port          int
@@ -307,14 +308,18 @@ func New(st *store.Store, c *cache.LRU, comicDirs []string, coverDir string, dbP
 
 // Register mounts the admin routes onto the given mux.
 func (a *Admin) Register(root *http.ServeMux) {
+	staticSub, _ := fs.Sub(staticFS, "static")
+	static := http.StripPrefix("/_admin/static/", http.FileServer(http.FS(staticSub)))
 	if a.InApp {
 		root.HandleFunc("/_admin/", a.handleInApp)
+		// The app has no page for these yet.
+		root.HandleFunc("GET /_admin/duplicates", a.handleDuplicates)
+		root.Handle("GET /_admin/static/", static)
 		return
 	}
 	mux := http.NewServeMux()
 	root.Handle("/_admin/", mux)
-	staticSub, _ := fs.Sub(staticFS, "static")
-	mux.Handle("GET /_admin/static/", http.StripPrefix("/_admin/static/", http.FileServer(http.FS(staticSub))))
+	mux.Handle("GET /_admin/static/", static)
 	mux.HandleFunc("GET /_admin/library/{id}", a.handleSeries)
 	mux.HandleFunc("GET /_admin/library", a.handleLibrary)
 	mux.HandleFunc("GET /_admin/scanner", a.handleScanner)
@@ -325,6 +330,7 @@ func (a *Admin) Register(root *http.ServeMux) {
 	mux.HandleFunc("GET /_admin/endpoints", a.handleEndpoints)
 	mux.HandleFunc("GET /_admin/logs", a.handleLogs)
 	mux.HandleFunc("GET /_admin/activity", a.handleActivity)
+	mux.HandleFunc("GET /_admin/duplicates", a.handleDuplicates)
 	mux.HandleFunc("GET /_admin/match/series/{id}", a.handleMatchSeriesDetail)
 	mux.HandleFunc("GET /_admin/match/review", a.handleMatchReview)
 	mux.HandleFunc("POST /_admin/match/review/skip", a.handleMatchReviewSkip)
@@ -362,10 +368,17 @@ func (a *Admin) render(w http.ResponseWriter, page string, data PageData) {
 	}
 }
 
+func (a *Admin) handleDuplicates(w http.ResponseWriter, r *http.Request) {
+	data := a.baseData("duplicates") // the page asks GET /library/duplicates
+	data.Title = "Comics you own twice"
+	a.render(w, "duplicates.html", data)
+}
+
 func (a *Admin) baseData(activePage string) PageData {
 	allSeries, _ := a.Store.ListSeries()
 	return PageData{
 		ActivePage:    activePage,
+		InApp:         a.InApp,
 		Port:          a.Port,
 		SeriesCount:   len(allSeries),
 		EndpointCount: a.RouteCount,

@@ -121,8 +121,13 @@ A folder that is a link (`ln -s`) is followed, and its comics are listed as if
 they were there. A folder is listed only once, so a link to one that is in the
 library already adds nothing, and a link to a folder that holds the library is
 ignored. When the drive a link leads to is away, its series stay. In Docker, a
-link works only when the folder it leads to is in the container too. An alias
-made in the Finder isn't a link and isn't followed.
+link works only when the folder it leads to is in the container too.
+
+An alias made in the Finder is followed when LCS runs on a Mac: the folder it
+leads to counts as one of your comics folders for as long as the alias is there.
+The same limits as for links apply, and its series stay while its drive is away.
+An alias to a single comic isn't followed. LCS in Docker or on Linux can't read
+aliases.
 
 To keep a folder out of the library, put a file named `.lcsignore` in it. What is
 in the file doesn't matter; it can be empty. The next scan leaves out that folder
@@ -438,6 +443,28 @@ looks at it for three seconds or isn't a whole comic yet. It isn't listed, or
 stays listed as it was. `still_copying` says how many there were, and LCS scans
 again a minute later, then less and less often until none is left.
 
+### Comics you own twice
+
+`POST /library/duplicates` looks for comics that are there more than once, in all
+your comics folders, and for files beside a listed comic that LCS leaves out.
+The browser page shows them under **Owned twice**. LCS only lists them: it never
+deletes a comic.
+
+`GET /library/duplicates` answers `state` (`never`, `running`, `stopped` or
+`done`), `compared` and `total`, `extra` (the bytes that all but the largest file of
+each comic take) and `groups`. The `kind` of a group says how sure it is:
+
+- `exact`: the files are the same to the byte;
+- `same_pages`: two CBZs with the same pages and other details in them, which are
+  found when their names are alike too;
+- `same_issue`: matched to the same issue on ComicVine, or the same name beside
+  each other in another kind of file. These can be different scans, so look before
+  you delete one.
+
+`DELETE` stops it. It waits while a scan runs or someone reads. The report is
+forgotten at a restart. Two names for one file (a link) count once. A copy made in
+the Finder on the same Mac disk may take no extra space, which LCS can't see.
+
 ## A drive inside a comics folder
 
 A drive or share can be mounted on a folder inside a comics folder. When it goes
@@ -463,6 +490,7 @@ changes nothing.
 | `hidden`, `bin` | It, or a folder it is in, starts with a dot, or is the drive's own or its trash. |
 | `ignored` | It is in a folder with a file named `.lcsignore` in it. |
 | `packed`, `picture`, `ebook`, `unfinished`, `wrong_kind` | It isn't a comic by its name. |
+| `alias` | A Finder alias. The text says where it leads and why its comics aren't listed. |
 | `no_comic`, `document`, `piece` | A ZIP or RAR without the pages of a comic in it, a PDF of text, or one piece of a RAR that was cut up. `damaged`: a ZIP or RAR that can't be read. |
 | `novel`, `locked`, `unsupported` | An ePUB that can't be shown as a comic. |
 | `better_copy` | The same comic lies beside it in a better kind of file, named in `instead`. |

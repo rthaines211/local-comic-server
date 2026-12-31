@@ -48,6 +48,7 @@ func TestAllScreensRender(t *testing.T) {
 	screens := []struct{ name, path string }{
 		{"overview", "/_admin/"},
 		{"library", "/_admin/library"},
+		{"duplicates", "/_admin/duplicates"},
 		{"libraryTable", "/_admin/library?view=table"},
 		{"libraryFiltered", "/_admin/library?view=grid&q=saga&status=new"},
 		{"series", "/_admin/library/saga"},

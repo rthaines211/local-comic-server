@@ -92,6 +92,7 @@ type libraryWalk struct {
 	following bool // a link
 
 	links []string            // found on the way, to be followed at the end
+	files []string            // the ones that can be Finder aliases
 	seen  map[string][]string // the folders gone through, by comicKey
 	roots []string            // library folders, where they really are
 	away  []string            // the ones that this scan leaves alone
@@ -122,6 +123,8 @@ func (w *libraryWalk) contents(dir, real string, entries []fs.DirEntry, ok bool)
 			}
 		case isLink(e.Type()) && !leftOutFolder(e.Name()) && !isComicName(e.Name()):
 			w.links = append(w.links, path)
+		case followsAliases && e.Type().IsRegular() && maybeAlias(e.Name()):
+			w.files = append(w.files, path)
 		}
 	}
 }
