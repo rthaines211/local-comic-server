@@ -1,9 +1,12 @@
 package store
 
 import (
+	"database/sql"
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/rthaines211/gutter-server/match/parse"
 )
 
 // Some folders are named after what is in them and not after a series:
@@ -73,10 +76,86 @@ func SeriesFolderName(s *Series) string {
 	if s.FolderPath == "" {
 		return s.Name
 	}
-	if name := filepath.Base(s.FolderPath); IsLoose(s.FolderPath) || !PlainFolder(name) {
+	if name := filepath.Base(s.FolderPath); IsLoose(s.FolderPath) || !PlainFolder(name) && !vagueFolderRe.MatchString(name) {
 		return name
 	}
 	return s.Name
+}
+
+// vagueFolderRe is a folder where comics lie until someone sorts them.
+var vagueFolderRe = regexp.MustCompile(`(?i)^(?:(?:my[\s_-]*)?(?:new|unsorted|unread|unknown|misc(?:ellaneous)?|various|other|temp|tmp|inbox|incoming|imports?|imported|downloads?|downloaded|to[\s_-]*(?:read|sort|do)|desktop|documents|torrents|stuff)` +
+	`(?:[\s_-]*(?:comics?|issues?|releases?|arrivals|files|folder|stuff))?|untitled[\s_-]*folder|(?:my|all|some|more|old)[\s_-]*comics?)(?:[\s_-]*\(?\d{1,3}\)?)?$`)
+
+// saysLittle is whether neither a folder's name nor the one above it tells which
+// series is in it.
+func saysLittle(folder string) bool {
+	name := filepath.Base(folder)
+	return folder != "" && !IsLoose(folder) && (vagueFolderRe.MatchString(name) || PlainFolder(name) && FolderTitle(folder) == name)
+}
+
+// NameFromFiles gives sr, for looking it up, the name that its comics have for
+// their series when its folder says little ("Downloads"). They have to agree, and
+// half of them to say it. It saves nothing: tomorrow other comics can lie there.
+func (s *Store) NameFromFiles(sr *Series) error {
+	if !saysLittle(sr.FolderPath) || NameTyped(sr) || sr.FolderName != "" {
+		return nil
+	}
+	rows, err := s.db.Query(`SELECT COALESCE(f.series, '') FROM issues i LEFT JOIN issue_file_dates f ON f.issue_id = i.id WHERE i.series_id = ? ORDER BY i.position`, sr.ID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	all, say, name := 0, 0, ""
+	for rows.Next() {
+		var is string
+		if err := rows.Scan(&is); err != nil {
+			return err
+		}
+		all++
+		if is == "" {
+			continue
+		}
+		if say++; name == "" {
+			name = is
+		} else if parse.CanonicalKey(name) != parse.CanonicalKey(is) {
+			return rows.Err()
+		}
+	}
+	if err := rows.Err(); err != nil || name == "" || say*2 < all {
+		return err
+	}
+	sr.Name = name
+	return nil
+}
+
+// rereadVagueFolders has the comics in such folders read once more, for the name
+// that wasn't noted before.
+func rereadVagueFolders(db *sql.DB) error {
+	rows, err := db.Query(`SELECT id, folder_path FROM series`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id, folder string
+		if err := rows.Scan(&id, &folder); err != nil {
+			return err
+		}
+		if vagueFolderRe.MatchString(filepath.Base(folder)) || PlainFolder(filepath.Base(folder)) {
+			ids = append(ids, id)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	rows.Close()
+	for _, id := range ids {
+		if _, err := db.Exec(`UPDATE issue_file_dates SET size = -1 WHERE issue_id IN (SELECT id FROM issues WHERE series_id = ?)`, id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // NamePlainFolder gives a series listed as "TPB" the name and year its folder

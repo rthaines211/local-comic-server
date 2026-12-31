@@ -54,18 +54,18 @@ func TestFit(t *testing.T) {
 		why           string
 		better, worse Facts
 	}{
-		{"the exact year over the year before", Facts{"Batman", 2016, 50, "", false}, Facts{"Batman", 2015, 50, "", false}},
-		{"the exact year over the year after", Facts{"Batman", 2016, 50, "", false}, Facts{"Batman", 2017, 90, "", false}},
-		{"the exact year and nearly enough over a year off and enough", Facts{"Batman", 2016, 45, "", false}, Facts{"Batman", 2017, 60, "", false}},
-		{"a year off and enough over the exact year and hardly any", Facts{"Batman", 2015, 60, "", false}, Facts{"Batman", 2016, 3, "", false}},
-		{"more of the issues when none has them all", Facts{"Batman", 2016, 40, "", false}, Facts{"Batman", 2016, 12, "", false}},
-		{"the name over the year", Facts{"Batman", 1940, 715, "", false}, Facts{"Batman Beyond", 2016, 50, "", false}},
+		{"the exact year over the year before", Facts{"Batman", 2016, 50, "", false, nil}, Facts{"Batman", 2015, 50, "", false, nil}},
+		{"the exact year over the year after", Facts{"Batman", 2016, 50, "", false, nil}, Facts{"Batman", 2017, 90, "", false, nil}},
+		{"the exact year and nearly enough over a year off and enough", Facts{"Batman", 2016, 45, "", false, nil}, Facts{"Batman", 2017, 60, "", false, nil}},
+		{"a year off and enough over the exact year and hardly any", Facts{"Batman", 2015, 60, "", false, nil}, Facts{"Batman", 2016, 3, "", false, nil}},
+		{"more of the issues when none has them all", Facts{"Batman", 2016, 40, "", false, nil}, Facts{"Batman", 2016, 12, "", false, nil}},
+		{"the name over the year", Facts{"Batman", 1940, 715, "", false, nil}, Facts{"Batman Beyond", 2016, 50, "", false, nil}},
 	} {
 		if w.Fit(c.better) <= w.Fit(c.worse) {
 			t.Errorf("%s: %d, %d", c.why, w.Fit(c.better), w.Fit(c.worse))
 		}
 	}
-	if w.Fit(Facts{"Batman", 2016, 50, "", false}) != w.Fit(Facts{"Batman", 2016, 130, "", false}) {
+	if w.Fit(Facts{"Batman", 2016, 50, "", false, nil}) != w.Fit(Facts{"Batman", 2016, 130, "", false, nil}) {
 		t.Error("more issues than the series has count against a volume")
 	}
 	if (Wanted{Name: "Batman"}).Fit(Facts{Name: "Batman"}) <= 0 {
@@ -75,22 +75,22 @@ func TestFit(t *testing.T) {
 
 func TestOnlyAClearFirstIsPointedOut(t *testing.T) {
 	w := Wanted{Name: "Absolute Batman", Year: 2024, Issues: 28}
-	right := Facts{"Absolute Batman", 2024, 25, "", false}
+	right := Facts{"Absolute Batman", 2024, 25, "", false, nil}
 	for _, c := range []struct {
 		why  string
 		w    Wanted
 		list []Facts
 		want bool
 	}{
-		{"far ahead", w, []Facts{right, {"Absolute Batman", 2025, 3, "", false}}, true},
+		{"far ahead", w, []Facts{right, {"Absolute Batman", 2025, 3, "", false, nil}}, true},
 		{"on its own", w, []Facts{right}, true},
-		{"the year alone tells them apart", w, []Facts{{"Absolute Batman", 2024, 30, "", false}, {"Absolute Batman", 2025, 30, "", false}}, true},
+		{"the year alone tells them apart", w, []Facts{{"Absolute Batman", 2024, 30, "", false, nil}, {"Absolute Batman", 2025, 30, "", false, nil}}, true},
 		{"two alike", w, []Facts{right, right}, false},
-		{"nearly alike", w, []Facts{right, {"Absolute Batman", 2024, 22, "", false}}, false},
-		{"another name", w, []Facts{{"Absolute Batman Annual", 2024, 28, "", false}}, false},
-		{"another year", w, []Facts{{"Absolute Batman", 2012, 28, "", false}}, false},
-		{"hardly any of the issues", w, []Facts{{"Absolute Batman", 2024, 3, "", false}}, false},
-		{"no year known, two of the name", Wanted{Name: "Batman", Issues: 50}, []Facts{{"Batman", 1940, 715, "", false}, {"Batman", 2016, 130, "", false}}, false},
+		{"nearly alike", w, []Facts{right, {"Absolute Batman", 2024, 22, "", false, nil}}, false},
+		{"another name", w, []Facts{{"Absolute Batman Annual", 2024, 28, "", false, nil}}, false},
+		{"another year", w, []Facts{{"Absolute Batman", 2012, 28, "", false, nil}}, false},
+		{"hardly any of the issues", w, []Facts{{"Absolute Batman", 2024, 3, "", false, nil}}, false},
+		{"no year known, two of the name", Wanted{Name: "Batman", Issues: 50}, []Facts{{"Batman", 1940, 715, "", false, nil}, {"Batman", 2016, 130, "", false, nil}}, false},
 		{"none", w, nil, false},
 	} {
 		if got := Clear(c.w, c.list); got != c.want {

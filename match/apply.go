@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/rthaines211/gutter-server/match/gcd"
 	"github.com/rthaines211/gutter-server/match/localcv"
@@ -105,6 +107,7 @@ func (r *Runner) applyPrimary(seriesID string) error {
 			}
 			if err := r.st.UpsertIssueEnrichment(store.IssueEnrichment{
 				IssueID:    im.IssueID,
+				Creators:   creatorsJSON(credits),
 				VineID:     0, // GCD has no ComicVine id; same as a Metron row without one
 				Title:      gi.IssueName,
 				Summary:    gi.Description, // GCD synopsis; was hardcoded ""
@@ -142,12 +145,19 @@ func (r *Runner) applyPrimary(seriesID string) error {
 				log.Printf("match: apply %s: metron issue %d: %v", seriesID, upstreamID, err)
 				continue
 			}
+			theirs := []store.Creator{}
+			for _, cr := range mi.Credits {
+				if cr.Creator != "" && len(cr.Roles) > 0 {
+					theirs = append(theirs, store.Creator{Name: cr.Creator, Role: strings.Join(cr.Roles, ", ")})
+				}
+			}
 			if err := r.st.UpsertIssueEnrichment(store.IssueEnrichment{
 				IssueID:    im.IssueID,
 				VineID:     mi.CVID, // 0 when Metron has no CV cross-reference
 				Title:      mi.Title,
 				Summary:    mi.Desc,
 				CoverDate:  mi.CoverDate,
+				Creators:   creatorsJSON(theirs),
 				EnrichedAt: r.nowMs(),
 			}); err != nil {
 				return err
@@ -190,6 +200,7 @@ func (r *Runner) applyPrimary(seriesID string) error {
 			Summary:    iss.Description,
 			CoverDate:  iss.CoverDate,
 			Characters: charactersJSON(iss.CharacterNames),
+			Creators:   convertCredits(iss.PersonCredits),
 			EnrichedAt: r.nowMs(),
 		}); err != nil {
 			return err
@@ -269,14 +280,28 @@ func (r *Runner) applyPrimary(seriesID string) error {
 		})
 	}
 
+	description, creators := seriesSrc.Description, convertCredits(seriesSrc.PersonCredits)
+	// The issue is only a stand-in: it speaks of itself, and names who made it.
+	vol, err := r.cv.VolumeByID(majorityVolumeID)
+	if err := unreadable(err); err != nil {
+		return err
+	}
+	if err == nil {
+		description = firstNonEmpty(vol.Description, description)
+		credits, err := r.cv.CreditsByVolume(majorityVolumeID)
+		if err != nil {
+			return unreadable(err)
+		}
+		creators = everyone(credits)
+	}
 	startYear, _ := strconv.Atoi(seriesSrc.VolumeStartYear)
 	return r.st.UpsertSeriesEnrichment(store.SeriesEnrichment{
 		SeriesID:    seriesID,
 		VolumeID:    volumeID,
-		Description: seriesSrc.Description,
+		Description: description,
 		Publisher:   seriesSrc.Publisher,
 		StartYear:   startYear,
-		Creators:    convertCredits(seriesSrc.PersonCredits),
+		Creators:    creators,
 		Genre:       modeGenre(genreTally), // empty for pure-CV; populated later by the merge
 		Status:      "confirmed",           // existing vocabulary is 'auto' | 'confirmed'
 		VolumeName:  seriesSrc.VolumeName,
@@ -426,13 +451,16 @@ func (r *Runner) secondaryEnrichment(source string, id int64) (*store.SeriesEnri
 	if err != nil {
 		return nil, nil, err
 	}
-	for i, ci := range cis {
+	credits, err := r.cv.CreditsByVolume(id)
+	if err != nil {
+		return nil, nil, err
+	}
+	se.Creators = everyone(credits)
+	for _, ci := range cis {
 		issues[parse.NormalizeGCDNumber(ci.IssueNumber)] = store.IssueEnrichment{
 			Title: ci.IssueName, Summary: ci.Description, CoverDate: ci.CoverDate,
 			Characters: charactersJSON(ci.CharacterNames),
-		}
-		if i == 0 { // representative issue → CV series creators
-			se.Creators = convertCredits(ci.PersonCredits)
+			Creators:   convertCredits(ci.PersonCredits),
 		}
 	}
 	return se, issues, nil
@@ -547,27 +575,73 @@ func modeGenre(tally map[string]int) string {
 	return best
 }
 
-// convertCredits reshapes the dump's person_credits array into the JSON the
-// store expects. An unparseable value yields an empty array rather than an
-// error: bad credits must not block an otherwise good match.
-func convertCredits(raw string) string {
-	if raw == "" {
-		return "[]"
+// everyone puts the credits of a volume's issues together: each person once, with
+// all their jobs, whoever worked on the most issues first.
+func everyone(issues []string) string {
+	type person struct {
+		store.Creator
+		issues int
+		jobs   []string
 	}
-	var in []cvCredit
-	if err := json.Unmarshal([]byte(raw), &in); err != nil {
-		return "[]"
-	}
-	out := make([]store.Creator, 0, len(in))
-	for _, c := range in {
-		if c.Name == "" {
-			continue
+	byWho := map[string]*person{}
+	all := []*person{}
+	for _, raw := range issues {
+		here := map[*person]bool{}
+		for _, c := range readCredits(raw) {
+			who := strconv.FormatInt(c.ID, 10)
+			if c.ID == 0 {
+				who = strings.ToLower(c.Name)
+			}
+			p := byWho[who]
+			if p == nil {
+				p = &person{Creator: c}
+				byWho[who], all = p, append(all, p)
+			}
+			if !here[p] {
+				here[p] = true
+				p.issues++
+			}
+			for _, job := range strings.Split(c.Role, ",") {
+				if job = strings.TrimSpace(job); job != "" && !slices.Contains(p.jobs, job) {
+					p.jobs = append(p.jobs, job)
+				}
+			}
 		}
-		out = append(out, store.Creator{ID: c.ID, Name: c.Name, Role: c.Role})
 	}
-	b, err := json.Marshal(out)
+	slices.SortStableFunc(all, func(a, b *person) int { return b.issues - a.issues })
+	out := make([]store.Creator, len(all))
+	for i, p := range all {
+		out[i] = store.Creator{ID: p.ID, Name: p.Name, Role: strings.Join(p.jobs, ", ")}
+	}
+	return creatorsJSON(out)
+}
+
+func creatorsJSON(list []store.Creator) string {
+	if len(list) == 0 {
+		return "[]"
+	}
+	b, err := json.Marshal(list)
 	if err != nil {
 		return "[]"
 	}
 	return string(b)
+}
+
+// convertCredits reshapes the dump's person_credits array into the JSON the
+// store expects. An unparseable value yields an empty array rather than an
+// error: bad credits must not block an otherwise good match.
+func convertCredits(raw string) string { return creatorsJSON(readCredits(raw)) }
+
+func readCredits(raw string) []store.Creator {
+	var in []cvCredit
+	if raw == "" || json.Unmarshal([]byte(raw), &in) != nil {
+		return nil
+	}
+	out := make([]store.Creator, 0, len(in))
+	for _, c := range in {
+		if c.Name != "" {
+			out = append(out, store.Creator{ID: c.ID, Name: c.Name, Role: c.Role})
+		}
+	}
+	return out
 }

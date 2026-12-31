@@ -16,10 +16,14 @@ import (
 // Site answers searches the way ComicVine was seen to on 2026-12-31: at most
 // 100 at a time, volumes named just what was asked for first, further pages by
 // page and not by offset. Any of the words is enough. That names with more of
-// the words come before others is a guess, and so is that accents don't matter.
+// the words come before others is a guess, and so are that accents don't matter
+// and that it looks in the other names of a volume.
 type Site struct {
-	Vols  []comicvine.Volume
-	Asked []string // the searches
+	Vols   []comicvine.Volume
+	Asked  []string                  // the searches
+	Issues map[int][]comicvine.Issue // by volume
+	Down   bool                      // it doesn't answer
+	Others int                       // questions that weren't searches
 }
 
 // Add makes a volume and returns its id.
@@ -50,6 +54,19 @@ func (s *Site) AddBatmen() (dc2016, dc2011 int) {
 	return dc2016, dc2011
 }
 
+const notFound = `{"error":"Object Not Found","status_code":101,"results":[]}`
+
+// AddIssues gives a volume issues 1 to n.
+func (s *Site) AddIssues(volume, n int) {
+	if s.Issues == nil {
+		s.Issues = map[int][]comicvine.Issue{}
+	}
+	for i := 1; i <= n; i++ {
+		s.Issues[volume] = append(s.Issues[volume], comicvine.Issue{ID: volume*1000 + i, Number: strconv.Itoa(i),
+			Title: fmt.Sprintf("Part %d", i), CoverDate: "2012-05-01"})
+	}
+}
+
 // Client is a ComicVine client that asks the site.
 func (s *Site) Client(t *testing.T) *comicvine.Client {
 	t.Helper()
@@ -63,8 +80,41 @@ func (s *Site) Client(t *testing.T) *comicvine.Client {
 
 func (s *Site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
+	if s.Down {
+		http.Error(w, "down", http.StatusServiceUnavailable)
+		return
+	}
+	if r.URL.Path != "/search/" {
+		s.Others++
+	}
+	if id, ok := strings.CutPrefix(r.URL.Path, "/issue/4000-"); ok {
+		n, _ := strconv.Atoi(strings.Trim(id, "/"))
+		for vol, list := range s.Issues {
+			for _, i := range list {
+				if i.ID == n {
+					fmt.Fprintf(w, `{"status_code":1,"results":{"id":%d,"volume":{"id":%d}}}`, n, vol)
+					return
+				}
+			}
+		}
+		fmt.Fprint(w, notFound)
+		return
+	}
+	if r.URL.Path == "/issues/" {
+		n, _ := strconv.Atoi(strings.TrimPrefix(q.Get("filter"), "volume:"))
+		var list []string
+		for _, i := range s.Issues[n] {
+			list = append(list, fmt.Sprintf(`{"id":%d,"issue_number":%q,"name":%q,"description":%q,"cover_date":%q}`, i.ID, i.Number, i.Title, i.Summary, i.CoverDate))
+		}
+		fmt.Fprintf(w, `{"status_code":1,"number_of_total_results":%d,"results":[%s]}`, len(list), strings.Join(list, ","))
+		return
+	}
 	if id, ok := strings.CutPrefix(r.URL.Path, "/volume/4050-"); ok {
 		n, _ := strconv.Atoi(strings.Trim(id, "/"))
+		if n < 1 || n > len(s.Vols) {
+			fmt.Fprint(w, notFound)
+			return
+		}
 		fmt.Fprintf(w, `{"status_code":1,"results":%s}`, volume(s.Vols[n-1]))
 		return
 	}
@@ -78,8 +128,9 @@ func (s *Site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	total := 0
 	for _, v := range s.Vols {
 		name, n := parse.Fold(v.Name), 0
+		all := parse.Fold(strings.Join(append([]string{v.Name}, v.Aliases...), "\n"))
 		for _, word := range words {
-			if strings.Contains(name, word) {
+			if strings.Contains(all, word) {
 				n++
 			}
 		}
@@ -105,6 +156,6 @@ func (s *Site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func volume(v comicvine.Volume) string {
-	return fmt.Sprintf(`{"id":%d,"name":%q,"start_year":"%d","publisher":{"name":%q},"count_of_issues":%d,"description":%q}`,
-		v.ID, v.Name, v.StartYear, v.Publisher, v.CountOfIssues, v.Description)
+	return fmt.Sprintf(`{"id":%d,"name":%q,"start_year":"%d","publisher":{"name":%q},"count_of_issues":%d,"description":%q,"aliases":%q,"image":{"medium_url":%q}}`,
+		v.ID, v.Name, v.StartYear, v.Publisher, v.CountOfIssues, v.Description, strings.Join(v.Aliases, "\r\n"), v.CoverURL)
 }

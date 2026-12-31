@@ -29,6 +29,7 @@ type Server struct {
 	Rescan       func()       // scan + pipeline; HandleRefreshLibrary uses it when set
 	Changes      *ChangeWatch // nil: nobody tells of changes in the comics folders
 	Enrichment   *enrichment.Worker
+	Details      *DetailsReader  // nil in tests
 	Creators     *creators.Index // nil when localcv isn't configured
 	ocrRunner    ocr.PageOCR
 	guesses      *guessGuard // wrong passwords, by device
@@ -145,6 +146,9 @@ func (s *Server) routes() []route {
 		{"PUT /comics/{id}/read-after", s.HandlePutReadAfter},
 		{"PATCH /comics/{id}/metadata", s.HandlePatchComicMetadata},
 		{"PATCH /series/{id}/metadata", s.HandlePatchSeriesMetadata},
+		{"GET /series/{id}/details", s.HandleSeriesDetails},
+		{"POST /series/{id}/metadata/reset", s.HandleResetSeriesMetadata},
+		{"POST /comics/{id}/metadata/reset", s.HandleResetComicMetadata},
 		{"GET /reading", s.HandleGetReading},
 		{"PUT /reading/batch", s.HandleBatchReading},
 		{"DELETE /reading/batch", s.HandleBatchDeleteReading},

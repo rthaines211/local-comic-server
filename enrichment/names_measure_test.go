@@ -43,7 +43,7 @@ var numberRe = regexp.MustCompile(`\{i(?::0(\d))?\}`)
 // others. The site is a stand-in, and the real one may answer a search otherwise.
 func TestTwoHundredNames(t *testing.T) {
 	// Change these when the score changes, and only the first one down for a reason.
-	const wantRight, wantWrong = 172, 0
+	const wantRight, wantWrong = 173, 0
 
 	names := table(t, "names.tsv")
 	if len(names) != 200 {
@@ -60,7 +60,10 @@ func TestTwoHundredNames(t *testing.T) {
 				issues, _ := strconv.Atoi(v[2])
 				id := site.Add(v[0], year, issues, v[3])
 				called[id] = fmt.Sprintf("%s (%d) %s", v[0], year, v[3])
-				if len(v) > 4 {
+				if len(v) > 5 {
+					site.Vols[id-1].Aliases = strings.Split(v[5], "|")
+				}
+				if len(v) > 4 && v[4] != "" {
 					site.Vols[id-1].Description = "Trade paperbacks collecting " + v[0] + "."
 					called[id] += " books"
 				}

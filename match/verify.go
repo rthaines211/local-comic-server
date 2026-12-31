@@ -3,6 +3,7 @@ package match
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 
 	"github.com/rthaines211/gutter-server/match/localcv"
@@ -30,6 +31,16 @@ func sameTitle(a, b string) bool {
 	return parse.CanonicalKey(a) == parse.CanonicalKey(b) || parse.JoinedKey(a) == parse.JoinedKey(b)
 }
 
+// alsoCalled is whether the comics have one of the volume's other names, which
+// counts only beside a year that agrees.
+func alsoCalled(folder parse.Folder, file string, iss *localcv.Issue) bool {
+	year, err := strconv.Atoi(iss.VolumeStartYear)
+	if err != nil || folder.Year == 0 || folder.Year-year > yearSlack || year-folder.Year > yearSlack {
+		return false
+	}
+	return slices.ContainsFunc(iss.VolumeAliases, func(a string) bool { return sameTitle(file, a) || sameTitle(folder.Series, a) })
+}
+
 // Verify compares a resolved ComicVine issue against the local names.
 //
 // An MD5 hit is an exact-bytes match, so this is a guard against a mis-tagged
@@ -43,7 +54,8 @@ func Verify(folder parse.Folder, file parse.File, iss *localcv.Issue) Verdict {
 		localSeries = folder.Series
 	}
 	if localSeries != "" && iss.VolumeName != "" {
-		if !sameTitle(localSeries, iss.VolumeName) && !sameTitle(folder.Series, iss.VolumeName) {
+		if !sameTitle(localSeries, iss.VolumeName) && !sameTitle(folder.Series, iss.VolumeName) &&
+			!alsoCalled(folder, localSeries, iss) {
 			pen["series"] = fmt.Sprintf("local %q vs ComicVine %q", localSeries, iss.VolumeName)
 		}
 	}

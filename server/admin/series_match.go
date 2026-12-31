@@ -83,7 +83,7 @@ func (a *Admin) fillMatch(info *SeriesMatchInfo) error {
 		info.State = matchCollection
 	case m.State == store.MatchStateConfirmed:
 		info.State, info.Auto = matchMatched, m.ConfirmedBy == "pipeline"
-		info.Match = &VolumeHit{Source: m.Source, VolumeID: m.VolumeID}
+		info.Match = &VolumeHit{Source: m.Source, VolumeID: m.VolumeID, URL: volumeURL(m.Source, m.VolumeID)}
 		if v, err := a.Match.LookupVolume(m.Source, m.VolumeID); err == nil {
 			info.Match.Name, info.Match.Year, info.Match.Publisher = v.Name, v.StartYear, v.Publisher
 			info.Match.IssueCount = v.IssueCount
@@ -128,6 +128,10 @@ func (a *Admin) pick(ctx context.Context, id, source, vol string, replace bool) 
 	issues, err := a.Store.ListIssueMatchesForSeries(id)
 	if err != nil {
 		return err
+	}
+
+	if a.onlyOnline(source, vol) {
+		return a.pickOnline(ctx, id, vol, before, issues)
 	}
 
 	// A pick that doesn't take leaves the series as it was.
@@ -263,7 +267,8 @@ func vineErr(err error) error {
 
 func vineHit(c enrichment.Candidate) VolumeHit {
 	h := VolumeHit{Source: store.SourceComicVine, VolumeID: strconv.Itoa(c.VolumeID), Name: c.Name,
-		Publisher: c.Publisher, IssueCount: c.IssueCount, CoverURL: c.CoverURL, books: enrichment.Books(c.Snippet)}
+		Publisher: c.Publisher, IssueCount: c.IssueCount, CoverURL: c.CoverURL, books: enrichment.Books(c.Snippet), aliases: c.Aliases,
+		URL: comicvine.VolumeURL(c.VolumeID)}
 	if c.StartYear > 0 {
 		h.Year = strconv.Itoa(c.StartYear)
 	}
@@ -303,13 +308,18 @@ func (a *Admin) vineReviewList(w http.ResponseWriter) {
 		apiFail(w, err)
 		return
 	}
+	inside, err := a.annuals()
+	if err != nil {
+		apiFail(w, err)
+		return
+	}
 	items := make([]ReviewItem, 0, len(states))
 	for _, st := range states {
 		s, err := a.Store.GetSeries(st.SeriesID)
 		if err != nil {
 			continue // deleted since
 		}
-		it := ReviewItem{SeriesID: s.ID, Name: s.Name, State: store.MatchStateNoMatch, LocalCoverURL: "/library/" + s.ID + "/cover"}
+		it := ReviewItem{SeriesID: s.ID, Name: s.Name, State: store.MatchStateNoMatch, LocalCoverURL: "/library/" + s.ID + "/cover", annual: inside(s.ID)}
 		if st.Failure != "" {
 			it.Reason = "LCS tried five times to look this series up and got an error each time (" + st.Failure + ")."
 		}
@@ -322,6 +332,7 @@ func (a *Admin) vineReviewList(w http.ResponseWriter) {
 			it.GuessVolumeID, it.GuessSource, it.GuessName = g.VolumeID, g.Source, g.Name
 			it.GuessPublisher, it.GuessYear = g.Publisher, g.Year
 			it.GuessIssueCount, it.GuessCoverURL = g.IssueCount, g.CoverURL
+			it.GuessURL, it.GuessAlsoNamed = g.URL, g.AlsoNamed
 		}
 		items = append(items, it)
 	}
@@ -361,7 +372,7 @@ func (a *Admin) vineFillMatch(info *SeriesMatchInfo) error {
 		if st != nil && st.Status == "queued" && st.ChosenVolumeID != 0 {
 			// Accepted, and its details are still to come.
 			info.State = matchMatched
-			info.Match = &VolumeHit{Source: store.SourceComicVine, VolumeID: strconv.Itoa(st.ChosenVolumeID)}
+			info.Match = &VolumeHit{Source: store.SourceComicVine, VolumeID: strconv.Itoa(st.ChosenVolumeID), URL: comicvine.VolumeURL(st.ChosenVolumeID)}
 			if s, err := a.Store.GetSeries(info.SeriesID); err == nil {
 				for _, h := range a.vineCandidates(*st, s) {
 					if h.VolumeID == info.Match.VolumeID {
@@ -377,7 +388,8 @@ func (a *Admin) vineFillMatch(info *SeriesMatchInfo) error {
 		return err
 	}
 	info.State, info.Auto = matchMatched, e.Status == "auto"
-	h := VolumeHit{Source: store.SourceComicVine, VolumeID: strconv.Itoa(e.VolumeID), Name: e.VolumeName, Publisher: e.Publisher}
+	h := VolumeHit{Source: store.SourceComicVine, VolumeID: strconv.Itoa(e.VolumeID), Name: e.VolumeName, Publisher: e.Publisher,
+		URL: comicvine.VolumeURL(e.VolumeID)}
 	if e.StartYear > 0 {
 		h.Year = strconv.Itoa(e.StartYear)
 	}
@@ -391,23 +403,24 @@ func (a *Admin) vineFillMatch(info *SeriesMatchInfo) error {
 	return nil
 }
 
-func (a *Admin) vineSearch(w http.ResponseWriter, q string, want *enrichment.Wanted) {
-	hits := []VolumeHit{}
-	if q != "" {
-		found, err := a.Vine.Search(q)
-		if err != nil {
-			apiFail(w, vineErr(err))
-			return
-		}
-		for _, c := range found {
-			hits = append(hits, vineHit(c))
-		}
-		if means := enrichment.Typed(q, want); len(means) > 0 {
-			likeliestFirst(means, hits)
-			hits = worthShowing(means, hits)
-		}
+// vineHits is what ComicVine finds for a person's words.
+func (a *Admin) vineHits(q string, want *enrichment.Wanted) ([]VolumeHit, error) {
+	if q == "" {
+		return nil, nil
 	}
-	apiJSON(w, hits)
+	found, err := a.Vine.Search(q)
+	if err != nil {
+		return nil, vineErr(err)
+	}
+	var hits []VolumeHit
+	for _, c := range found {
+		hits = append(hits, vineHit(c))
+	}
+	if means := enrichment.Typed(q, want); len(means) > 0 {
+		likeliestFirst(means, hits)
+		hits = worthShowing(means, hits)
+	}
+	return hits, nil
 }
 
 // worthShowing cuts an ordered answer to 30, but keeps every one of a name

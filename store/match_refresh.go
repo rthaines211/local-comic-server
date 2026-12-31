@@ -70,6 +70,10 @@ type MatchRefresh struct {
 	tries    int
 }
 
+// MethodOnline is the method of a match with a volume that the matching data file
+// doesn't have: ComicVine itself gives its details, now and when a comic comes.
+const MethodOnline = "online"
+
 // NextMatchRefresh returns the series that has waited longest, nil when none
 // is due. A series the matching data file decides about isn't the worker's.
 func (s *Store) NextMatchRefresh(now time.Time) (*MatchRefresh, error) {
@@ -80,7 +84,7 @@ func (s *Store) NextMatchRefresh(now time.Time) (*MatchRefresh, error) {
 		WHERE es.status = 'enriched' AND es.refresh_at > 0 AND es.refresh_at <= ?
 		  AND se.comicvine_volume_id > 0
 		  AND NOT EXISTS (SELECT 1 FROM series_match m WHERE m.series_id = es.series_id
-		                  AND (m.state = 'confirmed' OR m.dont_match <> 0))
+		                  AND (m.state = 'confirmed' AND m.method <> '`+MethodOnline+`' OR m.dont_match <> 0))
 		ORDER BY es.refresh_at, es.series_id LIMIT 1`, now.UnixMilli()).Scan(&r.SeriesID, &r.VolumeID, &r.tries)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil

@@ -69,6 +69,7 @@ func mergeIssueFields(primary, secondary store.IssueEnrichment, primaryIsCV bool
 	out.Summary = firstNonEmpty(cv.Summary, gcd.Summary)
 	out.CoverDate = firstNonEmpty(cv.CoverDate, gcd.CoverDate)
 	out.Characters = firstNonEmptyList(cv.Characters, gcd.Characters)
+	out.Creators = firstNonEmptyList(cv.Creators, gcd.Creators)
 	out.PageCount = firstNonZeroF(gcd.PageCount, cv.PageCount)
 	return out
 }

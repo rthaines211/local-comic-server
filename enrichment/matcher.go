@@ -117,7 +117,7 @@ func score(name string, year, issueCount int, v comicvine.Volume) int {
 }
 
 func volumeFacts(v comicvine.Volume) Facts {
-	return Facts{Name: v.Name, Year: v.StartYear, Issues: v.CountOfIssues, Publisher: v.Publisher, Books: Books(v.Description)}
+	return Facts{Name: v.Name, Year: v.StartYear, Issues: v.CountOfIssues, Publisher: v.Publisher, Books: Books(v.Description), Aliases: v.Aliases}
 }
 
 // Match scores search results against the scanned series. Auto-apply only
@@ -174,6 +174,9 @@ func sure(w Wanted, list []comicvine.Volume) bool {
 			return false
 		}
 	}
+	if volumeFacts(list[0]).aliased(w.Name) {
+		return sureOfAlias(w, list)
+	}
 	first := score(w.Name, w.Year, w.Issues, list[0])
 	if first < threshold {
 		return false
@@ -183,11 +186,35 @@ func sure(w Wanted, list []comicvine.Volume) bool {
 			continue
 		}
 		ahead := first-score(w.Name, w.Year, w.Issues, v) >= autoMargin || yearTells(w, list[0], v)
-		if !ahead || rival(w, list[0], v) {
+		if !ahead || rival(w, list[0], v) || aliasRival(w, list[0], v) {
 			return false
 		}
 	}
 	return true
+}
+
+// sureOfAlias is sure for a first volume that has the name only among its others.
+// Then all the rest has to agree, and nothing else may have the name in any way.
+func sureOfAlias(w Wanted, list []comicvine.Volume) bool {
+	v := list[0]
+	if w.Year == 0 || v.StartYear == 0 || w.Year-v.StartYear > 1 || v.StartYear-w.Year > 1 || v.CountOfIssues < w.Issues {
+		return false
+	}
+	if w.Publisher != "" && v.Publisher != "" && !samePublisher(w.Publisher, v.Publisher) || metadata.ReprintPublisher(v.Publisher) && !w.foreign() {
+		return false
+	}
+	if Books(v.Description) && !w.Collected {
+		return false
+	}
+	return !slices.ContainsFunc(list[1:], func(o comicvine.Volume) bool {
+		return nameScore(w.Name, o.Name) == scoreExactName || volumeFacts(o).aliased(w.Name)
+	})
+}
+
+// aliasRival is whether v, which has the name among its others, could be meant
+// though first is called that: the year in the folder's name is v's and not first's.
+func aliasRival(w Wanted, first, v comicvine.Volume) bool {
+	return w.YearNamed && volumeFacts(v).aliased(w.Name) && v.StartYear == w.Year && first.StartYear != w.Year && nearEnough(w, v)
 }
 
 // yearTells is whether v, which began a year before or after first, is the less

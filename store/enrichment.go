@@ -40,6 +40,9 @@ type IssueEnrichment struct {
 	CoverDate  string // ISO date "2012-03-14"
 	PageCount  float64
 	Characters string // JSON: [{"name":…}], "[]" when empty
+	// Creators is who made this issue, as JSON []Creator, "" when only the
+	// series' are known.
+	Creators   string
 	EnrichedAt int64
 	FilePages  int // pages in the comic's file, only from ListIssueDetails
 }
@@ -574,7 +577,7 @@ func blankUnlessTyped(table, col, blank string) string {
 func clearIssueMatchTx(tx *sql.Tx, where, id string) error {
 	for _, q := range []string{
 		`DELETE FROM issue_enrichment WHERE ` + where + ` AND manual_fields IN ('', '[]')`,
-		`UPDATE issue_enrichment SET comicvine_issue_id = 0, cover_date = '', page_count = 0, characters = '[]', ` +
+		`UPDATE issue_enrichment SET comicvine_issue_id = 0, cover_date = '', page_count = 0, characters = '[]', creators = '', ` +
 			blankUnlessTyped("issue_enrichment", "title", "''") + `, ` +
 			blankUnlessTyped("issue_enrichment", "summary", "''") + ` WHERE ` + where + ` AND manual_fields NOT IN ('', '[]')`,
 	} {
@@ -592,8 +595,8 @@ func (s *Store) UpsertIssueEnrichment(e IssueEnrichment) error {
 	}
 	_, err := s.db.Exec(`
 		INSERT INTO issue_enrichment
-			(issue_id, comicvine_issue_id, title, summary, cover_date, page_count, characters, enriched_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+			(issue_id, comicvine_issue_id, title, summary, cover_date, page_count, characters, creators, enriched_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(issue_id) DO UPDATE SET
 			comicvine_issue_id = excluded.comicvine_issue_id,
 			title = `+keepManual("issue_enrichment", "title")+`,
@@ -601,17 +604,18 @@ func (s *Store) UpsertIssueEnrichment(e IssueEnrichment) error {
 			cover_date = excluded.cover_date,
 			page_count = excluded.page_count,
 			characters = excluded.characters,
+			creators = excluded.creators,
 			enriched_at = excluded.enriched_at
-	`, e.IssueID, e.VineID, e.Title, e.Summary, e.CoverDate, e.PageCount, characters, e.EnrichedAt)
+	`, e.IssueID, e.VineID, e.Title, e.Summary, e.CoverDate, e.PageCount, characters, e.Creators, e.EnrichedAt)
 	return err
 }
 
 func (s *Store) GetIssueEnrichment(issueID string) (*IssueEnrichment, error) {
 	var e IssueEnrichment
 	err := s.db.QueryRow(`
-		SELECT issue_id, comicvine_issue_id, title, summary, cover_date, page_count, characters, enriched_at
+		SELECT issue_id, comicvine_issue_id, title, summary, cover_date, page_count, characters, creators, enriched_at
 		FROM issue_enrichment WHERE issue_id = ?
-	`, issueID).Scan(&e.IssueID, &e.VineID, &e.Title, &e.Summary, &e.CoverDate, &e.PageCount, &e.Characters, &e.EnrichedAt)
+	`, issueID).Scan(&e.IssueID, &e.VineID, &e.Title, &e.Summary, &e.CoverDate, &e.PageCount, &e.Characters, &e.Creators, &e.EnrichedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -623,7 +627,7 @@ func (s *Store) GetIssueEnrichment(issueID string) (*IssueEnrichment, error) {
 
 func (s *Store) ListIssueEnrichmentForSeries(seriesID string) (map[string]IssueEnrichment, error) {
 	rows, err := s.db.Query(`
-		SELECT ie.issue_id, ie.comicvine_issue_id, ie.title, ie.summary, ie.cover_date, ie.page_count, ie.characters, ie.enriched_at
+		SELECT ie.issue_id, ie.comicvine_issue_id, ie.title, ie.summary, ie.cover_date, ie.page_count, ie.characters, ie.creators, ie.enriched_at
 		FROM issue_enrichment ie
 		JOIN issues i ON i.id = ie.issue_id
 		WHERE i.series_id = ?
@@ -635,7 +639,7 @@ func (s *Store) ListIssueEnrichmentForSeries(seriesID string) (map[string]IssueE
 	m := make(map[string]IssueEnrichment)
 	for rows.Next() {
 		var e IssueEnrichment
-		if err := rows.Scan(&e.IssueID, &e.VineID, &e.Title, &e.Summary, &e.CoverDate, &e.PageCount, &e.Characters, &e.EnrichedAt); err != nil {
+		if err := rows.Scan(&e.IssueID, &e.VineID, &e.Title, &e.Summary, &e.CoverDate, &e.PageCount, &e.Characters, &e.Creators, &e.EnrichedAt); err != nil {
 			return nil, err
 		}
 		m[e.IssueID] = e

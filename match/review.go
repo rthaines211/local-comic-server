@@ -83,8 +83,12 @@ func (r *Runner) Reverify(seriesID string) error {
 		byIssue[im.IssueID] = im
 	}
 
-	folder := parse.ParseFolder(store.SeriesFolderName(s))
-	title := seriesTitle(*s, issues)
+	called := *s
+	if err := r.st.NameFromFiles(&called); err != nil {
+		return err
+	}
+	folder := parse.ParseFolder(store.SeriesFolderName(&called))
+	title := seriesTitle(called, issues)
 	stateVote := map[string]int{}
 	volumeVotes := map[string]int{}
 	penalties := map[string]string{}
@@ -199,7 +203,7 @@ func (r *Runner) VolumeCoverURL(source, volumeID string) string {
 	if err != nil {
 		return ""
 	}
-	issues, err := r.issuesFor(source, vid)
+	issues, err := r.cv.CoversByVolume(vid)
 	if err != nil {
 		return ""
 	}
