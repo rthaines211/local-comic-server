@@ -222,3 +222,45 @@ func rescanUpsertSeries(t *testing.T, s *Store, seriesID, publisher string) {
 		t.Fatal(err)
 	}
 }
+
+// The table takes a genre once. Typed twice, saving failed, and a device sent
+// the same list again forever with its other changes stuck behind it.
+func TestAGenreTypedTwiceIsSavedOnce(t *testing.T) {
+	s := newTestStore(t)
+	seedComic(t, s, "srs", "c1", "a.cbz")
+	genres := []string{"Horror", "Crime", " Horror", "horror ", "", "Crime"}
+	if err := s.UpdateSeriesMetadata("srs", SeriesMetadataPatch{Genres: &genres}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.ListSeriesGenres("srs")
+	if err != nil || strings.Join(got, ",") != "Crime,Horror" {
+		t.Errorf("genres = %q, %v", got, err)
+	}
+	if err := s.UpdateSeriesMetadata("srs", SeriesMetadataPatch{Publisher: strPtr("Next")}); err != nil {
+		t.Errorf("the next change: %v", err)
+	}
+}
+
+// A series typed into before the columns were noted keeps all of it when a
+// match arrives.
+func TestDetailsTypedLongAgoSurviveAMatch(t *testing.T) {
+	s := newTestStore(t)
+	seedComic(t, s, "srs", "c1", "a.cbz")
+	if _, err := s.db.Exec(`INSERT INTO series_enrichment(series_id, comicvine_volume_id, publisher, creators, status, enriched_at)
+		VALUES('srs', 0, 'Mine', '[{"name":"Me","role":"writer"}]', 'manual', 0)`); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 { // every start
+		if err := noteTyped(s.db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.UpsertSeriesEnrichment(SeriesEnrichment{SeriesID: "srs", VolumeID: 7, Publisher: "Theirs", Description: "Epic.",
+		StartYear: 2012, Creators: `[{"name":"Them","role":"writer"}]`, Status: "auto"}); err != nil {
+		t.Fatal(err)
+	}
+	e, err := s.GetSeriesEnrichment("srs")
+	if err != nil || e.VolumeID != 7 || e.Publisher != "Mine" || !strings.Contains(e.Creators, "Me\"") || e.Description != "Epic." || e.StartYear != 2012 {
+		t.Errorf("%+v, %v", e, err)
+	}
+}
