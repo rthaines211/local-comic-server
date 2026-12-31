@@ -121,7 +121,7 @@ func TestCoverSizes(t *testing.T) {
 	}{
 		"big":   {1400, 2100, "red 700x1050"},
 		"small": {400, 600, "red 400x600"},
-		"strip": {800, 6000, "red 300x2250"},
+		"strip": {800, 6000, "red 700x1050"},
 	} {
 		writeZipOf(t, filepath.Join(root, name, "1.cbz"), "1.jpg", picture(t, c.w, c.h, red))
 		wantCover(t, srv, "/comics/"+pathToID(name+"/1.cbz")+"/cover", c.want)
@@ -160,7 +160,7 @@ func TestCoverFromTheNextGoodPageOrComic(t *testing.T) {
 	writeZipOf(t, filepath.Join(root, "Comic", "2.cbz"), "1.jpg", page)
 	bad := filepath.Join(root, "Comic", "1.cbz")
 	os.WriteFile(bad, []byte("not a comic"), 0o644)
-	writeZipOf(t, filepath.Join(root, "None", "1.cbz"), "1.txt", page)
+	writeZipOf(t, filepath.Join(root, "None", "1.cbz"), "1.txt", []byte("no picture"))
 	os.MkdirAll(filepath.Join(root, "AllBad"), 0o755)
 	for _, n := range []string{"1.cbz", "2.cbr", "3.cbz"} {
 		os.WriteFile(filepath.Join(root, "AllBad", n), []byte("not a comic"), 0o644)

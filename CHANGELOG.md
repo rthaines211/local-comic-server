@@ -18,6 +18,20 @@
   each time they were shown.
 - **Half unpacked CBRs are removed** a day after a crash. They filled the disk and
   counted for no limit.
+- **More kinds of pages.** Comics scanned as JPEG XL, BMP, TIFF or HEIC open and
+  have covers. LCS sends those pages as JPEG, so every device shows them. HEIC,
+  and a few rare kinds of TIFF, are turned into JPEG only on a Mac.
+- **Pages with an odd name.** Pages ending in `.jfif` or `.jpe` count. When
+  nothing in a comic is named like a picture, LCS looks at what the files are.
+  Reading places and bookmarks move along when such pages were missing before.
+- **Packs of comics.** A CBZ with whole comics in it (CBZ, CBR, CB7 or CBT) opens
+  as one comic, with a chapter for each.
+- **Upright covers for scrolling comics.** The cover of a long strip is its top,
+  in the shape of a cover, and so is its page preview.
+- **Giant pictures can't use up the memory.** A page that unpacks to more than
+  256 MB isn't opened, and the other pages are. A picture that would take over
+  640 MB to decode gets no cover or preview; the page itself is still sent. One
+  picture 1 pixel wide and 60,000 tall could stop the server before.
 - **A damaged library file no longer stops LCS.** It checks the file at each
   start. When it is damaged, LCS goes back to its newest good copy, brings over
   the reading places it can still read from the damaged file, and scans again.
@@ -284,6 +298,10 @@
 - **More volume folders join their series.** Band 2, Tomo 1, Libro 2, T01,
   Book 3 and Chapter 5 do what Volume 1 did. One you matched to another book, or
   named yourself, stays apart.
+- **Who is reading what.** `GET /now` tells LCS's menu bar which comic and page
+  each device is on, how many series each folder has, the newest ones, and the
+  pages read on each of the last seven days. It goes by the pages a device
+  saves, so a comic read in SpinRack's private reading isn't in it.
 
 ### Fixed
 

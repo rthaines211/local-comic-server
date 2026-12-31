@@ -31,6 +31,7 @@ var comicIDTables = []struct{ table, col string }{
 	{"issue_file_dates", "issue_id"},
 	{"annual_order", "issue_id"},
 	{"annual_order", "after_id"},
+	{"device_reading", "comic_id"},
 }
 
 // idPath is the path below the library folder that a comic id holds, "" for none.

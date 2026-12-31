@@ -58,8 +58,8 @@ func (s *Store) CreateSession(sess ReadingSession) (int64, error) {
 		INSERT INTO reading_sessions (comic_id, series_id, started_at, ended_at, pages_read, duration_s)
 		VALUES (?, ?, ?, ?, ?, ?)
 	`, sess.ComicID, sess.SeriesID,
-		sess.StartedAt.Format(sqliteDatetimeFmt),
-		sess.EndedAt.Format(sqliteDatetimeFmt),
+		sess.StartedAt.UTC().Format(sqliteDatetimeFmt),
+		sess.EndedAt.UTC().Format(sqliteDatetimeFmt),
 		sess.PagesRead, sess.DurationS)
 	if err != nil {
 		return 0, err

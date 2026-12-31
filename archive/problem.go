@@ -37,6 +37,7 @@ var (
 	errDamagedPage = errors.New("damaged page")
 
 	errPDFEngine = errors.New("starting pdfium") // not the file's fault
+	errDiskFull  = syscall.ENOSPC
 )
 
 // Problem says what is wrong with the comic at path, from the error it gave. It
@@ -125,7 +126,7 @@ func findLock(path string) error {
 	var err error
 	switch formatOf(path) {
 	case isRAR4:
-		err = listRAR(path, func(h *rardecode.FileHeader) bool { return isImageName(h.Name) && !isMacJunk(h.Name) })
+		err = listLock(path)
 	case isZip:
 		if zr, zerr := openZip(path); zerr == nil {
 			if f := firstZipPage(zr.Reader); f != nil && f.Flags&1 != 0 {
@@ -256,6 +257,9 @@ func inspectZip(path string) ([]byte, error) {
 		return nil, err
 	}
 	defer r.Close()
+	if len(r.pages) == 0 && len(r.inner) > 0 {
+		return r.comicXML, zipPageProblem(r.inner[0])
+	}
 	if len(r.pages) == 0 {
 		return r.comicXML, ErrEmpty
 	}
@@ -309,6 +313,9 @@ func inspectUnpacked(path string) ([]byte, error) {
 	if pages == 0 {
 		if err := lookDeeper(path); err != nil && !errors.Is(err, ErrUnsupported) {
 			return info, err // unarr takes a lock for the end
+		}
+		if names, err := pagesByContent(path); err == nil && len(names) > 0 {
+			return info, nil
 		}
 		return info, ErrEmpty
 	}
