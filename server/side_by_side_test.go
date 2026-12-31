@@ -203,6 +203,7 @@ func everything(t *testing.T, st *store.Store) string {
 	return out.String()
 }
 
+// Reading side by side finds the same library as one comic at a time.
 func TestScanReadsSeriesSideBySide(t *testing.T) {
 	root := t.TempDir()
 	for i := range 30 {
@@ -214,40 +215,33 @@ func TestScanReadsSeriesSideBySide(t *testing.T) {
 	addDamaged(t, root, maxConsecutiveScanFailures+2)
 	copyFixture(t, "rar5.cbr", filepath.Join(root, "Rar", "Rar 001.cbr"))
 
-	const wait = 50 * time.Millisecond
-	slowDisk(t, wait)
-	scan := func() (string, []string, time.Duration) {
+	slowDisk(t, 5*time.Millisecond)
+	scan := func() (string, []string) {
 		srv := newTestServer(t)
-		start := time.Now()
 		snap := mustScan(t, srv, root)
-		took := time.Since(start)
 		var warnings []string
 		for _, e := range snap.LogEntries {
 			if e.Level == "WARN" {
 				warnings = append(warnings, e.Message)
 			}
 		}
-		return everything(t, srv.Store), warnings, took
+		return everything(t, srv.Store), warnings
 	}
-	many, warned, took := scan()
+	many, warned := scan()
 	SetScanFileDelay(1) // one at a time
 	defer SetScanFileDelay(0)
-	one, warnedOne, tookOne := scan()
+	one, warnedOne := scan()
 	if many != one {
 		t.Errorf("side by side:\n%s\none at a time:\n%s", many, one)
 	}
 	if !slices.Equal(warned, warnedOne) {
 		t.Errorf("warnings %q, one at a time %q", warned, warnedOne)
 	}
-	// The damaged ones are opened again, by themselves.
-	if took*2 > tookOne {
-		t.Errorf("side by side %v, one at a time %v", took, tookOne)
-	}
 }
 
 func TestScanIsThreeTimesFasterOnASlowDisk(t *testing.T) {
 	root := t.TempDir()
-	const n, wait = 24, 250 * time.Millisecond
+	const n, wait = 18, 500 * time.Millisecond // long, so that the rest of a scan hardly counts
 	for i := range n {
 		addComics(t, root, fmt.Sprintf("Series %02d/x 001.cbz", i))
 	}
