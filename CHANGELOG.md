@@ -4,11 +4,17 @@
 
 ### New
 
+- **New comics show within a minute (Mac app).** macOS tells LCS when something in
+  your comics folders changes, and LCS looks right away instead of at the next
+  scan. A comic that is still being copied is waited for. Not when scans are set
+  to "only when I ask", and not for what another computer puts on a network drive.
 - **A guest password.** Someone who signs in with it reads your comics and can't
   change anything: no names, matches, deletions, reading lists or places. They
   don't see your places or history either.
 - **Back up and restore.** `-backup <file>` saves the library anywhere, also while
-  LCS runs, and `-restore <file>` puts it back, on another computer too. The
+  LCS runs, and `-restore <file>` puts it back, on another computer too. There it
+  brings the scan settings along and names the folders to add. No password or
+  key is in the file. The
   library it replaces is always kept, and so are newer reading places.
 - **Smaller pages on request.** `?width=1200` on a page's address gives it that
   wide, for a slow connection.

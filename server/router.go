@@ -26,7 +26,8 @@ type Server struct {
 	Admin      *admin.Admin
 	// RescanSeries starts a scan of one series; false when one is running.
 	RescanSeries func(id string) bool
-	Rescan       func() // scan + pipeline; HandleRefreshLibrary uses it when set
+	Rescan       func()       // scan + pipeline; HandleRefreshLibrary uses it when set
+	Changes      *ChangeWatch // nil: nobody tells of changes in the comics folders
 	Enrichment   *enrichment.Worker
 	Creators     *creators.Index // nil when localcv isn't configured
 	ocrRunner    ocr.PageOCR
@@ -158,6 +159,7 @@ func (s *Server) routes() []route {
 		{"GET /library/{id}", s.HandleGetSeries},
 		{"GET /library", s.HandleListLibrary},
 		{"POST /library/refresh", s.HandleRefreshLibrary},
+		{"POST /library/changed", s.HandleLibraryChanged},
 		{"POST /library/{id}/refresh", s.HandleRescanSeries},
 		{"GET /library/check", s.HandlePageCheck},
 		{"POST /library/check", s.HandleStartPageCheck},
