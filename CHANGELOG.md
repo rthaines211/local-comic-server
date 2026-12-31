@@ -300,6 +300,10 @@
   "Titan Comics", Oni is "Oni Press", and so on for some thirty publishers, so
   that each has one section and one filter. A smart list saved with another
   spelling keeps working.
+- **Who is reading what.** `GET /now` tells LCS's menu bar which comic and page
+  each device is on, how many series each folder has, the newest ones, and the
+  pages read on each of the last seven days. It goes by the pages a device
+  saves, so a comic read in SpinRack's private reading isn't in it.
 
 ### Fixed
 
