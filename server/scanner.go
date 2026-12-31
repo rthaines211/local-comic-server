@@ -661,6 +661,11 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		}
 	}
 
+	enough := time.Now().Add(scanDetailsTime)
+	if err := ReadFileDetails(st, func() bool { return time.Now().After(enough) }); err != nil {
+		log.Printf("scanner: reading titles and dates: %v", err)
+	}
+
 	if ss != nil {
 		ss.FinishScan(admin.ScanResult{
 			SeriesCount:  len(allIDs),

@@ -286,7 +286,7 @@ func (s *Server) addOPDSIssues(f *opds.Feed, g issueGroup) error {
 	if err != nil {
 		progress = map[string]store.Progress{}
 	}
-	extras, err := s.Store.ListIssueEnrichmentForSeries(g.series.ID)
+	extras, err := s.Store.ListIssueDetails(g.series.ID)
 	if err != nil {
 		extras = map[string]store.IssueEnrichment{}
 	}

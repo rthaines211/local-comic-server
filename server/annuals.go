@@ -3,7 +3,6 @@ package server
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log"
 	"net/http"
 	"path/filepath"
@@ -13,9 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rthaines211/gutter-server/archive"
 	"github.com/rthaines211/gutter-server/match/parse"
-	"github.com/rthaines211/gutter-server/metadata"
 	"github.com/rthaines211/gutter-server/store"
 )
 
@@ -152,10 +149,10 @@ func pickRun(date string, year int, runs []run) (id, suggest string) {
 func issueDates(st *store.Store, seriesID string) (map[string]string, map[string]bool) {
 	dates := map[string]string{}
 	asked := map[string]bool{}
-	if files, err := st.ListFileDates(seriesID); err == nil {
-		for id, d := range files {
+	if files, err := st.ListFileDetails(seriesID); err == nil {
+		for id, f := range files {
 			asked[id] = true
-			if d != "" {
+			if d := yearMonth(f.Date); d != "" {
 				dates[id] = d
 			}
 		}
@@ -182,61 +179,24 @@ func yearMonth(date string) string {
 	return parts[0]
 }
 
-// readFileDate reads when an issue came out from its ComicInfo.xml. ok is
-// false when the file couldn't be read, so it is asked again another time.
-var readFileDate = func(path string) (date string, ok bool) {
-	if archive.IsPDF(path) {
-		return "", true
-	}
-	type result struct {
-		date string
-		ok   bool
-	}
-	ch := make(chan result, 1)
-	go func() {
-		ar, err := archive.Open(path)
-		if err != nil {
-			ch <- result{}
-			return
-		}
-		defer ar.Close()
-		info, err := metadata.ParseComicInfo(ar.ComicInfoXML())
-		if err != nil || info.Year < 1800 || info.Year > 2200 {
-			ch <- result{ok: true}
-			return
-		}
-		d := strconv.Itoa(info.Year)
-		if info.Month >= 1 && info.Month <= 12 {
-			d = fmt.Sprintf("%s-%02d", d, info.Month)
-		}
-		ch <- result{d, true}
-	}()
-	select {
-	case r := <-ch:
-		return r.date, r.ok
-	case <-time.After(scanFileTimeout):
-		log.Printf("annuals: timeout reading %s (>%s), skipping", path, scanFileTimeout)
-		return "", false
-	}
-}
-
 // askFile fills dates for one issue from its file, once.
 func askFile(st *store.Store, sr store.Series, iss store.Issue, dates map[string]string, asked map[string]bool) bool {
 	if dates[iss.ID] != "" || asked[iss.ID] || store.FolderOffline(sr.FolderPath) {
 		return false
 	}
-	d, ok := readFileDate(filepath.Join(store.IssueDir(sr.FolderPath, iss.ID, iss.Filename), iss.Filename))
+	f, ok := readFileDetails(filepath.Join(store.IssueDir(sr.FolderPath, iss.ID, iss.Filename), iss.Filename))
 	if !ok {
 		return false
 	}
 	if scanFileDelay > 0 {
 		time.Sleep(scanFileDelay)
 	}
-	if err := st.SetFileDate(iss.ID, d); err != nil {
+	if err := st.SaveFileDetails(sr.ID, map[string]store.FileDetails{iss.ID: f}); err != nil {
 		log.Printf("annuals: %s: %v", iss.Filename, err)
 		return false
 	}
 	asked[iss.ID] = true
+	d := yearMonth(f.Date)
 	if d != "" {
 		dates[iss.ID] = d
 	}

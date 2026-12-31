@@ -303,6 +303,7 @@ func main() {
 	// One guard for every caller: the scheduler, the first-run scan and
 	// POST /library/refresh (srv.Rescan) all route through scanFn.
 	var scanMu sync.Mutex
+	details := server.StartDetailsReader(db, scanState.IsScanning)
 	scanFn := func() {
 		if !scanMu.TryLock() {
 			log.Printf("scan: already running, skipped")
@@ -310,6 +311,7 @@ func main() {
 		}
 		defer scanMu.Unlock()
 		log.Println("scheduled scan starting...")
+		defer details.Wake()
 		if cfg.AutoPipeline {
 			// Spans scan + pipeline so status polls never see an idle gap between them.
 			scanState.SetPipelineRunning(true)

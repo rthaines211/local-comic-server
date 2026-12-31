@@ -1,0 +1,134 @@
+package server
+
+import (
+	"fmt"
+	"log"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/rthaines211/gutter-server/archive"
+	"github.com/rthaines211/gutter-server/metadata"
+	"github.com/rthaines211/gutter-server/store"
+)
+
+// scanDetailsTime is how long a scan keeps reading titles, summaries and dates
+// from the files before it counts as finished. That is enough for a library of
+// normal size to be complete right after its first scan; the rest of a big one
+// is read afterwards, with the library already in use (DetailsReader).
+var scanDetailsTime = 15 * time.Second
+
+// ReadFileDetails reads what comics say about themselves, for each one that
+// wasn't read yet or has changed, until stop says so. It changes no file.
+func ReadFileDetails(st *store.Store, stop func() bool) error {
+	unread, err := st.ListUnreadFiles()
+	if err != nil {
+		return err
+	}
+	failures := map[string]int{} // library folder -> comics in a row its drive didn't give us
+	for _, sr := range unread {
+		root, _ := store.RootOf(sr.Folder)
+		details := map[string]store.FileDetails{}
+		for _, iss := range sr.Issues {
+			if stop() || failures[root] >= maxConsecutiveScanFailures || store.FolderOffline(sr.Folder) {
+				break
+			}
+			path := filepath.Join(store.IssueDir(sr.Folder, iss.ID, iss.Filename), iss.Filename)
+			d, ok := readFileDetails(path)
+			if !ok && !fileReads(path) {
+				failures[root]++
+				continue // asked again after the next scan
+			}
+			failures[root] = 0
+			details[iss.ID] = d // nothing, for a damaged comic, until it changes
+			if scanFileDelay > 0 {
+				time.Sleep(scanFileDelay)
+			}
+		}
+		if len(details) > 0 {
+			if err := st.SaveFileDetails(sr.ID, details); err != nil {
+				return err
+			}
+		}
+		if stop() {
+			return nil
+		}
+	}
+	return nil
+}
+
+// DetailsReader reads in the background what scans leave, and at the start what
+// a library scanned by an older version lacks. It gives way to a scan.
+type DetailsReader struct {
+	st       *store.Store
+	scanning func() bool
+	wake     chan struct{}
+}
+
+func StartDetailsReader(st *store.Store, scanning func() bool) *DetailsReader {
+	r := &DetailsReader{st, scanning, make(chan struct{}, 1)}
+	r.Wake()
+	go func() {
+		for range r.wake {
+			if err := ReadFileDetails(r.st, r.scanning); err != nil {
+				log.Printf("details: %v", err)
+			}
+		}
+	}()
+	return r
+}
+
+// Wake has it look for unread comics. Call it after every scan.
+func (r *DetailsReader) Wake() {
+	select {
+	case r.wake <- struct{}{}:
+	default:
+	}
+}
+
+// readFileDetails reads a comic's ComicInfo.xml. ok is false when the file
+// couldn't be opened.
+func readFileDetails(path string) (d store.FileDetails, ok bool) {
+	type result struct {
+		d  store.FileDetails
+		ok bool
+	}
+	ch := make(chan result, 1)
+	go func() {
+		data, err := archive.ReadComicInfo(path)
+		if err != nil {
+			ch <- result{}
+			return
+		}
+		info, err := metadata.ParseComicInfo(data)
+		if err != nil {
+			log.Printf("details: %s: %v", path, err)
+			info = &metadata.ComicInfo{}
+		}
+		ch <- result{fileDetails(info), true}
+	}()
+	select {
+	case r := <-ch:
+		return r.d, r.ok
+	case <-time.After(scanFileTimeout):
+		log.Printf("details: timeout reading %s (>%s), skipping", path, scanFileTimeout)
+		return store.FileDetails{}, false
+	}
+}
+
+func fileDetails(info *metadata.ComicInfo) store.FileDetails {
+	d := store.FileDetails{Title: strings.TrimSpace(info.Title), Summary: strings.TrimSpace(info.Summary)}
+	if info.Year < 1800 || info.Year > 2200 {
+		return d
+	}
+	d.Date = strconv.Itoa(info.Year)
+	if info.Month >= 1 && info.Month <= 12 {
+		d.Date = fmt.Sprintf("%s-%02d", d.Date, info.Month)
+		// The 31st of June would turn into July 1.
+		if day := time.Date(info.Year, time.Month(info.Month), info.Day, 0, 0, 0, 0, time.UTC); info.Day >= 1 && day.Day() == info.Day {
+			d.Date = fmt.Sprintf("%s-%02d", d.Date, info.Day)
+		}
+	}
+	return d
+}

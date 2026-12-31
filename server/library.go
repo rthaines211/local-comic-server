@@ -487,8 +487,8 @@ func (s *Server) countReadIssues(series store.Series) int {
 
 // issueRows is one series row's own issues; buildIssueList adds its annuals.
 func (s *Server) issueRows(series *store.Series) []IssueResponse {
-	// Load issue enrichment once; ignore error — enrichment is optional.
-	issueExtras, err := s.Store.ListIssueEnrichmentForSeries(series.ID)
+	// Load titles, summaries and dates once; ignore error — they are optional.
+	issueExtras, err := s.Store.ListIssueDetails(series.ID)
 	if err != nil {
 		issueExtras = map[string]store.IssueEnrichment{}
 	}
@@ -511,11 +511,6 @@ func (s *Server) issueRows(series *store.Series) []IssueResponse {
 		progressByIssue, err := s.Store.GetProgressForComics(issueIDs)
 		if err != nil {
 			progressByIssue = map[string]store.Progress{}
-		}
-
-		fileDates, err := s.Store.ListFileDates(series.ID)
-		if err != nil {
-			fileDates = map[string]string{}
 		}
 
 		issues := make([]IssueResponse, 0, len(dbIssues))
@@ -561,9 +556,6 @@ func (s *Server) issueRows(series *store.Series) []IssueResponse {
 						}
 					}
 				}
-			}
-			if ir.CoverDate == "" {
-				ir.CoverDate = fileDates[iss.ID]
 			}
 			if wb, ok := writebackStatus[iss.ID]; ok && wb[0] == "error" {
 				ir.WritebackStatus = wb[0]
