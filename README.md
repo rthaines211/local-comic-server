@@ -176,7 +176,8 @@ Setup for each is in [OPDS and KOReader sync](docs/OPDS-KOREADER.md).
 1. Download [`compose.yaml`](compose.yaml).
 2. Edit it: point the comics path (`/path/to/your/comics`) at the folder that
    holds one folder per series, with CBZ, CBR, CB7, CBT, ZIP, RAR, PDF or comic ePUB files inside, and set `GUTTER_PASSWORD`
-   (the server refuses to start with the placeholder `change-me`).
+   (the server refuses to start with the placeholder `change-me`). Set `PUID` and
+   `PGID` to your own user: `id` prints both.
 3. Start it:
 
    ```sh
@@ -194,6 +195,7 @@ Your library is mounted read-only, so LCS never changes your files.
 ## Docs
 
 - [Configuration reference](docs/CONFIG.md)
+- [LCS in Docker](docs/DOCKER.md): your own user, backups, updates
 - [Remote access](docs/REMOTE-ACCESS.md)
 - [OPDS and KOReader sync](docs/OPDS-KOREADER.md)
 - [For makers of reader apps](docs/READER-APPS.md)

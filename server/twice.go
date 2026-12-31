@@ -318,12 +318,12 @@ func (c *twiceCheck) note(change func(*TwiceReport)) {
 	c.mu.Unlock()
 }
 
-// waitForQuiet waits while the library is scanned or someone reads, and is false
+// waitForQuiet waits while the library is scanned, someone reads or it is quiet hours, and is false
 // when ctx has ended.
 func (s *Server) waitForQuiet(ctx context.Context) bool {
 	for ctx.Err() == nil {
 		scanning := s.Admin != nil && s.Admin.ScanState != nil && s.Admin.ScanState.IsScanning()
-		if !scanning && !s.RecentlyActive() {
+		if !scanning && !s.RecentlyActive() && !s.quiet() {
 			return true
 		}
 		select {

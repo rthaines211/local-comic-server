@@ -24,6 +24,15 @@ device is its address; behind a proxy on the same computer, the last address in
 all devices share one address, and those that signed in before keep working if
 they send `X-Device-ID`, as SpinRack does.
 
+### From outside your home
+
+When a device connects over the open internet without https, the status page and
+`notices` say so, with its address and what is safer: your password crosses the
+internet in the clear. Devices at home, on Tailscale or another VPN, and behind a
+proxy with https don't count. OK (`DELETE /admin/notices/{id}`) hides it for 30
+days. LCS goes by the address it sees: Docker Desktop, and some routers, show every
+device with an address at home, and then it can't tell.
+
 ### Guest password
 
 `GUTTER_GUEST_PASSWORD` is a second password for people you lend your comics to.
@@ -60,6 +69,9 @@ Both are told on the status page and in `notices` of `GET
 | `GUTTER_METRON_USER`, `GUTTER_METRON_PASS` | none | Metron account. Adds a fallback metadata source. |
 | `GUTTER_WRITEBACK` | off | `true` turns on writing metadata into your files (also needs a read-write mount). `true` or `false` overrides `writeback_disabled`. |
 | `GUTTER_SCAN_INTERVAL` | `30m` | How often to rescan. `off` means manual scans only. |
+| `GUTTER_SCAN_QUIET_HOURS` | none | When no scan starts by itself, such as `01:00-07:00`. See [Quiet hours](#quiet-hours). |
+| `PUID`, `PGID` | unset | Docker: the user and group LCS runs as. See [LCS in Docker](DOCKER.md#run-as-your-own-user). |
+| `TZ` | UTC | Docker: your time zone, such as `Europe/Amsterdam`. |
 
 ### Reading helper for an AI app
 
@@ -87,8 +99,9 @@ app starts it and sets these itself; set them only to run it by hand.
 | `db_path` | `gutter.db` | SQLite database (`/data/gutter.db` in the container). |
 | `cover_dir` | `covers/` next to the DB | Covers and page thumbnails. LCS removes those of comics that left the library, and makes any that are missing again. |
 | `scan_interval` | `30m` | Same as `GUTTER_SCAN_INTERVAL`. |
+| `scan_quiet_hours` | unset | Same as `GUTTER_SCAN_QUIET_HOURS`. |
 | `reading_copies_max_gb` | `4` | A comic on a network drive or USB disk is copied to this disk while it is read, so it goes on when the drive drops. This is the most space the copies take; `0` turns it off. A copy goes two hours after its last page, and 5 GB always stay free. |
-| `cbr_cache_max_gb` | `2` | Disk cache for unpacked CBR, CB7 and CBT files and drawn PDF pages. |
+| `cbr_cache_max_gb` | `2` | Disk cache for unpacked CBR, CB7 and CBT files and drawn PDF pages. See [Disk space](#disk-space). |
 | `scan_file_delay_ms` | `0` | Pause between files during a scan, to go easy on slow drives. At `0` a scan reads six comics at once; with a pause, one at a time. |
 | `list_all_pdfs` | `false` | `true` lists every PDF, also the ones that look like a bill or a manual. See [Scanning](#scanning). |
 | `localcv_db_path` | unset | Your ComicVine dump. See [Metadata](#metadata). |
@@ -101,6 +114,36 @@ app starts it and sets these itself; set them only to run it by hand.
 | `password`, `guest_password`, `api_key` | unset | Same as `GUTTER_PASSWORD`, `GUTTER_GUEST_PASSWORD` and `GUTTER_API_KEY`. Prefer the env vars. |
 
 See [`config.example.yaml`](../config.example.yaml).
+
+## Disk space
+
+LCS keeps pictures it can make again: covers, small pictures of pages, and the
+unpacked pages of CBR, CB7, CBT and PDF comics. The Config page of `/_admin/` shows
+how much room they take, sets the most that unpacked pages may take, and clears
+them. So does Settings in LCS for the Mac.
+
+- `GET /library/storage`: `covers`, `pages` and `reading` (copies of the comics being
+  read) in bytes, and `limit_gb`.
+- `PUT /library/storage` with `limit_gb`, from 0.5 to 1000. What is over it goes at
+  once, the longest unread first.
+- `DELETE /library/storage` clears covers and pages. A comic that is open keeps its
+  pages, and comics on a drive that is away keep their covers. The rest is made again
+  when someone looks at it.
+
+## Quiet hours
+
+A drive that sleeps at night, or a network drive that is off then, is left alone in
+the hours you choose: `01:00-07:00`, or `23:00-07:30` past midnight, by the
+server's clock. Set them in `/_admin/` → Scanner, in LCS for the Mac, with
+`GUTTER_SCAN_QUIET_HOURS`, or with `PUT /admin/scan/schedule` and
+`{"quiet_hours": "01:00-07:00"}` (`off` for none).
+
+- No scan starts by itself, and one runs right after.
+- Nothing else reads your comics in the background: no details, covers or check of
+  every page. `/healthz` doesn't look at the comics folders.
+- A scan that is running when they begin is finished.
+- Reading a comic, and a scan you ask for, still wake the drive. What follows a scan
+  then may take up to an hour more.
 
 ## Scanning
 
@@ -363,6 +406,8 @@ To make one, also while LCS runs:
 gutter-server -config /data/config.yaml -backup /somewhere/else/my-library.db
 ```
 
+In Docker: [LCS in Docker](DOCKER.md#back-up).
+
 To go back to it, or to any file in `db-backups`, stop LCS and run:
 
 ```sh
@@ -466,7 +511,7 @@ the drive isn't read any more. The next `POST` goes on from there, also after a
 restart. Once a check is done, a `POST` starts a new one.
 
 `GET /library/check` says how it goes: `state` (`never`, `running`, `waiting`,
-`stopped` or `done`), `waiting_for` (`scan` or `reading`), `checked`, `total`, and
+`stopped` or `done`), `waiting_for` (`scan`, `reading` or `quiet_hours`), `checked`, `total`, and
 `skipped`: comics that couldn't be read now, because their drive isn't connected
 for example. After it is done, that also counts comics that are new or changed.
 

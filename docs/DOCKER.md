@@ -1,0 +1,79 @@
+# LCS in Docker
+
+[Quick start](../README.md#quick-start) has the first steps. Every setting is in
+[CONFIG.md](CONFIG.md).
+
+## Run as your own user
+
+LCS starts with full rights in its container. Name a user and it gives those up
+before it opens anything, and its files belong to that user:
+
+```yaml
+environment:
+  PUID: 1000
+  PGID: 1000
+```
+
+1. Run `id` on the computer that holds the comics. It prints your `uid` and `gid`.
+2. Put those in `PUID` and `PGID`. On Unraid they are 99 and 100.
+3. `docker compose up -d`.
+
+That user needs to be able to read your comics, and to change them when LCS writes
+details into them (`GUTTER_WRITEBACK`). The log says so when it can't.
+
+**You have LCS already?** Nothing changes until you set them. Once you do, the
+next start gives everything LCS keeps in `/data` to that user, once: library,
+covers, copies and settings. It never changes the owner of a comic. Without `PGID` the group has
+the same number as the user. Take both out again and LCS runs as before.
+
+- `user: "1000:1000"` in the compose file works too. Docker then starts LCS as that
+  user, `PUID` isn't used, and you give the data folder to that user yourself.
+- With `cap_drop: [ALL]`, `PUID` needs `cap_add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE]`.
+  `user:` needs none.
+
+## Time zone
+
+Quiet hours and nightly copies go by the container's clock, which is UTC unless you
+say otherwise: `TZ: Europe/Amsterdam`.
+
+## Back up
+
+While it runs, from the folder with your compose file:
+
+```sh
+docker compose exec gutter gutter -config /data/config.yaml -backup /data/my-library.db
+```
+
+It also works during a scan. Copy `my-library.db` from the data folder to another
+disk. [Backups](CONFIG.md#backups) says what is in it and how to go back to it.
+
+## Update
+
+```sh
+docker compose pull && docker compose up -d
+```
+
+Your library, places and settings stay. The library from before is kept in
+`data/db-backups`; [Going back](GOING-BACK.md) says how to use it.
+
+## Licenses
+
+Everything in the image that others made is listed with its license in one file:
+
+```sh
+docker compose exec gutter cat /usr/share/licenses/gutter/LICENSES.txt
+```
+
+The status page links to the code of the version that runs.
+
+## For who builds the image
+
+- The base is Alpine 3.25, supported until November 1, 2028
+  ([dates](https://alpinelinux.org/releases/)). To move on, change it in both
+  `FROM` lines of the `Dockerfile`, to the same version. `tesseract-ocr` comes from
+  Alpine's community packages, so take a version whose community packages are still
+  supported too.
+- `docker build --build-arg VERSION=dev --build-arg COMMIT=$(git rev-parse HEAD) -t lcs .`
+- `scripts/check-docker.sh lcs` tries it: real pages and covers of every kind of
+  comic, the password, the user, an update and the licenses. The second argument is an
+  older image to update from. A release isn't published when this fails.

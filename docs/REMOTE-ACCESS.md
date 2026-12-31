@@ -1,7 +1,8 @@
 # Remote access
 
 Never port-forward plain HTTP to the internet. Your password would cross the
-network in the clear. Pick one of these.
+network in the clear. LCS says so on its status page when a device connects that
+way. Pick one of these.
 
 ## Option 1: Tailscale
 

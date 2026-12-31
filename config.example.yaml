@@ -2,6 +2,8 @@ port: 8081
 comic_dirs:
   - /comics
 cache_max_items: 500
+# No scan starts by itself in these hours, so a drive can sleep. Unset = never quiet.
+# scan_quiet_hours: "01:00-07:00"
 db_path: gutter.db
 
 # Matching needs your own ComicVine dump. Metron, GCD and comicvine_api_key only add to it.

@@ -168,3 +168,19 @@ func TestStatusPageOpensSpinRack(t *testing.T) {
 		t.Errorf("no bar in %s", body[:600])
 	}
 }
+
+// The license asks for a way to the code of the very version that runs.
+func TestStatusPageLinksToItsCode(t *testing.T) {
+	srv := newTestServer(t)
+	srv.Admin = &admin.Admin{ScanState: admin.NewScanState()}
+	commit := strings.Repeat("ab", 20)
+	defer func(was string) { admin.Commit = was }(admin.Commit)
+	admin.Commit = commit
+	if body := statusBody(t, srv, "/"); !strings.Contains(body, `<a href="https://github.com/rthaines211/local-comic-server/tree/`+commit+`">The code of this exact version</a>`) {
+		t.Errorf("no link to the code: %s", body)
+	}
+	admin.Commit = "" // a test program knows no commit
+	if body := statusBody(t, srv, "/"); !strings.Contains(body, `<a href="https://github.com/rthaines211/local-comic-server">Its code</a>`) {
+		t.Errorf("no link at all: %s", body)
+	}
+}

@@ -43,6 +43,7 @@
   <p class="muted">Not localhost: that only works on this computer. Your network settings show its address.</p>
   {{else}}<p>This computer isn't on a network right now. Connect it, then reload this page for the address to type in SpinRack.</p>
   {{end}}  <p class="muted">{{if .Match}}Matching: on{{else}}Matching: off{{end}}</p>
+  <p class="muted">LCS is free software. <a href="{{.Source}}">{{if .Exact}}The code of this exact version{{else}}Its code{{end}}</a></p>
   <div class="app">
     <div>
       <h2>Get the app</h2>

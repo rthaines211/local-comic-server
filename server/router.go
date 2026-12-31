@@ -29,6 +29,9 @@ type Server struct {
 	Rescan       func()         // scan + pipeline; HandleRefreshLibrary uses it when set
 	Reading      *ReadingCopies // nil: comics being read aren't copied
 	Changes      *ChangeWatch   // nil: nobody tells of changes in the comics folders
+	// Quiet says that the comics drives are left alone now, but for people who
+	// read; nil for never.
+	Quiet func() bool
 	// UseFolders serves other comics folders from now on; nil when the Mac app
 	// didn't start this. AppKey is what the app says to be let in.
 	UseFolders   func(FolderChange) error
@@ -185,6 +188,9 @@ func (s *Server) routes() []route {
 		{"GET /library/check", s.HandlePageCheck},
 		{"POST /library/check", s.HandleStartPageCheck},
 		{"DELETE /library/check", s.HandleStopPageCheck},
+		{"GET /library/storage", s.HandleStorage},
+		{"PUT /library/storage", s.HandleSetStorage},
+		{"DELETE /library/storage", s.HandleClearStorage},
 		{"GET /library/duplicates", s.HandleTwice},
 		{"POST /library/duplicates", s.HandleStartTwice},
 		{"DELETE /library/duplicates", s.HandleStopTwice},
@@ -314,6 +320,8 @@ func protectPages(next http.Handler) http.Handler {
 		next.ServeHTTP(w, r)
 	})
 }
+
+func (s *Server) quiet() bool { return s.Quiet != nil && s.Quiet() }
 
 func pathToID(path string) string { return store.PathToID(path) }
 
