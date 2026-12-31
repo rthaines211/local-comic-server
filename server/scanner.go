@@ -486,6 +486,9 @@ func scanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 	for i := range entries {
 		entries[i].comics = withoutFormCopies(st, entries[i], seen, leave)
 	}
+	if err := hideCopies(st, seen, entries, coverDir, protected, leave); err != nil {
+		return abort("aborting: cannot fold copies of comics", fmt.Errorf("scanner: copies: %w", err))
+	}
 	if err := followKinds(st, seen, entries, coverDir, protected, note); err != nil {
 		return abort("aborting: cannot follow comics of another kind", fmt.Errorf("scanner: comics of another kind: %w", err))
 	}
@@ -1084,6 +1087,8 @@ func leftOutNote(l store.LeftOut) string {
 	switch l.Why {
 	case whyOtherRun:
 		return fmt.Sprintf("skipping %s: same folder name as %s, but another run of the series", l.Path, l.Instead)
+	case whyExactCopy:
+		return fmt.Sprintf("skipping %s: it is a copy of %s", l.Path, l.Instead)
 	case whySameFile:
 		return fmt.Sprintf("skipping %s: the same name and size as %s", l.Path, l.Instead)
 	}

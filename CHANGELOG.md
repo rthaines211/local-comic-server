@@ -308,6 +308,10 @@
   each device is on, how many series each folder has, the newest ones, and the
   pages read on each of the last seven days. It goes by the pages a device
   saves, so a comic read in SpinRack's private reading isn't in it.
+- **Exact copies are listed once.** "Saga 001 copy", "Saga 001 2" and
+  "Saga 001 (1)" don't show beside "Saga 001" when they are the same file to the
+  byte. A reading place, bookmarks and details that a copy had move to the comic.
+  No file is deleted, and `/library/why` says of a copy what it is one of.
 
 ### Fixed
 
