@@ -332,6 +332,10 @@ func (s *Store) PlanFolderRename(root, was, now string, record []RenamedSeries) 
 			own = sr.ID
 			in.NowName = NameAfterRename(sr, filepath.Base(now))
 		}
+		if was, now := FolderTitle(sr.FolderPath), FolderTitle(in.Folder); was != now &&
+			sr.Name == SeriesName(was) && sr.Name != sr.FolderName {
+			in.NowName = SeriesName(now) // "Batman/TPB" is named after the folder above too
+		}
 		for _, r := range record {
 			if r.NowID != sr.ID {
 				continue

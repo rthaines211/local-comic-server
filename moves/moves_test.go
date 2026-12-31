@@ -256,6 +256,25 @@ func TestWhatIsKeptWithAFolderFollows(t *testing.T) {
 	mounts("Marvel/Saga/Drive")
 }
 
+// "Batman/TPB" takes its name from the folder above.
+func TestPlainFolderInsideIsNamedAgain(t *testing.T) {
+	l := newLib(t, "DC/Batman/Batman 001.cbz", "DC/Batman/TPB/Batman v01.cbz")
+	l.exec(`UPDATE series SET name = 'Batman (TPB)' WHERE id = 'dc--batman--tpb'`)
+	before := l.state()
+	if _, _, err := l.start("x").Folder("dc--batman", "Dark Knight"); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := l.st.GetSeries("dc--dark-knight--tpb"); err != nil || s.Name != "Dark Knight (TPB)" {
+		t.Errorf("%+v %v", s, err)
+	}
+	if id, name, err := l.start("x").Folder("dc--dark-knight--tpb", "Trades and more"); err != nil || name != "Trades and more" {
+		t.Errorf("%s %s %v", id, name, err)
+	}
+	l.undoAll()
+	l.undoAll()
+	l.want(before, "undone")
+}
+
 // A run that renames a folder, moves a comic into it and renames that one.
 func bigBatch(t *testing.T, l *lib) {
 	t.Helper()
