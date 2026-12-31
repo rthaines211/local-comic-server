@@ -35,7 +35,7 @@ func thumbnail(src io.Reader) ([]byte, error) {
 
 func scaledJPEG(img image.Image, w, h int, scaler draw.Scaler, quality int) ([]byte, error) {
 	dst := image.NewRGBA(image.Rect(0, 0, w, max(h, 1)))
-	scaler.Scale(dst, dst.Bounds(), img, img.Bounds(), draw.Over, nil)
+	scaler.Scale(dst, dst.Bounds(), img, img.Bounds(), draw.Src, nil)
 	var out bytes.Buffer
 	err := jpeg.Encode(&out, dst, &jpeg.Options{Quality: quality})
 	return out.Bytes(), err

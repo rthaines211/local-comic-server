@@ -177,7 +177,7 @@ func smallCover(img image.Image) ([]byte, error) {
 		w = min(thumbnailWidth, b.Dx())
 		h = b.Dy() * w / b.Dx()
 	}
-	return scaledJPEG(img, w, h, xdraw.CatmullRom, coverQuality)
+	return scaledJPEG(img, w, h, xdraw.BiLinear, coverQuality)
 }
 
 // A saved cover has a note in it, as a JPEG comment, of how it was made and from
