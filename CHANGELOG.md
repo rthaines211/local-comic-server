@@ -4,6 +4,13 @@
 
 ### New
 
+- **Bins stay out of the library.** Comics deleted on a Synology, QNAP or Windows
+  drive came back as series from its recycle bin. LCS no longer looks into those
+  bins, nor into the drives' system folders. A comic put back within 30 days has
+  its match and reading place again.
+- **Linked folders are followed.** A series folder that is a link (`ln -s`) is
+  listed like any other. Links in a circle end, and a folder is listed once. When
+  the drive a link leads to is away, its series stay.
 - **Scans are faster.** LCS reads six comics at once in a scan instead of one, so
   a library on a network share or a slow disk is ready about four times sooner.
   With `scan_file_delay_ms` set it still reads one at a time.

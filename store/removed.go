@@ -433,10 +433,17 @@ func (s *Store) InnerMounts() ([]string, error) {
 	return out, rows.Err()
 }
 
-// AddInnerMount notes a folder as another drive or share.
-func (s *Store) AddInnerMount(path string) error {
-	_, err := s.db.Exec(`INSERT OR IGNORE INTO inner_mounts (path) VALUES (?)`, path)
+// AddInnerMount notes a folder as another drive or share, or as a link to one.
+func (s *Store) AddInnerMount(path string, linked bool) error {
+	_, err := s.db.Exec(`INSERT INTO inner_mounts (path, linked) VALUES (?1, ?2)
+		ON CONFLICT(path) DO UPDATE SET linked = ?2 WHERE linked <> ?2`, path, linked)
 	return err
+}
+
+// InnerMountLinked reports whether a noted folder was a link.
+func (s *Store) InnerMountLinked(path string) (linked bool) {
+	s.db.QueryRow(`SELECT linked FROM inner_mounts WHERE path = ?`, path).Scan(&linked)
+	return linked
 }
 
 // ForgetInnerMount takes back AddInnerMount.
