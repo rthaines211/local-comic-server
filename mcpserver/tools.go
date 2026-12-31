@@ -540,7 +540,7 @@ func issueName(file string) string {
 	}
 	name := path.Base(file)
 	switch ext := path.Ext(name); strings.ToLower(ext) {
-	case ".cbz", ".cbr", ".cb7", ".cbt", ".pdf", ".epub":
+	case ".cbz", ".cbr", ".cb7", ".cbt", ".zip", ".rar", ".pdf", ".epub":
 		return strings.TrimSuffix(name, ext)
 	}
 	return name
