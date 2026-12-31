@@ -26,8 +26,10 @@ const syncClockSchema = `
 const syncGaps = 500
 
 func noteStart(db *sql.DB, now int64) error {
+	// Up to the millisecond before this one: a sync can still be answered in
+	// this one, and the device with that time isn't from another library.
 	for _, q := range []string{
-		`INSERT INTO sync_gaps (from_at, to_at) SELECT at, ?1 FROM sync_clock WHERE at < ?1
+		`INSERT INTO sync_gaps (from_at, to_at) SELECT at, ?1 - 1 FROM sync_clock WHERE at < ?1 - 1
 			ON CONFLICT(from_at) DO UPDATE SET to_at = MAX(to_at, excluded.to_at)`,
 		`INSERT OR IGNORE INTO sync_clock (one, at) VALUES (1, ?1)`,
 	} {
