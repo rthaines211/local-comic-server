@@ -197,10 +197,10 @@ func TestSplittingKeepsWhatAComicHas(t *testing.T) {
 			`SELECT COUNT(*) FROM issues i JOIN issue_match m ON m.issue_id = i.id AND upstream_id = 'u' || i.id`:                                                                              3,
 			`SELECT COUNT(*) FROM issues i JOIN bookmarks b ON b.comic_id = i.id JOIN reading_progress p ON p.comic_id = i.id`:                                                                 3,
 			`SELECT COUNT(*) FROM reading_sessions r JOIN issues i ON i.id = r.comic_id AND i.series_id = r.series_id`:                                                                         3,
-			`SELECT COUNT(*) FROM queue_series q JOIN series s ON s.id = q.series_id WHERE position = 2`:                                                                                       2,
-			`SELECT COUNT(*) FROM collection_series q JOIN series s ON s.id = q.series_id`:                                                                                                     2,
-			`SELECT COUNT(*) FROM series_match WHERE dont_match = 1`:                                                                                                                           2,
-			`SELECT COUNT(*) FROM queues WHERE updated_at > '2021'`:                                                                                                                            1,
+			`SELECT COUNT(*) FROM queue_series WHERE position = 2`:                                                                                                                             2,
+			`SELECT COUNT(*) FROM collection_series`:                 2,
+			`SELECT COUNT(*) FROM series_match WHERE dont_match = 1`: 2,
+			`SELECT COUNT(*) FROM queues WHERE updated_at > '2021'`:  1,
 		} {
 			if n := countOf(t, srv, q); n != want {
 				t.Errorf("%d, want %d: %s", n, want, q)

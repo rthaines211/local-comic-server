@@ -65,6 +65,9 @@ func (s *Store) SplitSeries(from string, parts []SeriesPart) error {
 	// A client only re-reads a list whose updated_at moved.
 	exec(`UPDATE queues SET updated_at = CURRENT_TIMESTAMP WHERE id IN (SELECT queue_id FROM queue_series WHERE series_id = ?)`, from)
 	exec(`UPDATE collections SET updated_at = CURRENT_TIMESTAMP WHERE id IN (SELECT collection_id FROM collection_series WHERE series_id = ?)`, from)
+	for _, table := range []string{"queue_series", "collection_series"} {
+		exec(`DELETE FROM `+table+` WHERE series_id = ?1 AND NOT EXISTS (SELECT 1 FROM issues WHERE series_id = ?1)`, from)
+	}
 	if err != nil {
 		return err
 	}

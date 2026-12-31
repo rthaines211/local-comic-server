@@ -79,6 +79,24 @@
 
 ### Fixed
 
+- **Issues are in number order.** A series was listed by file name, so an odd
+  name (`Absolute Batman #11.cbz`, `AbsBat-15.cbz`) came first or last. Now
+  number 11 comes after 10, whatever the file is called, and a number you type
+  in moves the comic right away. Libraries you already have are put in order
+  when this version starts. Files numbered as a reading list
+  (`01 - Avengers 25.cbz`) keep that order.
+- **Titles with a number in them.** `100 Bullets 001.cbz` and `52 001.cbz` had
+  no issue number. They are number 1 now, also in a library you already have.
+  Numbers that were there stay as they are.
+- **A folder that mixes series is taken apart.** A download folder with Batman
+  and Saga in it was one series. The next scan makes one series per title, by
+  file names and ComicInfo.xml, and matches of single issues, typed details,
+  reading places and bookmarks stay with each comic. A folder you matched or
+  edited as a whole stays one series. See
+  [How folders become series](README.md#how-folders-become-series).
+- **A series over two comics folders is one series.** With issues 1 to 50 in one
+  comics folder and 51 up in a folder of the same name in another, only half
+  was listed. When one of the drives is away, the series stays as it is.
 - **Turning a CBR into a CBZ never costs you a page.** With writing to files on,
   LCS makes a CBZ of a CBR and deletes the CBR. It could write pages it had
   unpacked from an earlier file of that name, and it left out pictures it

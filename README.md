@@ -47,6 +47,20 @@ whose name has only a number goes to a series named after the comics folder.
 A loose series has no folder to rename, so renaming and organizing it isn't
 supported.
 
+A folder that mixes series (`Downloads`) is grouped the same way, also by the
+series in each file's ComicInfo.xml. That happens when it holds numbered comics
+of two titles or more and none of them is named like the folder. To keep such a
+folder as one series, put a year in its name (`Crossover (2016)`), or number the
+files in reading order (`01 - Avengers 25.cbz`). One you matched or edited
+stays one series too.
+
+A series can go on in a second comics folder: `Spawn` in one and `Spawn` in the
+other are one series when the folder has the same name and place in both. Two
+runs that share a folder name but not their years aren't mixed; only the one
+that was there first, or has more comics, is listed. Put the year in the
+folders' names to have both. Renaming and organizing a series over two comics
+folders isn't supported.
+
 A comics folder inside another one is fine to add. Its comics are listed once,
 and series and reading progress stay when you add or remove either folder.
 
