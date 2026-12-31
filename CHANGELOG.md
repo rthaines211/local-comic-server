@@ -4,19 +4,16 @@
 
 ### New
 
-- **New means new to your library.** Series and issues now carry the day LCS
-  first saw them, not the age of the file, so an old comic you add today counts
-  as added today in "Recently added" and in smart lists. `/sync` and
-  `/library/{id}` give it for each issue as `added_at`. A first scan and the
-  library you already have stay in the order of their files, so nothing floods
-  in after the update. Renamed, moved and returning comics keep their day.
-- **Smart lists read what the Library shows.** After a match, a rule about a
-  writer or artist goes by the match, as the Library's own filters do, and no
-  longer also by the older details in the files.
+- **How far ComicVine lookups have come.** `/enrichment/status` also gives
+  `total` and `waiting` series, `problem` ("key" when ComicVine refuses the API
+  key, "limit" or "down") and `continues_at` while the lookups are paused.
 - **Why a comic isn't in the library.** Ask with a file's path and LCS says why
   it isn't listed, and what to do: wrong kind of file, in a hidden folder, the
   same issue as another file, and so on. It works for a whole folder too. See
   [Why a comic isn't in the library](docs/CONFIG.md#why-a-comic-isnt-in-the-library).
+- **Rescan one series.** `POST /library/{id}/refresh` looks only through that
+  series' own folders. When something in it was moved or deleted, LCS looks
+  through the whole library, so that no reading place or match is lost.
 - **What a scan found.** `/library/refresh/status` counts the series and comics
   that came and left in the last scan, and gives a reason for each folder that
   had to be skipped.
@@ -51,6 +48,15 @@
   drive came back as series from its recycle bin. LCS no longer looks into those
   bins, nor into the drives' system folders. A comic put back within 30 days has
   its match and reading place again.
+- **New means new to your library.** Series and issues now carry the day LCS
+  first saw them, not the age of the file, so an old comic you add today counts
+  as added today in "Recently added" and in smart lists. `/sync` and
+  `/library/{id}` give it for each issue as `added_at`. A first scan and the
+  library you already have stay in the order of their files, so nothing floods
+  in after the update. Renamed, moved and returning comics keep their day.
+- **Smart lists read what the Library shows.** After a match, a rule about a
+  writer or artist goes by the match, as the Library's own filters do, and no
+  longer also by the older details in the files.
 - **Linked folders are followed.** A series folder that is a link (`ln -s`) is
   listed like any other. Links in a circle end, and a folder is listed once. When
   the drive a link leads to is away, its series stay.

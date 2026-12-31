@@ -22,6 +22,7 @@ var RouteRegistry = []RouteInfo{
 	{"PUT", "/library/{id}/annual-of", "Library", "Show an annual series inside another, or keep it separate (null)"},
 	{"DELETE", "/library/{id}/annual-of", "Library", "Let LCS decide which series an annual belongs to"},
 	{"POST", "/library/refresh", "Library", "Trigger full library rescan"},
+	{"POST", "/library/{id}/refresh", "Library", "Scan the folders of one series"},
 	{"GET", "/library/refresh/status", "Library", "Get library rescan status"},
 	{"GET", "/library/why", "Library", "Why a file or folder isn't in the library (path=)"},
 	{"GET", "/comics/{id}/info", "Comics", "Get comic metadata"},
