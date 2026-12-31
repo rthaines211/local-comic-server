@@ -135,6 +135,7 @@ var RouteRegistry = []RouteInfo{
 	{"POST", "/remote/command", "Remote", "Send a reader command from the phone"},
 	{"POST", "/remote/state", "Remote", "Publish the iPad's reader state snapshot"},
 	{"GET", "/devices/seen", "Devices", "Clients seen recently, newest first"},
+	{"GET", "/now", "Devices", "Who is reading what, the library's size, what's new and pages per day, for LCS's menu bar"},
 	{"POST", "/devices", "Push", "Register an APNs device token (Bearer push secret)"},
 	{"DELETE", "/devices/{token}", "Push", "Forget an APNs device token (Bearer push secret)"},
 	{"GET", "/creators", "Creators", "List library creators with in-scope roles"},
