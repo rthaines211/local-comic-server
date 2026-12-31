@@ -199,12 +199,13 @@ func TestTwinIssueProgressCountsForSeries(t *testing.T) {
 	if err := st.BatchUpsertProgress([]store.Progress{{ComicID: twinIssueID, CurrentPage: 1, TotalPages: 1}}); err != nil {
 		t.Fatal(err)
 	}
-	s, _ := st.GetSeries(store.SlugifyName("Rook Exodus (2024)"))
-	if n := srv.countReadIssues(*s); n != 1 {
-		t.Fatalf("read count = %d, want 1", n)
+	read, err := st.SeriesReadings()
+	if err != nil {
+		t.Fatal(err)
 	}
-	if srv.lastReadTime(*s) == "" {
-		t.Fatal("last read time empty")
+	id := store.SlugifyName("Rook Exodus (2024)")
+	if got := read[id]; got.Read != 1 || got.LastAt == 0 {
+		t.Fatalf("read %d, last at %d, want 1 and a time", got.Read, got.LastAt)
 	}
 
 	if err := st.BatchUpsertProgress([]store.Progress{{ComicID: twinIssueID, CurrentPage: 0, TotalPages: 5}}); err != nil {
@@ -214,7 +215,7 @@ func TestTwinIssueProgressCountsForSeries(t *testing.T) {
 	srv.HandleGetReading(w, httptest.NewRequest("GET", "/reading", nil))
 	var resp ReadingListResponse
 	json.NewDecoder(w.Body).Decode(&resp)
-	if len(resp.InProgress) != 1 || resp.InProgress[0].SeriesID != s.ID {
+	if len(resp.InProgress) != 1 || resp.InProgress[0].SeriesID != id {
 		t.Fatalf("reading list = %+v", resp.InProgress)
 	}
 }

@@ -106,7 +106,7 @@ func (s *Store) ClaimNewIssues() ([]NewIssues, error) {
 	}
 	defer tx.Rollback()
 	rows, err := tx.Query(`
-		SELECT i.series_id, s.name, COUNT(*)
+		SELECT i.series_id, s.name, COUNT(*), i.series_id IN ` + hiddenSeries + `
 		  FROM issues i JOIN series s ON s.id = i.series_id
 		 WHERE NOT EXISTS (SELECT 1 FROM announced_issues a WHERE a.comic_id = i.id)
 		 GROUP BY i.series_id ORDER BY MIN(i.rowid)`)
@@ -114,19 +114,24 @@ func (s *Store) ClaimNewIssues() ([]NewIssues, error) {
 		return nil, err
 	}
 	var out []NewIssues
+	found := false
 	for rows.Next() {
 		var n NewIssues
-		if err := rows.Scan(&n.SeriesID, &n.SeriesName, &n.Count); err != nil {
+		var hidden bool
+		if err := rows.Scan(&n.SeriesID, &n.SeriesName, &n.Count, &hidden); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		out = append(out, n)
+		found = true
+		if !hidden {
+			out = append(out, n)
+		}
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	if len(out) == 0 {
+	if !found {
 		return nil, nil
 	}
 	if _, err := tx.Exec(`INSERT OR IGNORE INTO announced_issues(comic_id) SELECT id FROM issues`); err != nil {

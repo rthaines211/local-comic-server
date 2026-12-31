@@ -50,6 +50,7 @@ type SyncSmartList struct {
 	Color      string          `json:"color"`
 	Position   int             `json:"position"`
 	Conditions json.RawMessage `json:"conditions"`
+	Match      string          `json:"match"` // "all" or "any"
 	SeriesIDs  []string        `json:"series_ids"`
 }
 
@@ -110,7 +111,7 @@ func (s *Server) syncLists() (*SyncLists, error) {
 		if !json.Valid(rules) {
 			rules = json.RawMessage("[]")
 		}
-		out.SmartLists = append(out.SmartLists, SyncSmartList{f.ID, f.Name, f.Icon, f.Color, f.Position, rules, series[f.ID]})
+		out.SmartLists = append(out.SmartLists, SyncSmartList{f.ID, f.Name, f.Icon, f.Color, f.Position, rules, f.Match, series[f.ID]})
 	}
 	b, err := json.Marshal(out)
 	if err != nil {

@@ -67,9 +67,9 @@ func (s *Store) SplitSeries(from string, parts []SeriesPart) error {
 				created = had
 			}
 		}
-		exec(`INSERT INTO series (id, name, folder_path, issue_count, cover_path, writer, penciller, publisher, year, created_at)
-			VALUES (?, ?, ?, 0, '', '', '', '', 0, COALESCE(?, CURRENT_TIMESTAMP))
-			ON CONFLICT(id) DO NOTHING`, p.ID, p.Name, p.FolderPath, created)
+		exec(`INSERT INTO series (id, name, folder_path, issue_count, cover_path, writer, penciller, publisher, year, created_at, hidden)
+			VALUES (?, ?, ?, 0, '', '', '', '', 0, COALESCE(?, CURRENT_TIMESTAMP), COALESCE((SELECT hidden FROM series WHERE id = ?), 0))
+			ON CONFLICT(id) DO NOTHING`, p.ID, p.Name, p.FolderPath, created, from)
 		for _, id := range p.Comics {
 			exec(`UPDATE issues SET series_id = ? WHERE id = ? AND series_id = ?`, p.ID, id, from)
 			exec(`UPDATE reading_sessions SET series_id = ? WHERE comic_id = ? AND series_id = ?`, p.ID, id, from)

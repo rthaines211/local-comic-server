@@ -147,8 +147,8 @@ func (s *Store) JoinSeries(from, to, folder, name string, carry bool) error {
 			_, err = tx.Exec(q, args...)
 		}
 	}
-	exec(`INSERT INTO series (id, name, folder_path, issue_count, cover_path, writer, penciller, publisher, year, created_at)
-		SELECT ?, ?, ?, 0, cover_path, writer, penciller, publisher, year, created_at FROM series WHERE id = ?
+	exec(`INSERT INTO series (id, name, folder_path, issue_count, cover_path, writer, penciller, publisher, year, created_at, hidden)
+		SELECT ?, ?, ?, 0, cover_path, writer, penciller, publisher, year, created_at, hidden FROM series WHERE id = ?
 		ON CONFLICT(id) DO NOTHING`, to, name, folder, from)
 	if root != newRoot { // "" is the root of the series' own folder
 		exec(`UPDATE issues SET root = CASE root WHEN '' THEN ?1 WHEN ?2 THEN '' ELSE root END WHERE series_id = ?3`, root, newRoot, from)

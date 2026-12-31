@@ -43,13 +43,13 @@ func TestSearchIgnoresAccents(t *testing.T) {
 
 // Task 129: a smart list saved with a spelling LCS has another one for now.
 func TestSmartListWithAnOldPublisher(t *testing.T) {
-	viz, dc := store.Series{Publisher: "Viz"}, store.Series{Publisher: "DC Comics"}
+	viz, dc := ruledSeries{libraryRow: libraryRow{Series: store.Series{Publisher: "Viz"}}}, ruledSeries{libraryRow: libraryRow{Series: store.Series{Publisher: "DC Comics"}}}
 	for _, c := range []struct {
 		op, value string
 		viz, dc   bool
 	}{{"eq", "VIZ Media", true, false}, {"eq", "Viz", true, false}, {"neq", "VIZ Media", false, true}, {"contains", "viz", true, false}, {"contains", "comics", false, true}} {
 		f := smartFilterCondition{Field: "publisher", Op: c.op, Value: c.value}
-		if a, b := matchCondition(viz, "unread", nil, f), matchCondition(dc, "unread", nil, f); a != c.viz || b != c.dc {
+		if a, b := matchCondition(viz, f), matchCondition(dc, f); a != c.viz || b != c.dc {
 			t.Errorf("%s %s: Viz %v, DC %v", c.op, c.value, a, b)
 		}
 	}

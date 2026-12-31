@@ -324,3 +324,28 @@ func TestPanelsPassThrough(t *testing.T) {
 		t.Fatalf("whole book: got %d: %s", w.Code, w.Body.String())
 	}
 }
+
+// Without a folder of balloons there is nothing to look up, so the comic isn't
+// even opened: here it couldn't be.
+func TestNoBubblesFolderReadsNoPage(t *testing.T) {
+	srv, id := setupBubblesTest(t)
+	comic := filepath.Join(srv.ComicDirs[0], "b.cbz")
+	if err := os.WriteFile(comic, []byte("not a comic at all"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{"", filepath.Join(t.TempDir(), "never made")} {
+		srv.BubblesDir = dir
+		w := callBubbles(srv.HandlePageBubbles, "GET", id, "0", "")
+		if w.Code != 404 || !strings.Contains(w.Body.String(), errNoSidecar.Error()) {
+			t.Errorf("%q, a page: %d %s", dir, w.Code, w.Body)
+		}
+		w = callBubbles(srv.HandleComicBubbles, "GET", id, "", "")
+		if w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"pages":{}}` {
+			t.Errorf("%q, the comic: %d %s", dir, w.Code, w.Body)
+		}
+		w = callBubbles(srv.HandlePutBubbleOrder, "PUT", id, "0", `{"labels":[1]}`)
+		if w.Code != 404 || !strings.Contains(w.Body.String(), errNoSidecar.Error()) {
+			t.Errorf("%q, an order: %d %s", dir, w.Code, w.Body)
+		}
+	}
+}

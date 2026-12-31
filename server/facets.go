@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -32,7 +33,7 @@ func (s *Server) HandleListFacets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	allSeries, err := s.Store.ListShownSeries()
+	rows, err := s.libraryRowsFor(r)
 	if err != nil {
 		writeInternalError(w, err)
 		return
@@ -52,20 +53,15 @@ func (s *Server) HandleListFacets(w http.ResponseWriter, r *http.Request) {
 		fmt.Sscanf(v, "%d", &yearMax)
 	}
 
-	extras := s.enrichmentExtras()
 	counts := make(map[string]int)
 
-	for _, series := range allSeries {
-		if e, ok := extras[series.ID]; ok {
-			series = mergeSeries(series, e)
-		}
-
+	for _, series := range rows {
 		if q != "" && !strings.Contains(parse.Fold(series.Name), q) {
 			continue
 		}
 
 		if statusFilter != "" && statusFilter != "all" {
-			readCount := s.readBy(r, series)
+			readCount := series.reading.Read
 			match := false
 			switch statusFilter {
 			case "unread":
@@ -96,22 +92,8 @@ func (s *Server) HandleListFacets(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 
-		genres, err := s.Store.ListSeriesGenres(series.ID)
-		if err != nil || genres == nil {
-			genres = []string{}
-		}
-
-		if genreFilter != "" {
-			found := false
-			for _, g := range genres {
-				if g == genreFilter {
-					found = true
-					break
-				}
-			}
-			if !found {
-				continue
-			}
+		if genreFilter != "" && !slices.Contains(series.genres, genreFilter) {
+			continue
 		}
 
 		// Tally the requested facet.
@@ -131,7 +113,7 @@ func (s *Server) HandleListFacets(w http.ResponseWriter, r *http.Request) {
 				counts[p]++
 			}
 		case "genre":
-			for _, g := range genres {
+			for _, g := range series.genres {
 				if g != "" {
 					counts[g]++
 				}

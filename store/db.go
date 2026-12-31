@@ -633,6 +633,13 @@ func migrate(db *sql.DB) error {
 		// The file as LCS left it, once the comic was kept as it was before.
 		"ALTER TABLE metadata_writeback ADD COLUMN left_size INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE metadata_writeback ADD COLUMN left_mtime INTEGER NOT NULL DEFAULT 0",
+		// 1 = readers don't get to see the series (store/hidden.go), and when it was
+		// last shown again, in unix seconds.
+		"ALTER TABLE series ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE series ADD COLUMN shown_again INTEGER NOT NULL DEFAULT 0",
+		"CREATE INDEX IF NOT EXISTS idx_series_hidden ON series(id) WHERE hidden <> 0",
+		// "any" = a series is in the list when one of its rules fits.
+		"ALTER TABLE smart_filters ADD COLUMN matching TEXT NOT NULL DEFAULT 'all'",
 	}
 	for _, stmt := range alters {
 		if err := addColumn(db, stmt, nil); err != nil {

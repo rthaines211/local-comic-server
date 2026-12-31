@@ -582,6 +582,7 @@ changes nothing.
 | `other_run` | Its folder has the name of one on another disk, with another run of the series. |
 | `in_cloud`, `drive_away`, `no_access`, `missing` | The file can't be read now. |
 | `empty_folder` | The folder has nothing in it. |
+| `hidden_series` | It is in a series that you hid. |
 | `copying` | The last scan found it half copied. |
 | `scanning`, `not_scanned` | A scan hasn't come to it yet. |
 
@@ -609,3 +610,43 @@ goes: `running`, then `new_issues` and `removed_issues`. `whole_library` is true
 when a comic was gone or moved, or came in a new folder. Only a look at
 everything can tell what happened then, so that is what LCS did. `gone` means the
 series left the library.
+
+## Smart lists
+
+A smart list has the series that fit its rules, now and later. `GET /smart-filters`
+lists them, `POST /smart-filters` makes one, `PUT` and `DELETE /smart-filters/{id}`
+change and delete it, and `GET /smart-filters/{id}/series` has its series.
+
+```json
+{"name": "Short and Unread", "match": "all", "conditions": [
+  {"field": "status", "op": "eq", "value": "unread"},
+  {"field": "issue_count", "op": "lte", "value": "6"}]}
+```
+
+`match` is `all` (every rule has to fit) or `any` (one is enough). A change without
+`match` leaves it as it was.
+
+| `field` | What it is about | `op` |
+|---|---|---|
+| `name` | The series' name, capitals and accents left aside | `eq`, `neq`, `contains`, `any_of` |
+| `folder` | The folder it is in. `eq` means in that folder or in one inside it: `Marvel`, `Marvel/Star Wars`, or a whole path that starts with `/` | the same |
+| `publisher`, `genre`, `writer`, `penciller` | One name each | the same |
+| `status` | `unread`, `in_progress`, `completed` | `eq`, `neq`, `any_of` |
+| `file_type` | `cbz` (ZIP too), `cbr` (RAR too), `cb7`, `cbt`, `pdf`, `epub`. `eq`: at least one of its comics is; `neq`: none is | `eq`, `neq`, `any_of` |
+| `issue_count`, `year` | Whole numbers | `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `any_of` |
+| `date_added`, `last_read` | Days ago. A series nobody opened fits neither rule about `last_read` | `within_days`, `not_within_days` |
+
+`any_of` takes several values with a `|` between them.
+
+A rule that can never fit a series, such as letters for a year, is refused with a
+400: `{"error": "\"abc\" isn't a year. Type all four digits, such as 1986.", "rule": 1}`,
+where `rule` counts from 0. Lists that were saved before LCS looked stay as they are.
+
+## Hiding a series
+
+`PUT /library/hidden` with `{"series_ids": ["..."], "hidden": true}` takes series out
+of every shelf, list, search and catalog, on devices too after their next sync. The
+files aren't touched, and neither are reading places, matches, collections and queues:
+with `false` all of it is back. `GET /library/hidden` is the one list that has them.
+Annuals go with the series they are shown in. A hidden series is still scanned, and
+stays hidden when its folder gets another name.

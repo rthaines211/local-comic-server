@@ -242,10 +242,13 @@ func (s *Server) HandleComicPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer rc.Close()
-	if !isCopy {
+	// LCS asks for the page a comic would open on before anyone opens it. That
+	// is not reading yet, so nothing more is got ready.
+	ahead := r.Header.Get("Sec-Purpose") == "prefetch"
+	if !isCopy && !ahead {
 		s.Reading.want(id, cached)
 	}
-	if pdf, ok := cached.reader.(*archive.PDFReader); ok { // never replaced, so no lock
+	if pdf, ok := cached.reader.(*archive.PDFReader); ok && !ahead { // never replaced, so no lock
 		pdf.DrawAhead(pageNum)
 	}
 	data, err := io.ReadAll(rc)
