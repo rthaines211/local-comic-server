@@ -142,20 +142,23 @@ func (s *Server) MigratePageOrder() {
 	}
 }
 
-// ownBookmarks moves the pages of the bookmarks in a comic's own details to
-// where LCS has those pages: the program that wrote them went by the name for a
-// page named cover, too.
-func ownBookmarks(path string, info *metadata.ComicInfo) {
-	if info == nil || len(info.Chapters) == 0 {
+// ownPages moves the pages that a comic's own details name, its bookmarks and
+// its front cover, to where LCS has those pages: the program that wrote them went
+// by the name for a page named cover, too.
+func ownPages(path string, info *metadata.ComicInfo) {
+	if info == nil || len(info.Chapters) == 0 && info.FrontCover == 0 {
 		return
 	}
 	m, err := archive.OldPageMap(path)
 	if err != nil {
-		log.Printf("bookmarks in %s: %v", path, err)
+		log.Printf("pages named in the details of %s: %v", path, err)
 	}
 	for i, ch := range info.Chapters {
 		if ch.Page < len(m) {
 			info.Chapters[i].Page = m[ch.Page]
 		}
+	}
+	if info.FrontCover < len(m) {
+		info.FrontCover = m[info.FrontCover]
 	}
 }

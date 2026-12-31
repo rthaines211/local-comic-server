@@ -12,7 +12,7 @@ import (
 
 // RewriteComicInfoXML replaces (or inserts) ComicInfo.xml inside a cbz,
 // preserving all other entries, also the ComicInfo.xml of other comics packed
-// in it: only the one ReadComicInfo gives is replaced. It is written to a temp
+// in it: only the one ReadDetails gives is replaced. It is written to a temp
 // file beside the comic and read back; only one that holds everything takes the
 // comic's place, in one step. After any error the comic is as it was.
 func RewriteComicInfoXML(cbzPath string, xmlData []byte) error {

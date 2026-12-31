@@ -37,7 +37,7 @@ func isMacJunk(name string) bool {
 // picture. Only then: beside named pages, such a file is something else.
 func zipPagesByContent(files []*zip.File) (pages []*zip.File) {
 	for _, f := range files {
-		if isMacJunk(f.Name) || isComicInfo(f.Name) || f.FileInfo().IsDir() {
+		if isMacJunk(f.Name) || isDetails(f.Name) || f.FileInfo().IsDir() {
 			continue
 		}
 		rc, err := f.Open()
@@ -62,17 +62,18 @@ func OpenCBZ(path string) (*CBZReader, error) {
 		return nil, fmt.Errorf("opening cbz: %w", err)
 	}
 	r := &CBZReader{zr: zr}
+	var info details
 	for _, f := range zr.File {
 		if isMacJunk(f.Name) {
 			continue
 		}
 		name := strings.ToLower(filepath.Base(f.Name))
-		if name == "comicinfo.xml" {
+		if isDetails(f.Name) {
 			rc, err := f.Open()
 			if err == nil {
 				var b bytes.Buffer
 				io.Copy(&limitedBuffer{&b}, rc)
-				r.comicXML = b.Bytes()
+				info.set(name, b.Bytes())
 				rc.Close()
 			}
 			continue
@@ -83,6 +84,7 @@ func OpenCBZ(path string) (*CBZReader, error) {
 			r.inner = append(r.inner, f)
 		}
 	}
+	r.comicXML = info.xml()
 	if len(r.pages) > len(r.inner) {
 		r.inner = nil // a comic with something extra
 	}
@@ -157,7 +159,8 @@ func (r *CBZReader) OpenPage(index int) (io.ReadCloser, error) {
 	return f.Open()
 }
 
-// ComicInfoXML returns the raw bytes of ComicInfo.xml if present, or nil.
+// ComicInfoXML returns the raw bytes of ComicInfo.xml if present, else of
+// MetronInfo.xml, or nil.
 func (r *CBZReader) ComicInfoXML() []byte { return r.comicXML }
 
 // Close releases resources held by the CBZReader.

@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/rthaines211/gutter-server/store"
@@ -43,6 +44,31 @@ func inSystemFolder(path string) bool {
 	return false
 }
 
+// A folder with one of these files in it is left out, with all that is in it.
+// TextEdit puts .txt behind the name someone types.
+var ignoreFiles = []string{".lcsignore", ".lcsignore.txt"}
+
+// asksToBeLeftOut reports whether a folder with these entries is left out.
+func asksToBeLeftOut(entries []fs.DirEntry) bool {
+	return slices.ContainsFunc(entries, func(e fs.DirEntry) bool { return !e.IsDir() && slices.Contains(ignoreFiles, e.Name()) })
+}
+
+// leftOutBy is the ignore file that keeps path, in library folder root, out of
+// the library: one in the folder itself or in a folder above it. "" for none.
+func leftOutBy(root, path string) string {
+	for dir := path; inside(dir, root); dir = filepath.Dir(dir) {
+		for _, name := range ignoreFiles {
+			if fi, err := os.Stat(filepath.Join(dir, name)); err == nil && !fi.IsDir() {
+				return filepath.Join(dir, name)
+			}
+		}
+		if dir == filepath.Dir(dir) {
+			break
+		}
+	}
+	return ""
+}
+
 func isLink(m fs.FileMode) bool { return m&fs.ModeSymlink != 0 }
 
 // libraryWalk goes through the folders of a library. A folder that is a link is
@@ -50,9 +76,13 @@ func isLink(m fs.FileMode) bool { return m&fs.ModeSymlink != 0 }
 // every loop: a folder is only gone through once, where it really is if that is
 // in the library, and a link to a folder that has the library in it is ignored.
 type libraryWalk struct {
-	// visit is called for each folder, those above it first, with its path in
-	// the library. It returns whether to look into it.
-	visit func(dir, name string) bool
+	// enter is asked for each folder, by its path in the library and its name,
+	// whether to look into it.
+	enter func(dir, name string) bool
+	// visit is then told what is in it, those above it first. It returns whether
+	// to go on into the folders in it. Each folder is read once: on a network
+	// share that is what takes the time.
+	visit func(dir string, entries []fs.DirEntry) bool
 	// failed is told about a folder that can't be read.
 	failed func(dir string, err error)
 	// unfollowed is told about a link to a folder that isn't gone through. err is
@@ -67,21 +97,28 @@ type libraryWalk struct {
 	away  []string            // the ones that this scan leaves alone
 }
 
-// folders goes through dir, which really is at real.
-func (w *libraryWalk) folders(dir, real string) {
-	key := comicKey(real)
-	w.seen[key] = append(w.seen[key], real)
-	entries, err := os.ReadDir(real)
+// folder goes through dir, which really is at real.
+func (w *libraryWalk) folder(dir, real string) {
+	entries, err := readComicDir(dir)
 	if err != nil {
 		w.failed(dir, err)
+	}
+	w.contents(dir, real, entries, err == nil)
+}
+
+// contents is folder for one that has been read.
+func (w *libraryWalk) contents(dir, real string, entries []fs.DirEntry, ok bool) {
+	key := comicKey(real)
+	w.seen[key] = append(w.seen[key], real)
+	if !ok || !w.visit(dir, entries) {
 		return
 	}
 	for _, e := range entries {
 		path := filepath.Join(dir, e.Name())
 		switch {
 		case e.IsDir():
-			if at := filepath.Join(real, e.Name()); !(w.following && w.been(at)) && w.visit(path, e.Name()) {
-				w.folders(path, at)
+			if at := filepath.Join(real, e.Name()); !(w.following && w.been(at)) && w.enter(path, e.Name()) {
+				w.folder(path, at)
 			}
 		case isLink(e.Type()) && !leftOutFolder(e.Name()) && !isComicName(e.Name()):
 			w.links = append(w.links, path)
@@ -123,8 +160,8 @@ func (w *libraryWalk) follow() {
 			w.unfollowed(link, errRootOffline)
 			continue
 		}
-		if w.visit(link, filepath.Base(link)) {
-			w.folders(link, real)
+		if w.enter(link, filepath.Base(link)) {
+			w.folder(link, real)
 		}
 	}
 }
