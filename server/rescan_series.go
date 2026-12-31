@@ -135,7 +135,7 @@ func (r *seriesOnly) entries(st *store.Store, found []seriesEntry, seen fileSize
 // finish reads what is new in the files, and notes which ones aren't listed.
 func (r *seriesOnly) finish(st *store.Store, leftOut []store.LeftOut) {
 	enough := time.Now().Add(scanDetailsTime)
-	if err := readDetails(st, readsAtOnce, func() bool { return time.Now().After(enough) || foldersChanging.Load() }); err != nil {
+	if err := readDetails(st, readsAtOnce, func() bool { return time.Now().After(enough) || cutShort() != nil }); err != nil {
 		log.Printf("scanner: reading titles and dates: %v", err)
 	}
 	if err := st.SaveLeftOut(leftOut, func(path string) bool { return !r.own[comicKey(path)] && !r.own[comicKey(filepath.Dir(path))] }); err != nil {
@@ -160,7 +160,7 @@ func RescanSeries(comicDirs []string, st *store.Store, coverDir string, ss *admi
 	if err != nil {
 		return err
 	}
-	err = scanLibrary(comicDirs, st, coverDir, ss, &seriesOnly{series: id})
+	err = scanLibrary(comicDirs, st, coverDir, ss, &seriesOnly{series: id}, "")
 	if errors.Is(err, errWholeScan) {
 		out.WholeLibrary = true
 		err = ScanLibrary(comicDirs, st, coverDir, ss)

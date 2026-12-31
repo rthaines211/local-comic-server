@@ -377,8 +377,9 @@ func main() {
 	adm.WatchDataFile(admin.DataOpener{Open: data.open, Reopen: data.reopen})
 	covers := server.StartCoverKeeper(srv, scanState.IsScanning)
 	var again *server.FollowUp
-	// afterLock scans the library, or only the series id. The caller has scanMu.
-	afterLock := func(id string) {
+	// afterLock scans the library, or only the series id, or only one comics
+	// folder. The caller has scanMu.
+	afterLock := func(id, folder string) {
 		log.Println("scheduled scan starting...")
 		scanned.Store(true)
 		defer func() {
@@ -392,12 +393,14 @@ func main() {
 			defer scanState.SetPipelineRunning(false)
 		}
 		var err error
-		if id == "" {
+		if id == "" && folder == "" { // one series or folder says nothing of the rest
 			ended := srv.Changes.Scanning()
 			defer func() { ended(err == nil) }()
 		}
 		if id != "" {
 			err = server.RescanSeries(cfg.Snapshot().ComicDirs, db, cfg.CoverDir, scanState, id)
+		} else if folder != "" {
+			err = server.RescanFolder(cfg.Snapshot().ComicDirs, db, cfg.CoverDir, scanState, folder)
 		} else {
 			err = server.ScanLibrary(cfg.Snapshot().ComicDirs, db, cfg.CoverDir, scanState)
 		}
@@ -405,13 +408,17 @@ func main() {
 			log.Println("scan stopped: the comics folders change")
 			return
 		}
+		if errors.Is(err, server.ErrScanStopped) {
+			log.Println("scan stopped, as asked")
+			return
+		}
 		if err != nil {
 			log.Printf("scheduled scan failed: %v", err)
 			notifier.ScanFailed(err)
 			return // a failed scan (drive gone) must not drive the pipeline
 		}
-		if left := scanState.Copying(); left > 0 || id == "" {
-			again.After(left) // one series says nothing of copies elsewhere
+		if left := scanState.Copying(); left > 0 || id == "" && folder == "" {
+			again.After(left) // one series or folder says nothing of copies elsewhere
 		}
 		log.Println("scheduled scan complete")
 		details.Wake() // before the worker looks up what's new
@@ -435,7 +442,7 @@ func main() {
 			return false
 		}
 		defer scanMu.Unlock()
-		afterLock("")
+		afterLock("", "")
 		return true
 	}
 	scanFn := func() {
@@ -460,7 +467,19 @@ func main() {
 		scanState.SetSeriesScan(admin.SeriesScan{SeriesID: id, Running: true})
 		go func() {
 			defer scanMu.Unlock()
-			afterLock(id)
+			afterLock(id, "")
+		}()
+		return true
+	}
+	srv.RescanFolder = func(folder string) bool {
+		if scanState.IsOrganizeRunning() || !scanMu.TryLock() {
+			return false
+		}
+		asked()
+		scanState.SetFolderScan(admin.FolderScan{Path: folder, Running: true})
+		go func() {
+			defer scanMu.Unlock()
+			afterLock("", folder)
 		}()
 		return true
 	}
