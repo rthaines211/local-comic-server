@@ -54,6 +54,7 @@ func (s *Server) detectCandidates(id string, exemplarPage *int) []metadata.Candi
 	if err != nil {
 		return nil
 	}
+	defer cached.release()
 
 	cached.mu.Lock()
 	info, _ := metadata.ParseComicInfo(cached.reader.ComicInfoXML())
@@ -118,6 +119,8 @@ func (s *Server) HandleDetectChapters(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, resp)
 		return
 	}
+
+	defer cached.release()
 
 	// Build structural/ComicInfo candidates to return immediately.
 	cached.mu.Lock()

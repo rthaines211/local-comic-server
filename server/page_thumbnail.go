@@ -62,6 +62,7 @@ func (s *Server) HandlePageThumbnail(w http.ResponseWriter, r *http.Request) {
 		writeInternalError(w, err)
 		return
 	}
+	defer cached.release()
 	rc, _, err := cached.pageAt(num)
 	if err != nil {
 		writeJSONError(w, http.StatusNotFound, err.Error())
@@ -69,22 +70,16 @@ func (s *Server) HandlePageThumbnail(w http.ResponseWriter, r *http.Request) {
 	}
 	defer rc.Close()
 
+	data, err := thumbnail(rc)
+	if err != nil {
+		writeJSONError(w, http.StatusUnprocessableEntity, "page is not a decodable image")
+		return
+	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		writeInternalError(w, err)
 		return
 	}
-	tmp, err := os.CreateTemp(dir, strconv.Itoa(num)+".*.tmp")
-	if err != nil {
-		writeInternalError(w, err)
-		return
-	}
-	tmp.Close()
-	defer os.Remove(tmp.Name()) // no-op after a successful rename
-	if err := GenerateThumbnail(rc, tmp.Name()); err != nil {
-		writeJSONError(w, http.StatusUnprocessableEntity, "page is not a decodable image")
-		return
-	}
-	if err := os.Rename(tmp.Name(), thumb); err != nil {
+	if err := saveWhole(thumb, data); err != nil {
 		writeInternalError(w, err)
 		return
 	}

@@ -49,7 +49,7 @@ func fillRows(t *testing.T, st *store.Store) {
 		`INSERT OR REPLACE INTO series_genres (series_id, genre) SELECT id, 'G ' || id FROM series`,
 		`INSERT INTO issue_match (issue_id, upstream_id, state) SELECT id, 'u' || id, 'confirmed' FROM issues`,
 		`INSERT INTO issue_enrichment (issue_id, comicvine_issue_id, title, enriched_at, manual_fields, page_count) SELECT id, 3, 'T ' || id, 5, '["title"]', 22.0 FROM issues`,
-		`INSERT OR REPLACE INTO issue_file_dates (issue_id, date, title, summary, size) SELECT id, '1999-01', 'F ' || id, 'S', size FROM issues`,
+		`INSERT OR REPLACE INTO issue_file_dates (issue_id, date, title, summary, size, mtime) SELECT id, '1999-01', 'F ' || id, 'S', size, mtime FROM issues`,
 		`INSERT INTO reading_progress (comic_id, current_page, total_pages) SELECT id, 3, 20 FROM issues`,
 		`INSERT INTO bookmarks (comic_id, page_num, note) SELECT id, 2, 'here' FROM issues`,
 		`INSERT INTO queues (id, name) VALUES ('q', 'Q')`,

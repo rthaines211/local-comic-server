@@ -23,10 +23,11 @@ func (s *Server) PageMeta(comicID string) (int, []string, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	cached, err := getArchive(absPath)
+	cached, err := openComic(absPath, false) // the tagger goes through the whole library
 	if err != nil {
 		return 0, nil, err
 	}
+	defer cached.release()
 	cached.mu.Lock()
 	defer cached.mu.Unlock()
 	return cached.reader.PageCount(), cached.reader.PageNames(), nil
@@ -43,6 +44,7 @@ func (s *Server) Detect(comicID string) ([]tagger.DetectedChapter, error) {
 	if err != nil {
 		return nil, err
 	}
+	defer cached.release()
 	cached.mu.Lock()
 	pageCount := cached.reader.PageCount()
 	cached.mu.Unlock()

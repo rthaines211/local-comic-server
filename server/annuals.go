@@ -184,14 +184,14 @@ func askFile(st *store.Store, sr store.Series, iss store.Issue, dates map[string
 	if dates[iss.ID] != "" || asked[iss.ID] || store.FolderOffline(sr.FolderPath) {
 		return false
 	}
-	f, ok := readFileDetails(filepath.Join(store.IssueDir(sr.FolderPath, iss.ID, iss.Filename), iss.Filename))
+	f, ok := readIssueDetails(sr.FolderPath, filepath.Join(store.IssueDir(sr.FolderPath, iss.ID, iss.Filename), iss.Filename))
 	if !ok {
 		return false
 	}
 	if scanFileDelay > 0 {
 		time.Sleep(scanFileDelay)
 	}
-	if err := st.SaveFileDetails(sr.ID, map[string]store.FileDetails{iss.ID: f}); err != nil {
+	if err := st.SaveFileDetails(sr.ID, pathToID(filepath.ToSlash(sr.CoverPath)), map[string]store.FileDetails{iss.ID: f}); err != nil {
 		log.Printf("annuals: %s: %v", iss.Filename, err)
 		return false
 	}

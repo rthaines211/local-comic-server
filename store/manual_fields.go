@@ -3,6 +3,8 @@ package store
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
+	"slices"
 )
 
 // keepManual returns the ON CONFLICT expression for col: the stored value when
@@ -41,4 +43,20 @@ func markManual(tx *sql.Tx, table, keyCol, id string, cols ...string) error {
 	}
 	_, err = tx.Exec(`UPDATE `+table+` SET manual_fields = ? WHERE `+keyCol+` = ?`, string(out), id)
 	return err
+}
+
+// typedInTx tells which series_enrichment columns of a series someone typed in.
+// "creators" is its writer and artist together.
+func typedInTx(tx *sql.Tx, seriesID string) (func(col string) bool, error) {
+	var raw, status string
+	err := tx.QueryRow(`SELECT manual_fields, status FROM series_enrichment WHERE series_id = ?`, seriesID).Scan(&raw, &status)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	var set []string
+	_ = json.Unmarshal([]byte(raw), &set)
+	// Only typing makes a row "manual"; before columns were noted, it could
+	// have been any.
+	any := status == "manual" && len(set) == 0
+	return func(col string) bool { return any || slices.Contains(set, col) }, nil
 }
