@@ -318,3 +318,45 @@ func TestATaggedComicInAnOddFolderIsMatched(t *testing.T) {
 	}
 	t.Fatalf("%q", got)
 }
+
+// A device that never opened a comic doesn't know how many pages it has.
+func TestPageCountOfUnopenedAndMarkedComics(t *testing.T) {
+	root := t.TempDir()
+	addPages(t, filepath.Join(root, "Saga/Saga 001.cbz"), 5, "<ComicInfo><PageCount>40</PageCount></ComicInfo>")
+	addPages(t, filepath.Join(root, "Saga/Saga 002.cbz"), 7, "")
+	addDamaged(t, filepath.Join(root, "Saga"), 1)
+	srv := newTestServer(t)
+	mustScan(t, srv, root)
+
+	issues := func(since int64) map[string]IssueResponse {
+		var sync SyncResponse
+		call(t, srv, "GET", fmt.Sprintf("/sync?since=%d", since), "", &sync)
+		out := map[string]IssueResponse{}
+		for _, s := range sync.Series {
+			for _, i := range s.Issues {
+				out[i.Name] = i
+			}
+		}
+		return out
+	}
+	got := issues(0)
+	for name, i := range got {
+		want := map[string]int{"Saga 001.cbz": 5, "Saga 002.cbz": 7}[name]
+		if i.FilePages != want || i.TotalPages != nil {
+			t.Errorf("%s: %d pages, want %d", name, i.FilePages, want)
+		}
+	}
+	one, two := got["Saga 001.cbz"].ID, got["Saga 002.cbz"].ID
+	call(t, srv, "PUT", "/reading/batch", `{"items":[{"comic_id":"`+one+`","current_page":1,"total_pages":1}]}`, nil)
+	call(t, srv, "PUT", "/reading/"+two, `{"current_page":1,"total_pages":1}`, nil)
+	for name, want := range map[string]int{"Saga 001.cbz": 5, "Saga 002.cbz": 7} {
+		if i := issues(0)[name]; i.Status != "completed" || *i.TotalPages != want || *i.CurrentPage != want {
+			t.Errorf("%s: %s, %d of %d", name, i.Status, *i.CurrentPage, *i.TotalPages)
+		}
+	}
+	// A place in a comic is left as it came.
+	call(t, srv, "PUT", "/reading/"+two, `{"current_page":1,"total_pages":7}`, nil)
+	if i := issues(0)["Saga 002.cbz"]; i.Status != "in_progress" || *i.CurrentPage != 1 {
+		t.Errorf("%s at %d", i.Status, *i.CurrentPage)
+	}
+}

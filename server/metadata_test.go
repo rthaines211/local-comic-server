@@ -126,3 +126,29 @@ func TestHandlePatchSeriesMetadata(t *testing.T) {
 		t.Fatalf("want 400 for empty series patch, got %d", rec.Code)
 	}
 }
+
+// A person who empties the year means it, whatever the files say.
+func TestEmptiedYearStaysEmpty(t *testing.T) {
+	root := t.TempDir()
+	tagged(t, root, "Saga/Saga 001.cbz", "<Year>2012</Year><Genre>Horror</Genre>")
+	srv := newTestServer(t)
+	mustScan(t, srv, root)
+	year := func() (int, string) {
+		t.Helper()
+		var sync SyncResponse
+		call(t, srv, "GET", "/sync?since=0", "", &sync)
+		return sync.Series[0].Year + sync.Series[0].StartYear, sync.Series[0].ID
+	}
+	was, id := year()
+	if was != 2012 {
+		t.Fatalf("year %d", was)
+	}
+	if code := call(t, srv, "PATCH", "/series/"+id+"/metadata", `{"year":0}`, nil); code != 204 {
+		t.Fatal(code)
+	}
+	tagged(t, root, "Saga/Saga 001.cbz", "<Year>2013</Year><Genre>Horror</Genre><Title>Changed</Title>")
+	mustScan(t, srv, root)
+	if now, _ := year(); now != 0 {
+		t.Errorf("year %d", now)
+	}
+}

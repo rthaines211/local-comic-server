@@ -233,6 +233,13 @@ func zipPageProblem(f *zip.File) error {
 // reads little, so it can be asked of every comic in a library, and doesn't
 // notice a page that is damaged further on.
 func Inspect(path string) (comicInfo []byte, err error) {
+	comicInfo, _, err = InspectPages(path)
+	return comicInfo, err
+}
+
+// InspectPages is Inspect, with how many pages the comic has. That is 0 when it
+// can't be told without unpacking: for one that was cut off, in some formats.
+func InspectPages(path string) (comicInfo []byte, pages int, err error) {
 	f := formatOf(path)
 	if f.unpacks(path) {
 		return inspectUnpacked(path)
@@ -242,41 +249,40 @@ func Inspect(path string) (comicInfo []byte, err error) {
 	}
 	r, err := Open(path)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer r.Close()
 	if r.PageCount() == 0 {
-		return r.ComicInfoXML(), ErrEmpty
+		return r.ComicInfoXML(), 0, ErrEmpty
 	}
-	return r.ComicInfoXML(), nil
+	return r.ComicInfoXML(), r.PageCount(), nil
 }
 
-func inspectZip(path string) ([]byte, error) {
+func inspectZip(path string) ([]byte, int, error) {
 	r, err := OpenCBZ(path)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer r.Close()
 	if len(r.pages) == 0 && len(r.inner) > 0 {
-		return r.comicXML, zipPageProblem(r.inner[0])
+		return r.comicXML, 0, zipPageProblem(r.inner[0])
 	}
 	if len(r.pages) == 0 {
-		return r.comicXML, ErrEmpty
+		return r.comicXML, 0, ErrEmpty
 	}
 	if err := zipPageProblem(r.pages[0]); err != nil {
-		return r.comicXML, err
+		return r.comicXML, len(r.pages), err
 	}
 	if r.Incomplete() {
-		return r.comicXML, ErrIncomplete
+		return r.comicXML, len(r.pages), ErrIncomplete
 	}
-	return r.comicXML, nil
+	return r.comicXML, len(r.pages), nil
 }
 
-func inspectUnpacked(path string) ([]byte, error) {
+func inspectUnpacked(path string) ([]byte, int, error) {
 	var info []byte
 	hasInfo, pages := false, 0
-	// To the end, to see whether it is there. A 7z doesn't open without it.
-	toTheEnd := formatOf(path) != is7z
+	// To the end, to count the pages and to see whether it is there.
 	err := walkCBR(path, func(name string, write func(io.Writer) error) error {
 		switch {
 		case isComicInfo(name) && !hasInfo:
@@ -292,34 +298,31 @@ func inspectUnpacked(path string) ([]byte, error) {
 				}
 			}
 		}
-		if hasInfo && pages > 0 && !toTheEnd {
-			return errFound
-		}
 		return nil
 	})
 	if errors.Is(err, ErrIncomplete) {
 		if pages > 1 {
-			return info, err
+			return info, 0, err
 		}
 		// The one page there can be cut off itself.
 		if _, _, _, err := walkPages(path, func(_ string, _ bool, write func(io.Writer) error) error { return write(io.Discard) }); err != nil {
-			return info, err
+			return info, 0, err
 		}
-		return info, err
+		return info, 0, err
 	}
-	if err != nil && !errors.Is(err, errFound) {
-		return info, err
+	if err != nil {
+		return info, 0, err
 	}
 	if pages == 0 {
 		if err := lookDeeper(path); err != nil && !errors.Is(err, ErrUnsupported) {
-			return info, err // unarr takes a lock for the end
+			return info, 0, err // unarr takes a lock for the end
 		}
 		if names, err := pagesByContent(path); err == nil && len(names) > 0 {
-			return info, nil
+			return info, len(names), nil
 		}
-		return info, ErrEmpty
+		return info, 0, ErrEmpty
 	}
-	return info, nil
+	return info, pages, nil
 }
 
 // taste takes the start of a page and ends the reading with errFound. Not at the

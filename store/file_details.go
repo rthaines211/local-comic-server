@@ -15,6 +15,7 @@ type FileDetails struct {
 	Number         string // only when the file's name has none
 	VineIssue      int    // ComicVine's number of the issue, left by a tagging app, 0 for none
 	VineVolume     int    // and of its series
+	Pages          int    // how many it has, 0 when that isn't known
 	Problem        string // why the comic can't be read: archive.Problem and the like, "" when it can
 
 	// What a series takes from its first comic.
@@ -39,7 +40,7 @@ func (s *Store) ListIssueDetails(seriesID string) (map[string]IssueEnrichment, e
 	rows, err := s.db.Query(`
 		SELECT i.id, COALESCE(e.comicvine_issue_id, 0), `+issueTitle+`, `+issueSummary+`,
 		       COALESCE(NULLIF(e.cover_date, ''), f.date, ''),
-		       COALESCE(e.page_count, 0), COALESCE(e.characters, '[]'), COALESCE(e.enriched_at, 0)
+		       COALESCE(e.page_count, 0), COALESCE(e.characters, '[]'), COALESCE(e.enriched_at, 0), COALESCE(f.pages, 0)
 		FROM issues i
 		LEFT JOIN issue_enrichment e ON e.issue_id = i.id
 		LEFT JOIN issue_file_dates f ON f.issue_id = i.id
@@ -51,7 +52,7 @@ func (s *Store) ListIssueDetails(seriesID string) (map[string]IssueEnrichment, e
 	m := map[string]IssueEnrichment{}
 	for rows.Next() {
 		var e IssueEnrichment
-		if err := rows.Scan(&e.IssueID, &e.VineID, &e.Title, &e.Summary, &e.CoverDate, &e.PageCount, &e.Characters, &e.EnrichedAt); err != nil {
+		if err := rows.Scan(&e.IssueID, &e.VineID, &e.Title, &e.Summary, &e.CoverDate, &e.PageCount, &e.Characters, &e.EnrichedAt, &e.FilePages); err != nil {
 			return nil, err
 		}
 		m[e.IssueID] = e
@@ -98,7 +99,7 @@ type UnreadSeries struct {
 
 // unreadFile is whether an issue's file (issues as i, issue_file_dates as f, if
 // any) has to be read for details, or again.
-const unreadFile = `(f.issue_id IS NULL OR f.size < 0 OR f.problem IS NULL OR f.vine_issue IS NULL OR f.problem IN ('slow', 'no_access')
+const unreadFile = `(f.issue_id IS NULL OR f.size < 0 OR f.problem IS NULL OR f.vine_issue IS NULL OR f.pages IS NULL OR f.problem IN ('slow', 'no_access')
 	OR (i.size > 0 AND f.size <> i.size) OR (i.mtime > 0 AND f.mtime <> i.mtime))`
 
 // VineTag is ComicVine's numbers in a comic's own details, 0 for none.
@@ -170,17 +171,17 @@ func (s *Store) SaveFileDetails(seriesID, first string, details map[string]FileD
 		var typed bool
 		err := tx.QueryRow(`SELECT i.number, COALESCE(e.manual_fields, '') LIKE '%"number"%', COALESCE(f.title, ''),
 				COALESCE(f.summary, ''), COALESCE(f.date, ''), COALESCE(f.number, ''), COALESCE(f.genre, ''),
-				COALESCE(f.vine_issue, 0), COALESCE(f.vine_volume, 0)
+				COALESCE(f.vine_issue, 0), COALESCE(f.vine_volume, 0), COALESCE(f.pages, 0)
 			FROM issues i LEFT JOIN issue_file_dates f ON f.issue_id = i.id
 			LEFT JOIN issue_enrichment e ON e.issue_id = i.id WHERE i.id = ?`, id).
-			Scan(&number, &typed, &was.Title, &was.Summary, &was.Date, &was.Number, &wasGenre, &was.VineIssue, &was.VineVolume)
+			Scan(&number, &typed, &was.Title, &was.Summary, &was.Date, &was.Number, &wasGenre, &was.VineIssue, &was.VineVolume, &was.Pages)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
 		if err != nil {
 			return err
 		}
-		changed = changed || was.Title != d.Title || was.Summary != d.Summary || was.Date != d.Date
+		changed = changed || was.Title != d.Title || was.Summary != d.Summary || was.Date != d.Date || was.Pages != d.Pages
 		tagged = tagged || d.VineIssue > 0 && d.VineIssue != was.VineIssue || d.VineVolume > 0 && d.VineVolume != was.VineVolume
 		// One that isn't the file's old number was typed before that was noted.
 		if d.Number != "" && d.Number != number && !typed && (number == "" || number == was.Number) {
@@ -198,12 +199,12 @@ func (s *Store) SaveFileDetails(seriesID, first string, details map[string]FileD
 		} else if d.Writer != "" || d.Penciller != "" || d.Publisher != "" {
 			rest[id] = d
 		}
-		if _, err := tx.Exec(`INSERT INTO issue_file_dates (issue_id, title, summary, date, number, genre, vine_issue, vine_volume, problem, size, mtime)
-			SELECT id, ?, ?, ?, ?, ?, ?, ?, ?, size, mtime FROM issues WHERE id = ?
+		if _, err := tx.Exec(`INSERT INTO issue_file_dates (issue_id, title, summary, date, number, genre, vine_issue, vine_volume, pages, problem, size, mtime)
+			SELECT id, ?, ?, ?, ?, ?, ?, ?, ?, ?, size, mtime FROM issues WHERE id = ?
 			ON CONFLICT(issue_id) DO UPDATE SET title = excluded.title, summary = excluded.summary, date = excluded.date,
 				number = excluded.number, genre = excluded.genre,
-				vine_issue = excluded.vine_issue, vine_volume = excluded.vine_volume, problem = excluded.problem, size = excluded.size, mtime = excluded.mtime`,
-			d.Title, d.Summary, d.Date, d.Number, genre, d.VineIssue, d.VineVolume, d.Problem, id); err != nil {
+				vine_issue = excluded.vine_issue, vine_volume = excluded.vine_volume, pages = excluded.pages, problem = excluded.problem, size = excluded.size, mtime = excluded.mtime`,
+			d.Title, d.Summary, d.Date, d.Number, genre, d.VineIssue, d.VineVolume, d.Pages, d.Problem, id); err != nil {
 			return err
 		}
 	}
