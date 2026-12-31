@@ -374,6 +374,12 @@
 
 ### Fixed
 
+- **A folder added on the browser page works at once.** Its comics were listed, but
+  no page opened until a restart.
+- **A scan's log keeps its newest lines.** With more than 100 series, the last line
+  and late warnings were thrown away.
+- **Other websites can't show LCS inside a page of theirs**, where a hidden button
+  could change your library.
 - **A scan no longer drops a series' comics while LCS is busy.** When a scan, the
   reading of details and the ComicVine lookups saved something at the same moment,
   one of them could fail with "database is locked". Now they wait for each other.

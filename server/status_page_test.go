@@ -69,7 +69,8 @@ func TestStatusPageServerURL(t *testing.T) {
 
 func TestStatusPageEmptyLibraryExplainsLayout(t *testing.T) {
 	srv := newTestServer(t)
-	srv.Admin = &admin.Admin{ScanState: admin.NewScanState(), ComicDirs: []string{"/comics", "/<b>x"}}
+	srv.Admin = &admin.Admin{ScanState: admin.NewScanState()}
+	srv.ComicDirs = []string{"/comics", "/<b>x"}
 	body := statusBody(t, srv, "/")
 	if !strings.Contains(body, "No series found in /comics, /&lt;b&gt;x.") ||
 		!strings.Contains(body, "one folder per series with CBZ, CBR, PDF or comic ePUB files inside") {
