@@ -71,7 +71,7 @@ func TestReadingQueues(t *testing.T) {
 	f.queues = []server.QueueResponse{{ID: "q1", Name: "One", SeriesIDs: []string{"b", "gone", "a"}}, {ID: "q2", Name: "Empty"}}
 	cs, _ := openQueues(t, f)
 	got := call[queuesOut](t, cs, "reading_queues", nil)
-	want := []queueInfo{{"One", []queueSeries{{"b", "B", "unread"}, {"a", "A", "finished"}}}, {"Empty", nil}}
+	want := []queueInfo{{Name: "One", Series: []queueSeries{{"b", "B", "unread"}, {"a", "A", "finished"}}}, {Name: "Empty"}}
 	if !reflect.DeepEqual(got.Queues, want) {
 		t.Errorf("got %+v", got.Queues)
 	}

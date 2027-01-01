@@ -290,7 +290,7 @@ func TestReview(t *testing.T) {
 			defer srv.Close()
 			_, err := NewClient(srv.URL, pw).Review(context.Background())
 			wantMsg(t, err, c.msg, srv.URL)
-			_, err = NewClient(srv.URL, pw).SearchMatches(context.Background(), "x")
+			_, err = NewClient(srv.URL, pw).SearchMatches(context.Background(), "a", "x")
 			wantMsg(t, err, c.msg, srv.URL)
 		})
 	}
@@ -298,13 +298,13 @@ func TestReview(t *testing.T) {
 
 func TestSearchMatches(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "GET" || r.URL.Path != "/review/search" || r.URL.Query().Get("q") != "Batman & Robin" {
+		if r.Method != "GET" || r.URL.Path != "/review/search" || r.URL.Query().Get("q") != "Batman & Robin" || r.URL.Query().Get("series") != "a" {
 			t.Errorf("request %s %s", r.Method, r.URL)
 		}
 		w.Write([]byte(`[{"source":"gcd","volume_id":"7","name":"Batman and Robin","issue_count":3}]`))
 	}))
 	defer srv.Close()
-	hits, err := NewClient(srv.URL, pw).SearchMatches(context.Background(), "Batman & Robin")
+	hits, err := NewClient(srv.URL, pw).SearchMatches(context.Background(), "a", "Batman & Robin")
 	if err != nil || len(hits) != 1 || hits[0].Source != "gcd" || hits[0].VolumeID != "7" || hits[0].IssueCount != 3 {
 		t.Fatalf("hits %+v err %v", hits, err)
 	}
@@ -319,7 +319,7 @@ func TestSaveMatch(t *testing.T) {
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer srv.Close()
-	if err := NewClient(srv.URL, pw).SaveMatch(context.Background(), "q/1", "gcd", "221083"); err != nil {
+	if err := NewClient(srv.URL, pw).SaveMatch(context.Background(), "q/1", "gcd", "221083", false); err != nil {
 		t.Fatal(err)
 	}
 	if got.Method != "POST" || got.URL.EscapedPath() != "/review/q%2F1/volume" || got.Header.Get("Content-Type") != "application/json" {
@@ -351,6 +351,7 @@ func TestSaveMatchFailures(t *testing.T) {
 		"400 no issues": {answer(400, `{"error":"cannot confirm a: no volume matched — use Don't match to exclude it"}`), msgNoIssues},
 		"400":           {answer(400, `{"error":"unknown or unconfigured source"}`), msgMatchRefused},
 		"404":           {answer(404, `{"error":"series not found"}`), msgNotWaiting},
+		"offline":       {answer(409, `{"error":"The series' folder is offline."}`), msgOffline},
 		"409":           {answer(409, `{"error":"already confirmed"}`), msgNotWaiting},
 		"412":           {answer(412, ""), msgNoMatching},
 		"302":           {func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, other.URL, 302) }, msgMatchRefused},
@@ -361,7 +362,7 @@ func TestSaveMatchFailures(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			srv := httptest.NewServer(c.h)
 			defer srv.Close()
-			wantMsg(t, NewClient(srv.URL, pw).SaveMatch(context.Background(), "a", "comicvine", "10"), c.msg, srv.URL)
+			wantMsg(t, NewClient(srv.URL, pw).SaveMatch(context.Background(), "a", "comicvine", "10", false), c.msg, srv.URL)
 		})
 	}
 	if hit.Load() {

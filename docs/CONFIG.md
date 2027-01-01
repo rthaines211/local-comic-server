@@ -102,8 +102,9 @@ Both are told on the status page and in `notices` of `GET
 `gutter-server -mcp` answers an AI app such as Claude over standard input
 and output, reading your history from another LCS server. It changes two
 things, each only while its file is in the folder `LCS_CLAUDE_DIR`: it adds a
-series to a queue (`allow-queues`) and saves a match for a series
-(`allow-matches`). Without the files it only reads. It uses no config file or
+series to a queue (`allow-queues`), and saves a match for a series or replaces
+a wrong one (`allow-matches`). Without the files it only reads. No answer is
+larger than 48,000 characters: the rest comes when the app asks for it. It uses no config file or
 database and opens no port, and it ends when the app closes it. The LCS Mac
 app starts it and sets these itself; set them only to run it by hand.
 
@@ -112,6 +113,11 @@ app starts it and sets these itself; set them only to run it by hand.
 | `LCS_READING_URL` | Address of the LCS server to read, such as `http://192.168.1.20:8081`. |
 | `LCS_READING_PASSWORD` | That server's password. |
 | `LCS_CLAUDE_DIR` | Folder it shares with the LCS Mac app. Without it nothing can be changed. |
+
+For a year of reading, other apps can ask `GET /stats/year?year=2026`: comics
+finished, pages, time, the busiest day, pages for each day, and the top series,
+writers, publishers and genres by pages. It needs the owner's password. Days are
+those of the server's own clock.
 
 ## Config file keys
 

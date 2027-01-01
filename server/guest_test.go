@@ -26,6 +26,7 @@ var ownersOnly = []string{
 	"GET /page-flags",
 	"GET /stats/summary",
 	"GET /stats/history",
+	"GET /stats/year",
 	"GET /rename-templates",
 	"GET /renames/last",
 	"GET /enrichment/status",
