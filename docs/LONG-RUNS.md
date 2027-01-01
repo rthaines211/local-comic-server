@@ -51,8 +51,8 @@ third.
 
 ![Memory, open files and disk over 3 hours: all level after the first minutes](images/long-run-reading.svg)
 
-- The most memory at any moment was 591 MB, within the first two minutes, while the first
-  scan made covers of these large pages. It was given back.
+- The most memory at any moment was 591 MB, within the first two minutes, when covers
+  and small pages were first made from these large pages. It was given back.
 - Covers and small pages were all made in the first ten minutes: 80 MB, then nothing more.
 
 ## The log
