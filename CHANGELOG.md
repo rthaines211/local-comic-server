@@ -4,6 +4,8 @@
 
 ### New
 
+- **Claude shows what LCS lets it do in plain words,** such as "Find series" and "Your
+  queues", in its list of tools.
 - **Right to left is kept with the series.** Say once that a manga reads right to left,
   and every iPad, iPhone and Mac opens it that way, also a SpinRack you have already.
 - **Stars for a series,** one to five. They are in your backups and on every device that
