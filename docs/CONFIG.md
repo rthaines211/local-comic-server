@@ -42,6 +42,39 @@ on the guest's own device. Guests don't see your places, history or devices, and
 can't open `/_admin/` or use KOReader sync. Use another word than your own
 password. Leave it out to have no guests.
 
+### Lend one collection for a week
+
+A guest code opens one collection and nothing else: not in the lists, in search, on a
+cover, in the catalog for other apps, or at a comic's own address. It needs a password on
+LCS, but no guest password.
+
+1. Put the comics in a collection.
+2. On LCS's page (`http://<server>:8081`), under **Connect an iPad or iPhone**, choose the
+   collection at **What it opens**, then **Show Scan Code**. In the Mac app: **Lend for a
+   Week** in the collection's menu.
+3. The visitor scans it in SpinRack, under Add server, on your home network.
+
+- **It ends by itself** seven days after you made it. **End Now** ends it at once, and so
+  does deleting the collection.
+- **One device for each code**, and it has to be used within 15 minutes. Two visitors
+  need two codes.
+- **The collection stays yours to change.** Take a comic out and the visitor loses it
+  too, put one in and they get it.
+- **What they downloaded stays on their device** after the end. LCS can't take it back.
+- **SpinRack before 1.2** can't scan the code: type the key where the password goes.
+  SpinRack is free with one server. A visitor who has one needs SpinRack Pro for a second.
+- KOReader sync doesn't take a guest code. Its catalog does.
+- The codes are beside the library, not in a backup of it. Going back to LCS 1.3.0 or
+  older ends them all.
+
+From a terminal (collections and their numbers are in `GET /collections`):
+
+```sh
+curl -u x:PASSWORD -d '{"collection_id": 1}' http://localhost:8081/lending  # a guest code
+curl -u x:PASSWORD http://localhost:8081/lending                            # what is lent, until when
+curl -u x:PASSWORD -X DELETE http://localhost:8081/lending/ID               # end it now
+```
+
 ### A key for each device
 
 In the Mac app each scan code holds a new key instead of your password. The first

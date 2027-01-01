@@ -73,3 +73,16 @@ released program:
 ```
 OLD_SERVER=/tmp/released OLD_VERSION=1.4.0 go test ./internal/wholeserver -run MakeOldLibrary
 ```
+
+## A guest code
+
+`guest_code_test.dart` lends one collection and uses the code with the app's own code:
+connecting, the library, a page, a cover, a download, a page turn that stays on the
+device, and the end. It passed on 2027-01-01 with SpinRack 1.0.8, 1.2.0 and the newest
+(roadmap-next), on Linux. No iPad was used and no code was scanned.
+
+```
+cp scripts/spinrack/guest_code_test.dart /tmp/spinrack-1.2/test/
+(cd /tmp/spinrack-1.2 && LIBRARY=$(mktemp -d) SERVER=/tmp/newer \
+  TESTDATA=<this repo>/server/testdata flutter test --no-pub test/guest_code_test.dart)
+```

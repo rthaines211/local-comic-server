@@ -43,6 +43,9 @@ func (s *Server) HandleStatusPage(w http.ResponseWriter, r *http.Request) {
 		count, _ = s.Store.SeriesCount()
 		tucked, _ = s.Store.TuckedAnnuals()
 	}
+	if l := lentTo(r); l != nil {
+		count, tucked, snap, match, dirs = len(l.series), 0, admin.ScanSnapshot{}, false, nil
+	}
 	port := "80"
 	host := r.Host
 	if h, p, err := net.SplitHostPort(r.Host); err == nil {
@@ -57,6 +60,11 @@ func (s *Server) HandleStatusPage(w http.ResponseWriter, r *http.Request) {
 				urls = append(urls, scheme+"://"+net.JoinHostPort(ip, port))
 			}
 		}
+	}
+	canConnect := s.AuthOff || s.deviceKeys != nil && !isGuest(r) && r.Context().Value(byKey{}) == nil
+	var collections []store.Collection // to lend, which takes a password to keep the rest shut
+	if canConnect && !s.AuthOff && s.Store != nil {
+		collections, _ = s.Store.ListCollections()
 	}
 	source, exact := admin.SourceURL()
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -78,7 +86,8 @@ func (s *Server) HandleStatusPage(w http.ResponseWriter, r *http.Request) {
 		"Local":      local,
 		"Container":  inContainer(),
 		"Port":       port,
-		"CanConnect": s.AuthOff || s.deviceKeys != nil && !isGuest(r) && r.Context().Value(byKey{}) == nil,
+		"CanConnect": canConnect,
+		"Lend":       collections,
 		"Digits":     !s.AuthOff,
 		"First":      firstOf(urls),
 	})

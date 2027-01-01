@@ -330,6 +330,9 @@ func (s *Server) HandleGetSeries(w http.ResponseWriter, r *http.Request) {
 	detail.OwnCover = own[series.ID] > 0
 	if links, err := s.Store.ListAnnualLinks(); err == nil {
 		detail.annualFields = s.annualFieldsFor(series, links)
+		if lentTo(r) != nil {
+			detail.AnnualSuggestion = nil // can name a series that isn't lent
+		}
 	}
 
 	// Overlay enrichment if available; ErrNotFound is silently ignored.
@@ -661,6 +664,10 @@ func (s *Server) HandleScanStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	snap := s.Admin.ScanState.Snapshot()
+	if lentTo(r) != nil {
+		writeJSON(w, lentStatus(snap))
+		return
+	}
 	if s.Store != nil {
 		if n, err := s.Store.TuckedAnnuals(); err != nil {
 			log.Printf("scan status: counting annuals: %v", err)

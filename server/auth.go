@@ -59,6 +59,7 @@ func requireAuth(next http.Handler, password, apiKey, guestPassword string, guar
 		}
 		ok, secret, guest := false, "", false
 		var key keyAnswer
+		var lent *lentKey
 		var gone context.Context
 		if _, pass, has := r.BasicAuth(); has {
 			ok, secret = password != "" && eq(pass, password), pass
@@ -66,8 +67,9 @@ func requireAuth(next http.Handler, password, apiKey, guestPassword string, guar
 				ok, guest = true, true
 			}
 			if !ok {
-				key, gone = keys.check(r, pass)
+				key, lent, gone = keys.check(r, pass)
 				ok = key == keyRight
+				guest = ok && lent != nil
 			}
 		} else if tok, found := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); found {
 			// An empty configured key must never match an empty token.
@@ -82,6 +84,10 @@ func requireAuth(next http.Handler, password, apiKey, guestPassword string, guar
 			}
 		}
 		if !ok {
+			if lent != nil {
+				http.Error(w, lentEnded, http.StatusUnauthorized)
+				return
+			}
 			refuse(w, r)
 			return
 		}
@@ -93,6 +99,11 @@ func requireAuth(next http.Handler, password, apiKey, guestPassword string, guar
 			ctx, end := context.WithCancel(context.WithValue(r.Context(), byKey{}, true))
 			defer end()
 			defer context.AfterFunc(gone, end)()
+			r = r.WithContext(ctx)
+		}
+		if lent != nil {
+			ctx, end := context.WithDeadline(context.WithValue(r.Context(), lentKeyKey{}, lent), lent.Until)
+			defer end()
 			r = r.WithContext(ctx)
 		}
 		guarded.ServeHTTP(w, r)

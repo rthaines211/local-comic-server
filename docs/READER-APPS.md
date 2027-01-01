@@ -30,6 +30,9 @@ Authorization: Basic base64("anyname:the password")
 - The password can be a key for one device, which starts with `lcs-`. LCS's scan code
   holds one. Nothing is different for your app, but that a **401** can also mean that
   the owner removed this device: ask for a new code or the password.
+- A key can also be a guest code: it opens one collection for a week. Your app needs
+  nothing for it. The lists hold only what was lent, anything else answers **404** or
+  **403**, changes answer **405**, and after the week everything answers **401**.
 - `connect_code` among the `capabilities` below means that the owner can show six digits
   instead. `POST /connect` with `{"code": "123456"}` and no password gives
   `{"key": "lcs-…"}`, once: keep that as the password. **403** says why not, and how

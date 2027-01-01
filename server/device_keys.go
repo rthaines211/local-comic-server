@@ -17,6 +17,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/rthaines211/gutter-server/store"
 )
 
 // A device can have a key of its own in place of the password, so that one
@@ -47,6 +49,8 @@ type deviceKeyEntry struct {
 	Used *time.Time `json:"used,omitempty"` // by its device for the first time
 	// Device is its X-Device-ID, or what seenID makes up for one that sends none.
 	Device string `json:"device,omitempty"`
+	// Lent is set on a guest code: it opens one collection for a while (lending.go).
+	Lent *lentKey `json:"lent,omitempty"`
 
 	gone   context.Context // ends when the key is removed
 	remove context.CancelFunc
@@ -64,7 +68,10 @@ type deviceKeys struct {
 }
 
 type deviceKeyFile struct {
-	Keys    []*deviceKeyEntry `json:"keys"`
+	Keys []*deviceKeyEntry `json:"keys"`
+	// Guest codes are apart, and have to stay so: an LCS from before them would
+	// take one that is among the keys for a key to everything.
+	Lent    []*deviceKeyEntry `json:"lent,omitempty"`
 	Removed []string          `json:"removed,omitempty"`
 }
 
@@ -88,6 +95,12 @@ func openDeviceKeys(path string) (*deviceKeys, error) {
 		return k, nil
 	}
 	for _, e := range f.Keys {
+		if e != nil {
+			e.Lent = nil
+		}
+	}
+	f.Lent = slices.DeleteFunc(f.Lent, func(e *deviceKeyEntry) bool { return e == nil || e.Lent == nil })
+	for _, e := range slices.Concat(f.Keys, f.Lent) {
 		if e == nil || e.ID == "" || e.Hash == "" {
 			continue
 		}
@@ -104,13 +117,20 @@ func hashKey(key string) string {
 }
 
 func (e *deviceKeyEntry) expired(now time.Time) bool {
-	return e.Used == nil && now.Sub(e.Made) > keyWaits
+	return e.Used == nil && now.Sub(e.Made) > keyWaits || e.Lent != nil && (e.Lent.Ended || !now.Before(e.Lent.Until))
 }
 
 var errTooManyKeys = errors.New("too many keys")
 
 // add makes a key. It is told once and not kept.
-func (k *deviceKeys) add() (key string, e deviceKeyEntry, err error) {
+func (k *deviceKeys) add() (key string, e deviceKeyEntry, err error) { return k.make(nil) }
+
+// addLent makes a guest code for a collection.
+func (k *deviceKeys) addLent(c *store.Collection) (key string, e deviceKeyEntry, err error) {
+	return k.make(&lentKey{Collection: c.ID, CollectionMade: c.CreatedAt.Unix()})
+}
+
+func (k *deviceKeys) make(lent *lentKey) (key string, e deviceKeyEntry, err error) {
 	var b [20]byte
 	rand.Read(b[:]) // never fails
 	enc := strings.ToLower(base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(b[:]))
@@ -118,11 +138,14 @@ func (k *deviceKeys) add() (key string, e deviceKeyEntry, err error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	now := k.now()
-	k.keys = slices.DeleteFunc(k.keys, func(e *deviceKeyEntry) bool { return e.expired(now) })
+	k.clear(now)
 	if len(k.keys) >= mostKeys {
 		return "", e, errTooManyKeys
 	}
-	entry := &deviceKeyEntry{ID: enc[26:], Hash: hashKey(key), Made: now}
+	if lent != nil {
+		lent.Until = now.Add(lentFor)
+	}
+	entry := &deviceKeyEntry{ID: enc[26:], Hash: hashKey(key), Made: now, Lent: lent}
 	entry.gone, entry.remove = context.WithCancel(context.Background())
 	k.keys = append(k.keys, entry)
 	if err := k.save(); err != nil {
@@ -130,6 +153,32 @@ func (k *deviceKeys) add() (key string, e deviceKeyEntry, err error) {
 		return "", e, err
 	}
 	return key, *entry, nil
+}
+
+// clear forgets the keys that no device used in time, and guest codes that ended
+// long ago. Caller holds k.mu, and saves.
+func (k *deviceKeys) clear(now time.Time) {
+	k.keys = slices.DeleteFunc(k.keys, func(e *deviceKeyEntry) bool {
+		if e.Used != nil && (e.Lent == nil || now.Before(e.Lent.Until.Add(endedStays))) || !e.expired(now) {
+			return false
+		}
+		e.remove()
+		return true
+	})
+}
+
+// lent is the guest codes that work, in the order they were made.
+func (k *deviceKeys) lent() []deviceKeyEntry {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	now := k.now()
+	var out []deviceKeyEntry
+	for _, e := range k.keys {
+		if e.Lent != nil && !e.expired(now) {
+			out = append(out, *e)
+		}
+	}
+	return out
 }
 
 type keyAnswer int
@@ -140,10 +189,11 @@ const (
 	keyRefused                  // was one, or is another device's
 )
 
-// check looks up what a request sent as its password. gone ends when the key is removed.
-func (k *deviceKeys) check(r *http.Request, secret string) (a keyAnswer, gone context.Context) {
+// check looks up what a request sent as its password. lent is what the key opens,
+// nil for everything. gone ends when the key is removed.
+func (k *deviceKeys) check(r *http.Request, secret string) (a keyAnswer, lent *lentKey, gone context.Context) {
 	if k == nil || !strings.HasPrefix(secret, "lcs-") {
-		return noKey, nil
+		return noKey, nil, nil
 	}
 	h := hashKey(secret)
 	k.mu.Lock()
@@ -152,13 +202,21 @@ func (k *deviceKeys) check(r *http.Request, secret string) (a keyAnswer, gone co
 	i := slices.IndexFunc(k.keys, func(e *deviceKeyEntry) bool { return e.Hash == h })
 	if i < 0 {
 		if slices.Contains(k.removed, h) {
-			return keyRefused, nil
+			return keyRefused, nil, nil
 		}
-		return noKey, nil
+		return noKey, nil, nil
 	}
 	e := k.keys[i]
 	if e.expired(now) {
-		return keyRefused, nil
+		if e.Lent != nil && !e.Lent.Ended {
+			e.Lent.Ended = true
+			e.remove()
+			log.Print("devices: a guest code ended, its time was up")
+			if err := k.save(); err != nil {
+				log.Printf("devices: that couldn't be saved: %v", err)
+			}
+		}
+		return keyRefused, e.Lent, nil
 	}
 	id := seenID(r)
 	switch known := e.Device != "" && !strings.HasPrefix(e.Device, "ua:"); {
@@ -171,7 +229,7 @@ func (k *deviceKeys) check(r *http.Request, secret string) (a keyAnswer, gone co
 		}
 		e.Device, k.unsaved, k.tried = id, true, time.Time{}
 	case known && !strings.HasPrefix(id, "ua:") && id != e.Device:
-		return keyRefused, nil
+		return keyRefused, nil, nil
 	}
 	if k.unsaved && now.Sub(k.tried) > time.Minute {
 		k.tried = now
@@ -179,10 +237,11 @@ func (k *deviceKeys) check(r *http.Request, secret string) (a keyAnswer, gone co
 			log.Printf("devices: a device's key couldn't be saved, trying again: %v", err)
 		}
 	}
-	return keyRight, e.gone
+	return keyRight, e.Lent, e.gone
 }
 
-// of is the id of the newest key of each device.
+// of is the id of the newest key of each device. A key to everything comes before
+// a guest code that was tried on the same device.
 func (k *deviceKeys) of() map[string]string {
 	out := map[string]string{}
 	if k == nil {
@@ -190,15 +249,17 @@ func (k *deviceKeys) of() map[string]string {
 	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
+	full, now := map[string]bool{}, k.now()
 	for _, e := range k.keys {
-		if e.Device != "" {
+		if e.Device != "" && !e.expired(now) && (e.Lent == nil || !full[e.Device]) {
 			out[e.Device] = e.ID
+			full[e.Device] = e.Lent == nil
 		}
 	}
 	return out
 }
 
-// drop removes a key and all others of its device, and ends what that device
+// drop removes a key and all others of its device, or a guest code alone, and ends what that device
 // has open. It returns the device, "" when none used it; ok is false when there
 // is no such key.
 func (k *deviceKeys) drop(id string) (device string, ok bool, err error) {
@@ -209,6 +270,18 @@ func (k *deviceKeys) drop(id string) (device string, ok bool, err error) {
 		return "", false, nil
 	}
 	device = k.keys[i].Device
+	if e := k.keys[i]; e.Lent != nil {
+		if e.expired(k.now()) {
+			return "", false, nil
+		}
+		e.Lent.Ended = true
+		if err := k.save(); err != nil {
+			e.Lent.Ended = false
+			return "", true, err
+		}
+		e.remove()
+		return device, true, nil
+	}
 	keys, removed := k.keys, k.removed
 	var out []*deviceKeyEntry
 	k.keys, k.removed = nil, slices.Clone(removed)
@@ -234,7 +307,15 @@ func (k *deviceKeys) drop(id string) (device string, ok bool, err error) {
 
 // save replaces the file in one step. Caller holds k.mu.
 func (k *deviceKeys) save() error {
-	b, err := json.Marshal(deviceKeyFile{Keys: k.keys, Removed: k.removed})
+	f := deviceKeyFile{Keys: []*deviceKeyEntry{}, Removed: k.removed}
+	for _, e := range k.keys {
+		if e.Lent != nil {
+			f.Lent = append(f.Lent, e)
+		} else {
+			f.Keys = append(f.Keys, e)
+		}
+	}
+	b, err := json.Marshal(f)
 	if err != nil {
 		return err
 	}
