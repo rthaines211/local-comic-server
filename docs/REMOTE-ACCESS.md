@@ -15,6 +15,20 @@ Nothing to type: open LCS's page at that same address, sign in, and press **Show
 code**. SpinRack scans it. Tailscale has to be on, on both, each time you read away
 from home.
 
+### An https address (optional)
+
+You don't need this: Tailscale already encrypts everything between your devices, also
+when the address starts with `http`. It helps only when an app insists on `https`.
+
+1. In Tailscale's admin console, open **DNS**. Turn on **MagicDNS**, then **HTTPS
+   Certificates**. Tailscale warns you there: the names of your machines go on a public list
+   that anyone can read. Rename a machine first if its name says too much.
+2. On the server, run `tailscale serve --bg 8081`. It prints the new address.
+3. Add `https://<machine>.<tailnet>.ts.net` in SpinRack, without `:8081`.
+
+`tailscale serve --https=443 off` turns it off again. Don't use `tailscale funnel`: that
+opens LCS to the whole internet.
+
 ## Option 2: Reverse proxy with TLS
 
 Put a proxy with a real certificate in front of LCS and expose only that.
