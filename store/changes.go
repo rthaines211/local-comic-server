@@ -702,6 +702,9 @@ func (b detailsBefore) restoreTx(tx *sql.Tx) (ok bool, err error) {
 			continue
 		}
 		ok = true
+		if err := noteTypedAt(tx, b.ID, 0, []string{f}); err != nil {
+			return false, err
+		}
 		typed := isNoted(noted, f)
 		if !typed && !(isNoted(noted, "creators") && (f == "writer" || f == "penciller")) {
 			manual = withoutNote(manual, f)

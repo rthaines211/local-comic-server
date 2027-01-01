@@ -76,6 +76,9 @@ func (s *Store) UntypeSeries(seriesID string, fields []string) error {
 		return err
 	}
 	defer tx.Rollback()
+	if err := noteTypedAt(tx, seriesID, 0, fields); err != nil {
+		return err
+	}
 	typed, err := typedInTx(tx, seriesID)
 	if err != nil {
 		return err
@@ -153,6 +156,9 @@ func (s *Store) UntypeIssue(issueID string, fields []string) error {
 		return err
 	}
 	defer tx.Rollback()
+	if err := noteTypedAt(tx, issueID, 0, fields); err != nil {
+		return err
+	}
 	var raw, seriesID, folder, filename string
 	err = tx.QueryRow(`SELECT e.manual_fields, i.series_id, s.folder_path, i.filename FROM issue_enrichment e
 		JOIN issues i ON i.id = e.issue_id JOIN series s ON s.id = i.series_id WHERE e.issue_id = ?`, issueID).
