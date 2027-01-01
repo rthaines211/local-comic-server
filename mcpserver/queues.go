@@ -27,7 +27,8 @@ type queueSeries struct {
 
 type queueInfo struct {
 	Name   string        `json:"name"`
-	Series []queueSeries `json:"series,omitempty" jsonschema:"in reading order"`
+	Series []queueSeries `json:"series,omitempty" jsonschema:"in reading order, at most 50"`
+	More   int           `json:"more,omitempty" jsonschema:"how many more series it holds than these"`
 }
 
 type queuesOut struct {
@@ -44,12 +45,18 @@ func (t *tools) queues(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) 
 	if err != nil {
 		return nil, out, err
 	}
+	left := newRoom()
 	for _, q := range queues {
 		info := queueInfo{Name: q.Name}
 		for _, id := range q.SeriesIDs {
 			if i := snap.index(id); i >= 0 {
 				s, _ := describe(snap, &snap.Series[i])
-				info.Series = append(info.Series, queueSeries{id, seriesLabel(&snap.Series[i]), s.State})
+				qs := queueSeries{id, seriesLabel(&snap.Series[i]), s.State}
+				if len(info.Series) == pageSize || info.More > 0 || !left.fits(qs) {
+					info.More++
+					continue
+				}
+				info.Series = append(info.Series, qs)
 			}
 		}
 		out.Queues = append(out.Queues, info)

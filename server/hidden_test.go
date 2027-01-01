@@ -29,7 +29,7 @@ func TestHiddenSeriesIsNowhere(t *testing.T) {
 	// /sync has the comics of a reading order by their ids alone, which a device
 	// that lacks them takes for comics it doesn't have.
 	pages := []string{"/library", "/sync?since=0&with=lists", "/smart-filters/1/series", "/collections", "/queues", "/search?q=saga",
-		"/creators", "/reading", "/stats/summary", "/stats/history", "/now", "/facets/publisher",
+		"/creators", "/reading", "/stats/summary", "/stats/history", "/stats/year", "/now", "/facets/publisher",
 		"/opds/series", "/opds/recent", "/opds/reading", "/opds/next-up", "/opds/search?q=saga", "/opds/search/issues?q=saga",
 		"/opds/collections/1", "/opds/queues/q", "/opds/arcs"}
 	named := func() []string {

@@ -18,6 +18,8 @@ import (
 )
 
 const (
+	notTheGuess = "That match isn't the server's guess. Look at series_to_match again. Nothing was saved."
+
 	warn1 = "May rewrite 1 comic file. Undo won't restore it."
 	warn2 = "May rewrite 2 comic files. Undo won't restore them."
 )
@@ -160,10 +162,10 @@ func TestSearchSaysMore(t *testing.T) {
 		f.hits["batman"] = append(f.hits["batman"], admin.VolumeHit{Source: "gcd", VolumeID: fmt.Sprint(i), Name: "Batman"})
 	}
 	cs, _, _ := openMatches(t, f)
-	if got := call[searchOut](t, cs, "search_matches", map[string]any{"words": " batman "}); !got.More || len(got.Matches) != 25 || got.Matches[3].ID != "gcd:3" {
+	if got := call[searchOut](t, cs, "search_matches", map[string]any{"series_id": "b", "words": " batman "}); !got.More || len(got.Matches) != 25 || got.Matches[3].ID != "gcd:3" {
 		t.Errorf("got %+v", got)
 	}
-	if got := call[searchOut](t, cs, "search_matches", map[string]any{"words": "nice house"}); got.More || len(got.Matches) != 2 {
+	if got := call[searchOut](t, cs, "search_matches", map[string]any{"series_id": "b", "words": "nice house"}); got.More || len(got.Matches) != 2 {
 		t.Errorf("got %+v", got)
 	}
 }
@@ -220,19 +222,20 @@ func TestSaveRefusals(t *testing.T) {
 		{with(saveA(), "series_name", "Nice House (2026)"), "That id is Finale (2026). Nothing was saved."},
 		{with(saveA(), "file_warning", warn1), "The file warning should be: " + warn2 + " Nothing was saved."},
 		{with(saveA(), "file_warning", ""), "The file warning should be: " + warn2 + " Nothing was saved."},
-		{with(saveA(), "match_id", "gcd:10"), msgOtherGuess},
-		{with(saveA(), "match_id", "comicvine:11"), msgOtherGuess},
-		{with(saveA(), "match_id", ""), msgOtherGuess},
+		{with(saveA(), "match_id", "gcd:10"), notTheGuess},
+		{with(saveA(), "match_id", "comicvine:11"), notTheGuess},
+		{with(saveA(), "match_id", ""), notTheGuess},
 		{with(saveA(), "found_with", "ultimate finale"), "This match is the server's guess, so found_with should be: server's guess. Nothing was saved."},
 		{with(saveA(), "match", "Finale (1999)"), "That match is Ultimate Universe: Finale (2026), Marvel, 2 issues. Nothing was saved."},
 		{with(saveB(), "match_id", "comicvine:10"), msgNotFound},
 		{with(saveB(), "match_id", "10"), msgNotFound},
-		{with(saveB(), "found_with", "server's guess"), msgNotFound},
+		{with(saveB(), "found_with", "server's guess"), notTheGuess},
+		{with(saveB(), "found_with", "server's choices"), msgNotFound},
 		{with(saveB(), "found_with", " "), msgNotFound},
 		{with(saveB(), "match", "The Nice House"), "That match is " + guessB + ". Nothing was saved."},
 		{map[string]any{"series_id": "c", "series_name": "Trades", "match_id": "gcd:10", "match": guessB, "found_with": "nice house", "file_warning": warn2}, msgNoPick},
-		{map[string]any{"series_id": "d", "series_name": "Lost", "match_id": "gcd:10", "match": guessB, "found_with": "nice house", "file_warning": warn1}, msgNoPick},
 		{map[string]any{"series_id": "e", "series_name": "Done", "match_id": "gcd:10", "match": guessB, "found_with": "nice house", "file_warning": warn1}, msgNotWaiting},
+		{with(saveA(), "replaces", guessB), msgNotMatched},
 	} {
 		wantNotSaved(t, cs, c.args, c.want)
 	}
@@ -257,7 +260,7 @@ func TestGuessChanged(t *testing.T) {
 	f.mu.Lock()
 	f.review[0].GuessVolumeID = "99"
 	f.mu.Unlock()
-	wantNotSaved(t, cs, saveA(), msgOtherGuess)
+	wantNotSaved(t, cs, saveA(), notTheGuess)
 	if n := f.posts(); n != 0 {
 		t.Errorf("%d saves", n)
 	}
@@ -310,6 +313,7 @@ func TestSaveWithoutItsDetails(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := waiting(t)
 			set(f)
+			f.oldServer = true
 			cs, on, _ := openMatches(t, f)
 			on(true)
 			wantNotSaved(t, cs, saveB(), msgNoDetails)
@@ -318,4 +322,71 @@ func TestSaveWithoutItsDetails(t *testing.T) {
 			}
 		})
 	}
+}
+
+// 120 series wait, and every one can be reached, each once.
+func TestAllThatWaitCanBeReached(t *testing.T) {
+	var s shelf
+	var items []admin.ReviewItem
+	for i := range 120 {
+		id := fmt.Sprintf("s%03d", i)
+		s.add(id, id, 2)
+		items = append(items, admin.ReviewItem{SeriesID: id, State: store.MatchStateNoMatch})
+	}
+	f := s.serve(t)
+	f.review = items
+	cs, _, _ := openMatches(t, f)
+	seen := map[string]bool{}
+	for offset, pages := 0, 0; ; pages++ {
+		got := call[waitingOut](t, cs, "series_to_match", map[string]any{"offset": offset})
+		if got.Count != 120 || pages > 3 {
+			t.Fatalf("page %d: %d wait", pages, got.Count)
+		}
+		for _, w := range got.Series {
+			if seen[w.ID] {
+				t.Errorf("%s twice", w.ID)
+			}
+			seen[w.ID] = true
+		}
+		if offset = got.NextOffset; offset == 0 {
+			break
+		}
+	}
+	if len(seen) != 120 {
+		t.Errorf("reached %d", len(seen))
+	}
+}
+
+// An older server keeps the issues it tied to its guess, so nothing else is saved there.
+func TestOldServerKeepsItsGuess(t *testing.T) {
+	f := waiting(t)
+	f.oldServer = true
+	cs, on, _ := openMatches(t, f)
+	on(true)
+	wantNotSaved(t, cs, with(with(saveB(), "series_id", "a"), "series_name", "Finale (2026)"), "The file warning should be: "+warn2+" Nothing was saved.")
+	args := saveA()
+	args["match_id"], args["match"], args["found_with"] = "gcd:10", "The Nice House (2024), DC, 1 issue", "nice house"
+	wantNotSaved(t, cs, args, msgOldReview)
+	call[saveOut](t, cs, "save_match", saveA())
+	if n := f.posts(); n != 1 {
+		t.Errorf("%d saves", n)
+	}
+}
+
+// Two volumes with one name and year: only the id says which one it took.
+func TestTakesOneMatchForAnother(t *testing.T) {
+	f := waiting(t)
+	twin := admin.VolumeHit{Source: "comicvine", VolumeID: "21", Name: "The Nice House", Year: "2024", Publisher: "DC", IssueCount: 1}
+	f.hits["nice house"] = append(f.hits["nice house"], twin)
+	f.onSave = func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.review = slices.DeleteFunc(f.review, func(it admin.ReviewItem) bool { return it.SeriesID == "b" })
+		f.matched = map[string]admin.VolumeHit{"b": twin}
+		f.details = map[string]int{"b": 2024}
+		w.WriteHeader(http.StatusNoContent)
+	}
+	cs, on, _ := openMatches(t, f)
+	on(true)
+	wantNotSaved(t, cs, with(saveB(), "match_id", "comicvine:20"), msgNoDetails)
 }

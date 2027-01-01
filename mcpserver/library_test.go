@@ -38,6 +38,8 @@ type fake struct {
 	onSave    http.HandlerFunc             // answers a save in place of storing it
 	details   map[string]int               // series id -> start year of the details a save wrote
 	noDetails bool                         // a save writes no details
+	matched   map[string]admin.VolumeHit   // what each series is matched to
+	oldServer bool                         // it can't say what a series is matched to
 	srv       *httptest.Server
 }
 
@@ -138,6 +140,7 @@ func (f *fake) serveReview(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Source   string `json:"source"`
 			VolumeID string `json:"volume_id"`
+			Replace  bool   `json:"replace"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 			w.WriteHeader(http.StatusBadRequest)
@@ -145,6 +148,14 @@ func (f *fake) serveReview(w http.ResponseWriter, r *http.Request) {
 		}
 		id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/review/"), "/volume")
 		f.saved = append(f.saved, id+" "+in.Source+" "+in.VolumeID)
+		if f.matched == nil {
+			f.matched = map[string]admin.VolumeHit{}
+		}
+		if _, ok := f.matched[id]; ok && !in.Replace {
+			w.WriteHeader(http.StatusConflict)
+			return
+		}
+		f.matched[id] = admin.VolumeHit{Source: in.Source, VolumeID: in.VolumeID}
 		if !f.noDetails {
 			if f.details == nil {
 				f.details = map[string]int{}
@@ -155,6 +166,16 @@ func (f *fake) serveReview(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	case r.URL.Path == "/review/search":
 		json.NewEncoder(w).Encode(append([]admin.VolumeHit{}, f.hits[r.URL.Query().Get("q")]...))
+	case r.URL.Path != "/review":
+		if f.oldServer {
+			http.NotFound(w, r)
+			return
+		}
+		info := admin.SeriesMatchInfo{State: "unsure"}
+		if h, ok := f.matched[strings.TrimPrefix(r.URL.Path, "/review/")]; ok {
+			info.State, info.Match = "matched", &h
+		}
+		json.NewEncoder(w).Encode(info)
 	default:
 		json.NewEncoder(w).Encode(map[string]any{"count": len(f.review), "items": append([]admin.ReviewItem{}, f.review...)})
 	}

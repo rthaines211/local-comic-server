@@ -237,6 +237,7 @@ func (s *Server) routes() []route {
 		{"POST /reading/sessions", s.HandleCreateSession},
 		{"GET /stats/summary", s.HandleStatsSummary},
 		{"GET /stats/history", s.HandleStatsHistory},
+		{"GET /stats/year", s.HandleStatsYear},
 		// Rename templates
 		{"GET /rename-templates", s.HandleGetRenameTemplates},
 		{"PUT /rename-templates", s.HandlePutRenameTemplates},

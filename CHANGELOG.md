@@ -4,6 +4,17 @@
 
 ### New
 
+- **Ask Claude how your comic year was.** It tells you the comics you finished, the
+  pages, the time, your busiest day and what you read most, for this year or any other.
+  The same numbers are at `/stats/year` for other apps. The question is ready-made in
+  Claude's menu.
+- **Claude can put a wrong match right.** It sees what a series is matched to, may pick
+  any of the choices LCS offers, and can replace a match after your yes. Two series of
+  the same name and year are told apart.
+- **Claude goes on working when you change LCS's port or password,** without opening
+  it again.
+- **Large libraries fit in Claude.** Answers that grew with the library come in parts
+  now, and every series that waits for a match can be reached.
 - **Each iPad and iPhone gets a key of its own** when it scans the code. A lost one can
   be removed: it is out at once, and nobody else has to type a new password. Devices
   that are connected already go on working as they are.

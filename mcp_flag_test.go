@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
@@ -116,5 +117,104 @@ func TestMCPEndsOnSIGTERM(t *testing.T) {
 	}
 	if stdout.Len() != 0 {
 		t.Errorf("standard output: %q", stdout.String())
+	}
+}
+
+// LCS changes its port and its password while Claude is connected. The program Claude
+// started is told neither, and goes on answering by having LCS start it again.
+func TestMCPFollowsANewLogin(t *testing.T) {
+	library := func(pw, name string) *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if _, got, _ := r.BasicAuth(); got != pw {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			if r.URL.Path != "/sync" {
+				w.Write([]byte(`{"sessions":[]}`))
+				return
+			}
+			w.Write([]byte(`{"server_time":1,"series":[{"id":"a","name":"` + name + `","issues":[{"id":"a1","name":"A 1"}]}],"progress":[],"series_ids":["a"],"progress_ids":[]}`))
+		}))
+	}
+	before, after := library("old-pw", "Old Shelf"), library("new-pw", "New Shelf")
+	defer before.Close()
+	defer after.Close()
+
+	// An LCS.app: the helper, and an LCS beside it that hands it what is saved now.
+	app, shared := t.TempDir(), t.TempDir()
+	self, err := os.ReadFile(os.Args[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	helper := filepath.Join(app, "LCS Server")
+	if err := os.WriteFile(helper, self, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	save := func(url, pw, stamp string) {
+		t.Helper()
+		script := "#!/bin/sh\n[ \"$1\" = --claude ] || exit 1\nexport GUTTER_TEST_RUN_SERVER=1 LCS_CLAUDE_DIR='" + shared +
+			"' LCS_READING_URL='" + url + "' LCS_READING_PASSWORD='" + pw + "' LCS_READING_STAMP='" + stamp + "'\nexec '" + helper + "' -mcp\n"
+		if err := os.WriteFile(filepath.Join(app, "LCS"), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(shared, "reading-server.stamp"), []byte(stamp), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save(before.URL, "old-pw", "1")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	var stderr bytes.Buffer
+	cmd := exec.CommandContext(ctx, filepath.Join(app, "LCS"), "--claude")
+	cmd.Stderr = &stderr
+	session, err := mcp.NewClient(&mcp.Implementation{Name: "claude", Version: "1"}, nil).
+		Connect(ctx, &mcp.CommandTransport{Command: cmd, TerminateDuration: 15 * time.Second}, nil)
+	if err != nil {
+		t.Fatalf("connect: %v\n%s", err, stderr.String())
+	}
+	ask := func() string {
+		t.Helper()
+		res, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "find_series"})
+		if err != nil || len(res.Content) == 0 {
+			t.Fatalf("%v %+v\n%s", err, res, stderr.String())
+		}
+		return res.Content[0].(*mcp.TextContent).Text
+	}
+	if got := ask(); !strings.Contains(got, "Old Shelf") {
+		t.Fatalf("before: %s", got)
+	}
+	save(after.URL, "new-pw", "2")
+	before.Close()
+	for range 2 {
+		if got := ask(); !strings.Contains(got, "New Shelf") {
+			t.Fatalf("after: %s", got)
+		}
+	}
+	save(after.URL, "not-it", "3") // a wrong one is told as such, by the newest
+	if got := ask(); !strings.Contains(got, "password") || strings.Contains(got, "not-it") {
+		t.Errorf("with a wrong password: %s", got)
+	}
+	save(after.URL, "new-pw", "4")
+	if got := ask(); !strings.Contains(got, "New Shelf") {
+		t.Errorf("once right again: %s", got)
+	}
+	// Without an LCS beside it there is only the advice to open Claude again.
+	if err := os.Remove(filepath.Join(app, "LCS")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(shared, "reading-server.stamp"), []byte("5"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := ask(); !strings.Contains(got, "Quit Claude") {
+		t.Errorf("without LCS: %s", got)
+	}
+	if err := session.Close(); err != nil {
+		t.Errorf("close: %v\n%s", err, stderr.String())
+	}
+	for _, pw := range []string{"old-pw", "new-pw", "not-it"} {
+		if strings.Contains(stderr.String(), pw) {
+			t.Errorf("%s in standard error", pw)
+		}
 	}
 }
