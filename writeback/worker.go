@@ -4,7 +4,6 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
@@ -58,7 +57,6 @@ func New(st *store.Store, libraryRoots []string, coverDir string, pause time.Dur
 // Start launches the worker goroutine. Call Stop() to shut it down.
 func (w *Worker) Start() {
 	go func() {
-		w.sweepTemps()
 		for {
 			select {
 			case <-w.stop:
@@ -249,52 +247,4 @@ func canonicalFormat(f string) string {
 	default:
 		return f
 	}
-}
-
-// sweepTemps deletes temp archives orphaned by an interrupted rewrite or
-// conversion (a restart mid-write). Only files older than an hour, so a
-// concurrent writer's in-flight temp is never touched.
-func (w *Worker) sweepTemps() {
-	cutoff := time.Now().Add(-time.Hour)
-	dirs := map[string]bool{}
-	for _, root := range w.libraryRoots {
-		if store.RootOffline(root) {
-			continue
-		}
-		dirs[root] = true
-		found, _ := filepath.Glob(filepath.Join(globQuote(root), "*"))
-		for _, d := range found {
-			dirs[d] = true
-		}
-	}
-	if w.st != nil {
-		comics, err := w.st.ComicFolders() // a series can be in a publisher's folder
-		if err != nil {
-			log.Printf("writeback: sweep: %v", err)
-		}
-		for _, d := range comics {
-			dirs[d] = true
-		}
-	}
-	for dir := range dirs {
-		for _, pat := range []string{".rewrite-*.cbz", ".convert-*.cbz"} {
-			matches, _ := filepath.Glob(filepath.Join(globQuote(dir), pat))
-			for _, m := range matches {
-				fi, err := os.Stat(m)
-				if err != nil || fi.ModTime().After(cutoff) {
-					continue
-				}
-				if err := os.Remove(m); err != nil {
-					log.Printf("writeback: sweep %s: %v", m, err)
-					continue
-				}
-				log.Printf("writeback: removed orphaned temp %s", m)
-			}
-		}
-	}
-}
-
-// globQuote makes a folder's name stand for itself in a pattern: "Saga [2012]".
-func globQuote(dir string) string {
-	return strings.NewReplacer(`\`, `\\`, `*`, `\*`, `?`, `\?`, `[`, `\[`).Replace(dir)
 }
