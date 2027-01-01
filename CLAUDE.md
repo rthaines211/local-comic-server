@@ -36,6 +36,8 @@ comics: someone's own LCS may run there.
 | A finished program | `scripts/check-server.sh <program>` |
 | A Docker image | `scripts/check-docker.sh <image> [<older image>]` |
 | Two parts using the same memory | the `race` job in `.github/workflows/ci.yml`, by hand |
+| Today's app against it | `tools/real_server_tests.sh` in rthaines211/spinrack, or the `the-app` job |
+| Hours of reading, or a month in 50 minutes | `docs/LONG-RUNS.md` |
 | SpinRack 1.2's own code against it | `scripts/spinrack/run.sh`, see `docs/SPINRACK.md` |
 
 - Test comics are in `archive/testdata` and `server/testdata`; how the RARs were made is
