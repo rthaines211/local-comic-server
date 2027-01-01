@@ -587,6 +587,8 @@
 
 ### Fixed
 
+- **A series was listed twice** when one comics folder has a shortcut into another one,
+  and that one was offline or not being scanned.
 - **A series that can't be looked up waits in the Inbox and says why.** After five
   errors it counted as still being looked up for good. LCS also tries it again at
   every start and every few weeks (`reason` in `GET /review`).

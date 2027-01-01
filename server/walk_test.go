@@ -124,6 +124,24 @@ func TestLinkIntoAnotherLibraryFolder(t *testing.T) {
 	wantLibrary(t, srv.Store, "alpha: Alpha 001.cbz", "beta: Beta 001.cbz")
 }
 
+// The same where the library folder's own path goes through a link, as all in
+// /tmp does on a Mac.
+func TestLinkIntoALinkedLibraryFolder(t *testing.T) {
+	srv, a, real := newTestServer(t), t.TempDir(), t.TempDir()
+	addComics(t, a, "Alpha/Alpha 001.cbz")
+	addComics(t, real, "Beta/Beta 001.cbz")
+	b := filepath.Join(t.TempDir(), "Comics")
+	link(t, real, b)
+	link(t, real, filepath.Join(a, "All of b"))
+	mustScan(t, srv, a, b)
+	wantLibrary(t, srv.Store, "alpha: Alpha 001.cbz", "beta: Beta 001.cbz")
+
+	store.SetOfflineRoots([]string{b})
+	defer store.SetOfflineRoots(nil)
+	mustScan(t, srv, a, b)
+	wantLibrary(t, srv.Store, "alpha: Alpha 001.cbz", "beta: Beta 001.cbz")
+}
+
 // The drive that a link leads to goes away: the link leads nowhere, or to the
 // empty folder the drive was mounted on.
 func TestLinkedDriveGone(t *testing.T) {
