@@ -43,6 +43,8 @@ var comicIDTables = []struct{ table, col string }{
 	{"kosync_held", "comic_id"},
 	{"place_import_items", "comic_id"},
 	{"comic_covers", "comic_id"},
+	{"ratings", "comic_id"},
+	{"typed_at", "id"},
 }
 
 // idPath is the path below the library folder that a comic id holds, "" for none.
@@ -69,6 +71,11 @@ func migrateComicIDTx(tx *sql.Tx, oldID, newID string) error {
 		n, _ := res.RowsAffected()
 		if n > 0 && m.table == "bookmarks" {
 			if _, err := tx.Exec(`UPDATE bookmarks SET changed_at = ? WHERE comic_id = ?`, time.Now().UnixMilli(), newID); err != nil {
+				return err
+			}
+		}
+		if n > 0 && m.table == "ratings" {
+			if _, err := tx.Exec(`UPDATE ratings SET changed_at = ? WHERE comic_id = ?`, time.Now().UnixMilli(), newID); err != nil {
 				return err
 			}
 		}
@@ -188,6 +195,7 @@ func migrateSeriesFolderTx(tx *sql.Tx, oldSeriesID, newSeriesID, newFolderPath, 
 			`UPDATE series SET updated_at = CURRENT_TIMESTAMP WHERE id = ?1 AND ?2 = ?2`,
 			`UPDATE queues SET updated_at = CURRENT_TIMESTAMP WHERE ?1 = ?1 AND id IN (SELECT queue_id FROM queue_series WHERE series_id = ?2)`,
 			`UPDATE collections SET updated_at = CURRENT_TIMESTAMP WHERE ?1 = ?1 AND id IN (SELECT collection_id FROM collection_series WHERE series_id = ?2)`,
+			`UPDATE series_reader SET changed_at = CAST(strftime('%s', 'now') AS INTEGER) * 1000 + 999 WHERE ?1 = ?1 AND series_id = ?2`,
 		} {
 			if _, err := tx.Exec(q, newSeriesID, oldSeriesID); err != nil {
 				return err
@@ -208,6 +216,8 @@ func migrateSeriesFolderTx(tx *sql.Tx, oldSeriesID, newSeriesID, newFolderPath, 
 		{"reading_sessions", "series_id"},
 		{"series_match", "series_id"},
 		{"series_covers", "series_id"},
+		{"series_reader", "series_id"},
+		{"typed_at", "id"},
 		{"series_match_before", "series_id"},
 		{"name_offers", "series_id"},
 		{"changes", "series_id"},

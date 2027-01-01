@@ -13,6 +13,7 @@ type SeriesMetadataPatch struct {
 	Name, Publisher, Writer, Penciller, Description *string
 	Year                                            *int
 	Genres                                          *[]string
+	At                                              int64 // when it was typed, unix ms; 0 = now
 }
 
 // IssueMetadataPatch holds optional edits to an issue. Nil fields are not updated.
@@ -20,23 +21,41 @@ type IssueMetadataPatch struct {
 	Title, Summary, Number, Format, Writer, Penciller *string
 	CoverDate                                         *string           // YYYY, YYYY-MM or YYYY-MM-DD, "" for none
 	People                                            map[string]string // by PeopleFields
+	At                                                int64             // as in SeriesMetadataPatch
 }
 
 // UpdateSeriesMetadata applies a partial patch to a series row and keeps the
 // series_enrichment overlay consistent so that read-time merges reflect edits.
 func (s *Store) UpdateSeriesMetadata(seriesID string, p SeriesMetadataPatch) error {
+	_, err := s.TypeSeriesDetails(seriesID, p)
+	return err
+}
+
+// TypeSeriesDetails is UpdateSeriesMetadata, and returns the fields that it left
+// alone: someone typed there after p.At.
+func (s *Store) TypeSeriesDetails(seriesID string, p SeriesMetadataPatch) (later []string, err error) {
 	tx, err := s.db.Begin()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer tx.Rollback()
-	if err := updateSeriesTx(tx, seriesID, p); err != nil {
-		return err
+	if later, err = laterTyped(tx, seriesID, p.At, p.fields()); err != nil {
+		return nil, err
 	}
-	return tx.Commit()
+	p.drop(later)
+	if len(p.fields()) == 0 {
+		return later, nil
+	}
+	if err := updateSeriesTx(tx, seriesID, p); err != nil {
+		return nil, err
+	}
+	return later, tx.Commit()
 }
 
 func updateSeriesTx(tx *sql.Tx, seriesID string, p SeriesMetadataPatch) error {
+	if err := noteTypedAt(tx, seriesID, p.At, p.fields()); err != nil {
+		return err
+	}
 	// Build dynamic UPDATE for the series row.
 	set := []string{"updated_at = ?"}
 	args := []any{time.Now().UnixMilli()}
@@ -197,11 +216,35 @@ func (s *Store) IssueIDsForSeries(seriesID string) ([]string, error) {
 // UpdateIssueMetadata applies a partial patch to an issue row and keeps the
 // issue_enrichment overlay consistent for title/summary.
 func (s *Store) UpdateIssueMetadata(comicID string, p IssueMetadataPatch) error {
+	_, err := s.TypeComicDetails(comicID, p)
+	return err
+}
+
+// TypeComicDetails is UpdateIssueMetadata, and returns the fields that it left
+// alone: someone typed there after p.At.
+func (s *Store) TypeComicDetails(comicID string, p IssueMetadataPatch) (later []string, err error) {
 	tx, err := s.db.Begin()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer tx.Rollback()
+	if later, err = laterTyped(tx, comicID, p.At, p.fields()); err != nil {
+		return nil, err
+	}
+	p.drop(later)
+	if len(p.fields()) == 0 {
+		return later, nil
+	}
+	if err := updateIssueTx(tx, comicID, p); err != nil {
+		return nil, err
+	}
+	return later, tx.Commit()
+}
+
+func updateIssueTx(tx *sql.Tx, comicID string, p IssueMetadataPatch) error {
+	if err := noteTypedAt(tx, comicID, p.At, p.fields()); err != nil {
+		return err
+	}
 
 	// Build dynamic UPDATE for the issues row (number, format, writer, penciller).
 	set := []string{}
@@ -300,5 +343,5 @@ func (s *Store) UpdateIssueMetadata(comicID string, p IssueMetadataPatch) error 
 		}
 	}
 
-	return tx.Commit()
+	return nil
 }

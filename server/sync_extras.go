@@ -19,6 +19,7 @@ import (
 //
 //	moved      the comics and series that have another id now, under the old one
 //	bookmarks  all the bookmarks of each comic where one was added or removed
+//	reading    the direction and stars given to series, and the stars of comics
 //	lists      the collections and smart lists, when lists= isn't their digest
 //	restore    went_back in place of everything, when the library was put back
 //	           from an older copy than what the app has. The app then sends what
@@ -78,6 +79,20 @@ func (s *Server) syncExtras(resp *SyncResponse, r *http.Request, with []string, 
 				out[i] = SyncBookmark{b.PageNum, b.Note, b.CreatedAt.UnixMilli()}
 			}
 			resp.Bookmarks[id] = out
+		}
+	}
+	if slices.Contains(with, "reading") && !isGuest(r) { // the owner's too
+		since := since
+		// An app that asks for this for the first time has the rest already.
+		if n, err := strconv.ParseInt(r.URL.Query().Get("reading_since"), 10, 64); err == nil && n >= 0 {
+			since = n
+		}
+		var err error
+		if resp.SeriesReading, err = s.Store.SeriesReadersSince(since); err != nil {
+			return err
+		}
+		if resp.Ratings, err = s.Store.RatingsSince(since); err != nil {
+			return err
 		}
 	}
 	if slices.Contains(with, "lists") {
@@ -162,7 +177,7 @@ func (s *Server) noteSentLists(r *http.Request, sinceMs int64, resp *SyncRespons
 	}
 	for _, a := range resp.Arcs {
 		if a.Source == "user" {
-			sent.Orders[a.ID] = store.ListState{Name: a.Name, Items: a.IssueIDs}
+			sent.Orders[a.ID] = store.ListState{Name: a.Name, Position: a.Position, Items: a.IssueIDs}
 		}
 	}
 	if err := s.Store.NoteSentLists(sent); err != nil {

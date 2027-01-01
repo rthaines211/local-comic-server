@@ -21,6 +21,7 @@ type Arc struct {
 	StartYear     int
 	EndYear       int
 	Description   string
+	Position      int // of a user-made one
 }
 
 // ArcDescTarget is a story arc eligible for a ComicVine description fetch:
@@ -166,7 +167,7 @@ func repeatComma(n int) string {
 
 func (s *Store) ListArcsUpdatedSince(since int64) ([]Arc, error) {
 	rows, err := s.db.Query(`
-		SELECT id, name, image_url, self_contained, cv_arc_id, total_issues, updated_at, source, publisher, start_year, end_year, description
+		SELECT id, name, image_url, self_contained, cv_arc_id, total_issues, updated_at, source, publisher, start_year, end_year, description, position
 		FROM story_arcs WHERE updated_at >= datetime(?, 'unixepoch') ORDER BY name ASC`, since)
 	if err != nil {
 		return nil, err
@@ -177,7 +178,7 @@ func (s *Store) ListArcsUpdatedSince(since int64) ([]Arc, error) {
 		var a Arc
 		var sc *int64
 		if err := rows.Scan(&a.ID, &a.Name, &a.ImageURL, &sc, &a.CVArcID, &a.TotalIssues, &a.UpdatedAt,
-			&a.Source, &a.Publisher, &a.StartYear, &a.EndYear, &a.Description); err != nil {
+			&a.Source, &a.Publisher, &a.StartYear, &a.EndYear, &a.Description, &a.Position); err != nil {
 			return nil, err
 		}
 		if sc != nil {
@@ -326,19 +327,21 @@ const orderItems = `SELECT issue_id FROM story_arc_issues WHERE arc_id = ? ORDER
 // UpsertUserArc creates or replaces a user-made arc (source 'user') with the
 // given issues in order. Duplicate issue ids keep their first position.
 func (s *Store) UpsertUserArc(id, name string, issueIDs []string) error {
-	return s.SaveUserArc(id, name, issueIDs, ListFrom{})
+	return s.SaveUserArc(id, name, issueIDs, nil, ListFrom{})
 }
 
-// SaveUserArc is SaveQueue for a user-made arc.
-func (s *Store) SaveUserArc(id, name string, issueIDs []string, from ListFrom) error {
+// SaveUserArc is SaveQueue for a user-made arc. position is its place among the
+// others, nil from an app that doesn't know of it: then it stays where it is.
+func (s *Store) SaveUserArc(id, name string, issueIDs []string, position *int, from ListFrom) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	var src, was string
+	var src string
+	var was ListState
 	var ours *ListState
-	err = tx.QueryRow(`SELECT source, name FROM story_arcs WHERE id = ?`, id).Scan(&src, &was)
+	err = tx.QueryRow(`SELECT source, name, position FROM story_arcs WHERE id = ?`, id).Scan(&src, &was.Name, &was.Position)
 	if err == nil && src != "user" {
 		return ErrNotUserArc
 	}
@@ -347,23 +350,31 @@ func (s *Store) SaveUserArc(id, name string, issueIDs []string, from ListFrom) e
 		if err != nil {
 			return err
 		}
-		ours = &ListState{Name: was, Items: ids}
+		was.Items = ids
+		ours = &was
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	list, err := mergeFromTx(tx, listOrder, id, from, ours, ListState{Name: name, Items: issueIDs}, func(id string) string {
+	mine := ListState{Name: name, Items: issueIDs, Position: was.Position}
+	if position != nil {
+		mine.Position = *position
+	}
+	list, err := mergeFromTx(tx, listOrder, id, from, ours, mine, func(id string) string {
 		return currentID(tx, movedComic, id)
 	})
 	if err != nil {
 		return err
 	}
 	name, issueIDs = list.Name, list.Items
+	if position == nil {
+		list.Position = was.Position
+	}
 	if _, err := tx.Exec(`
-		INSERT INTO story_arcs (id, name, total_issues, source, updated_at)
-		VALUES (?, ?, ?, 'user', CURRENT_TIMESTAMP)
-		ON CONFLICT(id) DO UPDATE SET name=excluded.name,
+		INSERT INTO story_arcs (id, name, total_issues, source, position, updated_at)
+		VALUES (?, ?, ?, 'user', ?, CURRENT_TIMESTAMP)
+		ON CONFLICT(id) DO UPDATE SET name=excluded.name, position=excluded.position,
 			total_issues=excluded.total_issues, updated_at=CURRENT_TIMESTAMP`,
-		id, name, len(issueIDs)); err != nil {
+		id, name, len(issueIDs), list.Position); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`DELETE FROM story_arc_issues WHERE arc_id = ?`, id); err != nil {

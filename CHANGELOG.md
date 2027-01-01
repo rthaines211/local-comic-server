@@ -4,6 +4,18 @@
 
 ### New
 
+- **Right to left is kept with the series.** Say once that a manga reads right to left,
+  and every iPad, iPhone and Mac opens it that way, also a SpinRack you have already.
+- **Stars for a series,** one to five. They are in your backups and on every device that
+  shows them.
+- **Choose how a new device starts.** How a page fits, which way it turns and where you
+  tap: a new iPad opens its first comic the way you like. Devices you have keep their own.
+- **An old edit can't undo a newer one.** Details typed on an iPad that was offline no
+  longer replace what you typed on the Mac since. The app is told which ones were kept.
+- **The server's web page says what is going on and what to do next,** in plain words:
+  comics being read, no comics yet, a drive that isn't connected, a scan that failed. With
+  a button to scan again.
+- **Reading lists keep their order** among each other on every device that sends it.
 - **Lend one collection for a week.** Pick a collection and LCS makes a guest code for it.
   A visitor scans it in the SpinRack they already have and sees those comics and nothing
   else. After seven days it ends by itself, and you can end it sooner. What they read stays

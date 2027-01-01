@@ -18,6 +18,7 @@ import (
 // ownersOnly are the routes without a change that a guest doesn't get: about
 // the owner's reading and devices, the Mac's disks, and running LCS.
 var ownersOnly = []string{
+	"GET /settings/starting",
 	"GET /library/{id}/recap",
 	"GET /series/{id}/details",
 	"GET /library/why", "GET /library/arrived", "GET /library/duplicates", "GET /library/storage", "GET /library/copies", "GET /library/hidden",

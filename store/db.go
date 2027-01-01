@@ -523,7 +523,8 @@ func migrate(db *sql.DB) error {
 		return err
 	}
 	if _, err := db.Exec(removedSchema + looksSchema + copiesSchema + leftOutSchema + aliasesSchema + matchBeforeSchema + pageChecksSchema + firstPagesSchema +
-		movedSchema + listsSchema + unreadSchema + syncClockSchema + kosyncSchema + vineIssuesSchema + issuePickSchema + changesSchema + otherAppsSchema + ownCoversSchema); err != nil {
+		movedSchema + listsSchema + unreadSchema + syncClockSchema + kosyncSchema + vineIssuesSchema + issuePickSchema + changesSchema + otherAppsSchema + ownCoversSchema +
+		readerSchema + typedAtSchema); err != nil {
 		return err
 	}
 	if err := migrateAnnounced(db); err != nil {
@@ -586,6 +587,8 @@ func migrate(db *sql.DB) error {
 		"ALTER TABLE story_arcs ADD COLUMN description TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE story_arcs ADD COLUMN description_fetched_at INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE story_arcs ADD COLUMN description_version INTEGER NOT NULL DEFAULT 0",
+		// Where a user-made list is among the others.
+		"ALTER TABLE story_arcs ADD COLUMN position INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE page_flags ADD COLUMN reason TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE page_flags ADD COLUMN zoom TEXT NOT NULL DEFAULT ''",
 		// The file's size in bytes, 0 = not noted yet. With the name it tells a

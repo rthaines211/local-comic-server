@@ -227,6 +227,31 @@ DELETE /reading/batch
 { "comic_ids": ["U2FnYS9TYWdhIDAwMi5jYno"], "read_at": 1767200009000 }
 ```
 
+### Right to left, and stars
+
+What the reader chose for a series. Send only what was changed, with when in `at`. The
+answer is what holds now, also when something newer was there already.
+
+```http
+PUT /library/saga/reading
+{ "direction": "rtl", "stars": 4, "at": 1767200000000 }
+```
+```json
+{ "series_id": "saga", "direction": "rtl", "stars": 4 }
+```
+
+- `direction` is `rtl`, `ltr` or empty for the comic's own. A comic's
+  `/comics/{id}/info` has it in `reading_direction`, so reading it there is enough.
+- `stars` is 1 to 5, and 0 takes them away.
+- One comic: `PUT /ratings/{comic id}` with `{"stars": 4, "rated_at": ...}`. **409** means
+  that a newer one is there.
+- `GET /sync?with=reading` has both, in `series_reading` and `ratings`, as far as they
+  changed since. Asking for the first time beside a copy you have already? Add
+  `reading_since=0`.
+
+What a new device starts with is at `GET /settings/starting`, and `GET /settings` gives
+it by itself to a device that LCS hasn't seen before.
+
 ## 5. Keep a copy of the library
 
 For an app that works offline. The first time, `since` is 0 and everything comes.

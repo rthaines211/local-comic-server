@@ -206,6 +206,15 @@ func (s *Server) HandleComicInfo(w http.ResponseWriter, r *http.Request) {
 	}
 	info = plainPeople(info)
 	if s.Store != nil {
+		// What someone chose for the series goes over what the comic says. SpinRack
+		// has asked for this since 1.2, so an iPad needs nothing new.
+		if d, err := s.Store.DirectionFor(id); err != nil {
+			log.Printf("comic info: direction of %s: %v", filepath.Base(path), err)
+		} else if d == "rtl" {
+			info.ReadingDirection = d
+		} else if d != "" {
+			info.ReadingDirection = ""
+		}
 		if typed, err := s.Store.TypedPeople(id); err == nil && len(typed) > 0 {
 			writeback.TypeInto(info, typed)
 		}

@@ -12,9 +12,17 @@
   h1 { margin: 0 0 4px; font-size: 20px; letter-spacing: .12em; }
   .sub { color: #8b8d99; font-size: 13px; margin-bottom: 20px; }
   p { margin: 10px 0; }
-  code { background: #101116; padding: 2px 6px; border-radius: 4px; word-break: break-all; }
+  code { background: #101116; display: inline-block; max-width: 100%; box-sizing: border-box; padding: 2px 6px; border-radius: 4px; overflow-wrap: anywhere; }
   .muted { color: #8b8d99; }
   a { color: #9db4ff; }
+  .now { margin: 16px 0; padding: 14px 16px; border-left: 4px solid #6fd08c; border-radius: 6px; background: #23252e; }
+  .now.busy { border-color: #9db4ff; }
+  .now.stop { border-color: #ffc44d; }
+  .now h2 { margin: 0 0 4px; font-size: 18px; line-height: 1.3; }
+  .now.more h2 { font-size: 15px; }
+  .now p { margin: 6px 0; overflow-wrap: anywhere; }
+  .now button { margin-top: 6px; }
+  progress { width: 100%; height: 8px; accent-color: #9db4ff; }
   .connect { margin: 20px 0; padding: 20px 0; border: solid #2c2e38; border-width: 1px 0; }
   .connect h2 { margin: 0 0 8px; font-size: 15px; }
   .connect label { display: block; font-size: 13px; color: #a9abb8; }
@@ -37,24 +45,29 @@
 <main>
   <h1>LCS</h1>
   <div class="sub">Local Comic Server {{.Version}}</div>
-  {{if .Scanning}}
-  <p id="scan">Scanning…{{if .Total}} {{.Scanned}} of {{.Total}} series{{end}}</p>
-  {{else if .Failure}}
-  <p id="scan"><strong>The last scan failed.</strong> {{.Failure}}</p>
-  {{else if not .Count}}
-  <p id="scan">No series found in {{.Dirs}}. LCS expects one folder per series with CBZ, CBR, PDF or comic ePUB files inside.</p>
-  {{else}}
-  <p id="scan">Ready · {{.Count}} series{{if .Tucked}} ({{.Tucked}} of annuals and specials, shown inside others){{end}}</p>
+  {{with .Now}}<section class="now {{.Kind}}">
+    <h2>{{.Title}}</h2>
+    <p id="scan">{{.Text}}</p>
+    {{if eq .Kind "busy"}}<progress id="bar" max="{{if .Total}}{{.Total}}{{else}}1{{end}}" value="{{.Scanned}}" aria-label="How far the scan is"></progress>
+    {{end}}<p class="next"><strong>Next:</strong> {{.Next}}</p>
+    {{if .Scan}}<button class="scan">Scan Again</button>{{end}}
+  </section>
+  {{end}}{{range .More}}<section class="now more {{.Kind}}">
+    <h2>{{.Title}}</h2>
+    <p>{{.Text}}</p>
+    <p class="next"><strong>Next:</strong> {{.Next}}</p>
+  </section>
+  {{end}}  {{range .Notices}}<p><strong>{{.Title}}.</strong> {{.Text}}</p>
   {{end}}
-  {{range .Unreadable}}<p><strong>LCS couldn't read {{.}}</strong> in the last scan. Its comics stay listed.</p>
-  {{end}}
-  {{range .Notices}}<p><strong>{{.Title}}.</strong> {{.Text}}</p>
-  {{end}}
-  {{if .URLs}}<p>Add this server in SpinRack: {{range $i, $u := .URLs}}{{if $i}} or {{end}}<code>{{$u}}</code>{{end}}</p>
+  {{if .URLs}}<p>Your library's address for SpinRack: {{range $i, $u := .URLs}}{{if $i}} or {{end}}<code>{{$u}}</code>{{end}}</p>
   {{if .Local}}<p class="muted">Not the address in your browser: that one only works on this computer.</p>
-  {{end}}{{else if .Container}}<p>Add this server in SpinRack: <code>http://<em>your computer's address</em>:{{.Port}}</code></p>
+  {{end}}{{else if .Container}}<p>Your library's address for SpinRack: <code>http://<em>your computer's address</em>:{{.Port}}</code></p>
   <p class="muted">Not localhost: that only works on this computer. Your network settings show its address.</p>
-  {{else}}<p>This computer isn't on a network right now. Connect it, then reload this page for the address to type in SpinRack.</p>
+  {{else}}<section class="now more stop">
+    <h2>This computer isn't on a network</h2>
+    <p>An iPad or iPhone can't find your comics without one.</p>
+    <p class="next"><strong>Next:</strong> Connect this computer to your Wi-Fi or router, then reload this page.</p>
+  </section>
   {{end}}  {{if .CanConnect}}<section class="connect">
     <h2>Connect an iPad or iPhone</h2>
     <label for="address">The address it will use</label>
@@ -67,8 +80,7 @@
     <div id="shown" aria-live="polite"></div>
     <div id="lent"></div>
   </section>
-  {{end}}<p class="muted">{{if .Match}}Matching: on{{else}}Matching: off{{end}}</p>
-  <p class="muted">LCS is free software. <a href="{{.Source}}">{{if .Exact}}The code of this exact version{{else}}Its code{{end}}</a></p>
+  {{end}}<p class="muted">LCS is free software. <a href="{{.Source}}">{{if .Exact}}The code of this exact version{{else}}Its code{{end}}</a></p>
   <div class="app">
     <div>
       <h2>Get the app</h2>
@@ -154,16 +166,31 @@
   }
 </script>
 {{end}}
-{{if .Scanning}}
+{{if eq .Now.Kind "busy"}}
 <script>
   const t = setInterval(async () => {
     try {
       const s = await (await fetch('/library/refresh/status')).json();
       if (!s.is_scanning) { clearInterval(t); location.reload(); return; }
-      document.getElementById('scan').textContent = s.total ? 'Scanning… ' + s.scanned + ' of ' + s.total + ' series' : 'Scanning…';
+      if (!s.total) return;
+      document.getElementById('scan').textContent = s.scanned + ' of ' + s.total + ' series so far.';
+      Object.assign(document.getElementById('bar'), { max: s.total, value: s.scanned });
     } catch (e) {}
   }, 2000);
 </script>
 {{end}}
+<script>
+  document.querySelectorAll('.scan').forEach(b => b.onclick = async () => {
+    b.disabled = true;
+    try {
+      const r = await fetch('/library/refresh', { method: 'POST' });
+      if (!r.ok && r.status !== 409) throw new Error((await r.json()).error);
+      setTimeout(() => location.reload(), 800); // it begins in a moment
+    } catch (e) {
+      b.disabled = false;
+      document.getElementById('scan').textContent = "The scan didn't start. " + (e.message || "LCS didn't answer.");
+    }
+  });
+</script>
 </body>
 </html>

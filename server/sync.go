@@ -63,6 +63,9 @@ type SyncResponse struct {
 	Bookmarks map[string][]SyncBookmark `json:"bookmarks,omitzero"`
 	Lists     *SyncLists                `json:"lists,omitempty"`
 
+	SeriesReading []store.SeriesReader `json:"series_reading,omitzero"`
+	Ratings       []store.Rating       `json:"ratings,omitzero"`
+
 	// In place of the four lists of ids, for who asks with ids=digest.
 	Digests *SyncDigests `json:"id_digests,omitempty"`
 }
@@ -101,6 +104,7 @@ type ArcResponse struct {
 	StartYear     int      `json:"start_year"`
 	EndYear       int      `json:"end_year"`
 	Description   string   `json:"description"`
+	Position      int      `json:"position,omitempty"` // of a user-made one
 }
 
 // HandleSync returns all series/progress changed since the given watermark
@@ -317,7 +321,7 @@ func (s *Server) HandleSync(w http.ResponseWriter, r *http.Request) {
 			ID: a.ID, Name: a.Name, ImageURL: a.ImageURL,
 			SelfContained: a.SelfContained, Total: a.TotalIssues, IssueIDs: issueIDs,
 			Source: a.Source, Publisher: a.Publisher, StartYear: a.StartYear, EndYear: a.EndYear,
-			Description: a.Description,
+			Description: a.Description, Position: a.Position,
 		})
 	}
 	arcIDs, err := s.Store.ListArcIDs()

@@ -78,6 +78,7 @@ func (s *Store) SplitSeries(from string, parts []SeriesPart) error {
 			SELECT collection_id, ?, position FROM collection_series WHERE series_id = ?`, p.ID, from)
 		exec(`INSERT OR IGNORE INTO queue_series (queue_id, series_id, position)
 			SELECT queue_id, ?, position FROM queue_series WHERE series_id = ?`, p.ID, from)
+		exec(copySeriesReader, p.ID, from)
 		exec(`INSERT OR IGNORE INTO series_match (series_id, state, dont_match)
 			SELECT ?, state, 1 FROM series_match WHERE series_id = ? AND dont_match = 1`, p.ID, from)
 	}
