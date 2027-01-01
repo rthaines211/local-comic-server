@@ -214,6 +214,9 @@ func (r *Runner) firstPage(issueID, path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if r.cv.IsEmpty() {
+		return "", nil // nothing knows comics by their first page, so none is opened
+	}
 	stamp := store.FileStamp{Size: fi.Size(), MTime: fi.ModTime().UnixMilli()}
 	sum, ok, err := r.st.FirstPage(issueID, stamp)
 	if err != nil {

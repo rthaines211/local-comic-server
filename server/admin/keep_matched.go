@@ -20,16 +20,22 @@ import (
 type DataFile struct {
 	Path string `json:"path"` // "" when none is chosen
 	// Problem is why it can't be used: "missing", "no_access", "not_data" (another
-	// kind of file), "damaged" or "unreadable"; "" when it's in use.
+	// kind of file), "damaged", "unreadable" or "key_first"; "" when it's in use.
 	Problem string `json:"problem,omitempty"`
 	stamp   string // changes when the file does
 }
+
+// ErrKeyFirst is for the Grand Comics Database beside a ComicVine key: the key's answers say
+// more, and a series has one source.
+var ErrKeyFirst = errors.New("the ComicVine key is used instead of the Grand Comics Database")
 
 // DataFileFrom is the file at path, and why it couldn't be opened if err says so.
 func DataFileFrom(path string, err error) DataFile {
 	d := DataFile{Path: path}
 	switch {
 	case path == "" || err == nil:
+	case errors.Is(err, ErrKeyFirst):
+		d.Problem = "key_first"
 	case errors.Is(err, localcv.ErrMissing):
 		d.Problem = "missing"
 	case errors.Is(err, localcv.ErrNotData):
@@ -63,6 +69,8 @@ func (d DataFile) sentence() string {
 		return fmt.Sprintf("LCS isn't allowed to read the matching data file %q. Choose it again.", name)
 	case "not_data":
 		return fmt.Sprintf("%q isn't a matching data file. Choose another file.", name)
+	case "key_first":
+		return fmt.Sprintf("LCS looks your comics up with your ComicVine key, so it doesn't use %q. To match with the file instead, remove the key.", name)
 	case "damaged":
 		return fmt.Sprintf("The matching data file %q is damaged. Choose another copy.", name)
 	}

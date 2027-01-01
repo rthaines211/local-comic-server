@@ -1,6 +1,7 @@
 # Built binary
 /comic-reader
 /gutter
+/gutter-server
 
 # Local SQLite state
 comic-reader.db

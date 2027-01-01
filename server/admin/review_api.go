@@ -176,7 +176,7 @@ func (a *Admin) matchingOn(w http.ResponseWriter) bool {
 		return false
 	}
 	if a.matcher() == nil && a.Vine == nil {
-		apiError(w, http.StatusPreconditionFailed, "matching is disabled: add a ComicVine API key or set localcv_db_path")
+		apiError(w, http.StatusPreconditionFailed, "matching is disabled: add a ComicVine API key or set localcv_db_path or gcd_db_path")
 		return false
 	}
 	return true

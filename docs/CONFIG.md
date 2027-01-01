@@ -221,7 +221,7 @@ reading list (`.cbl`) and says which of its comics are in the library.
 | `scan_file_delay_ms` | `0` | Pause between files during a scan, to go easy on slow drives. At `0` a scan reads six comics at once; with a pause, one at a time. |
 | `list_all_pdfs` | `false` | `true` lists every PDF, also the ones that look like a bill or a manual. See [Scanning](#scanning). |
 | `localcv_db_path` | unset | Your ComicVine dump. See [Metadata](#metadata). |
-| `gcd_db_path` | unset | Optional Grand Comics Database dump. |
+| `gcd_db_path` | unset | The Grand Comics Database's file (SQLite). Alone, or beside your ComicVine dump. See [Metadata](#metadata). |
 | `comicvine_api_key` | unset | Same as `GUTTER_COMICVINE_KEY`. |
 | `reading_language` | unset | Same as `GUTTER_READING_LANGUAGE`. |
 | `metron_token` | unset | Same as `GUTTER_METRON_TOKEN`. |
@@ -436,6 +436,13 @@ series is, LCS needs one of these:
   what each scan finds, and lists its guesses for you to decide. A file that is
   missing, damaged or something else is named in the log and at
   `/admin/match/data`; restart LCS once it's in its place.
+- **The Grand Comics Database alone** (`gcd_db_path`), for matching without a key or
+  a ComicVine dump. It is free for anyone with an account at
+  [comics.org](https://www.comics.org/download/), also for commercial use, as long as
+  you say where it comes from. LCS finds series by name, year and number, lists its
+  guesses for you to decide, and takes titles, dates, credits and summaries from it. It
+  has no covers, and LCS reads only its English-language comics from the US. With a
+  ComicVine key set, the key is used and this file isn't.
 
 **A Metron account beside either of them** fills the gaps. Make a free account at
 [metron.cloud](https://metron.cloud), make a token there, and set it as

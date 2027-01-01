@@ -9,6 +9,9 @@ import (
 // A divider line: an ALLCAPS series-ish title followed by an issue number.
 var dividerLine = regexp.MustCompile(`[A-Z][A-Z0-9 .:&/'"-]{4,45}\s*[#*]\s*\d{1,4}`)
 
+// A heading such as "CHAPTER TWO" or "Part 3", as collected editions have them too.
+var chapterHeading = regexp.MustCompile(`(?i)\b(chapter|issue|part)\s+(\d{1,3}|[ivx]{1,5}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)\b`)
+
 // "variant by" / "variants by" marks cover-gallery captions, not boundaries.
 var galleryHint = regexp.MustCompile(`(?i)variants? by`)
 
@@ -18,6 +21,10 @@ func isDividerText(t string) bool {
 	}
 	if len(strings.Fields(t)) > 22 { // sparse pages only (title cards)
 		return false
+	}
+	// Two on a page are a list of contents, and one far down is someone talking.
+	if at := chapterHeading.FindAllStringIndex(t, 2); len(at) == 1 && len(strings.Fields(t[:at[0][0]])) <= 8 {
+		return true
 	}
 	head := t
 	if len([]rune(head)) > 60 {

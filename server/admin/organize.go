@@ -195,7 +195,7 @@ func (a *Admin) applyOrganize(seriesID string) (*organize.Report, error) {
 
 func (a *Admin) handleOrganizeApply(w http.ResponseWriter, r *http.Request) {
 	if a.matcher() == nil {
-		http.Error(w, "matching is disabled: set localcv_db_path", http.StatusPreconditionFailed)
+		http.Error(w, "matching is disabled: set localcv_db_path or gcd_db_path", http.StatusPreconditionFailed)
 		return
 	}
 	rep, err := a.applyOrganize(r.FormValue("series_id"))
