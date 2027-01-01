@@ -157,6 +157,9 @@ func (s *Server) readComicInfo(id string) (*metadata.ComicInfo, error) {
 	}
 	if len(info.Chapters) == 0 && epub == nil { // folders in an ePUB are how it's packed
 		info.Chapters = metadata.FolderChapters(pageNames)
+		if len(info.Chapters) == 0 {
+			info.Chapters = metadata.PageNameChapters(pageNames)
+		}
 	}
 	// Never the details' own count: a reader shows this many pages, and a wrong
 	// one would hide the last ones or add empty ones.

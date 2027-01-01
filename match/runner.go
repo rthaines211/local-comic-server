@@ -616,7 +616,7 @@ func (r *Runner) matchSeries(ctx context.Context, s store.Series, forcedSource, 
 	if err != nil {
 		return 0, "", err
 	}
-	foreign := foreignEdition(&s, issues)
+	foreign := editionOf(r.st, &s, issues)
 	title := seriesTitle(s, issues)
 	other, err := enrichment.OtherRun(r.st, &s, issues)
 	if err != nil {
@@ -1058,8 +1058,8 @@ func majorityVolume(votes map[string]int) (volumeID, split string) {
 //
 // An edition in another language counts only when nothing else is left: it often
 // has the folder's year when the original began a year earlier. foreign says that
-// the comics are such an edition themselves (foreignEdition).
-func (r *Runner) pinByName(folder parse.Folder, foreign bool, items []unmatchedIssue, source string) string {
+// the comics are such an edition themselves, or that someone wants one.
+func (r *Runner) pinByName(folder parse.Folder, foreign edition, items []unmatchedIssue, source string) string {
 	if folder.Series == "" {
 		return ""
 	}
@@ -1089,7 +1089,18 @@ func (r *Runner) pinByName(folder parse.Folder, foreign bool, items []unmatchedI
 		}
 		pick = append(pick, v)
 	}
-	if !foreign {
+	if foreign.language != "" {
+		own := slices.DeleteFunc(slices.Clone(pick), func(v localcv.Volume) bool { return metadata.LanguageOf(v.Publisher) != foreign.language })
+		switch {
+		case len(own) > 0 && (slices.ContainsFunc(own, exact) || !slices.ContainsFunc(pick, exact)):
+			pick = own
+		case foreign.in(cands, folder.Year):
+			return "" // a person says which
+		case !foreign.named:
+			foreign = edition{}
+		}
+	}
+	if !foreign.is() {
 		reprint := func(v localcv.Volume) bool { return metadata.ReprintPublisher(v.Publisher) }
 		if own := slices.DeleteFunc(slices.Clone(pick), reprint); len(own) > 0 {
 			pick = own
@@ -1112,7 +1123,7 @@ func (r *Runner) pinByName(folder parse.Folder, foreign bool, items []unmatchedI
 // pinByAlias is pinByName for a folder that has one of the other names of a
 // ComicVine volume. A wrong one is easy to get, so neither database may have
 // anything that is really called that, and only one volume may fit.
-func (r *Runner) pinByAlias(folder parse.Folder, foreign bool, items []unmatchedIssue) string {
+func (r *Runner) pinByAlias(folder parse.Folder, foreign edition, items []unmatchedIssue) string {
 	if folder.Series == "" || folder.Year == 0 || allCollections(items) {
 		return ""
 	}
@@ -1130,9 +1141,17 @@ func (r *Runner) pinByAlias(folder parse.Folder, foreign bool, items []unmatched
 	if err != nil {
 		return ""
 	}
+	if foreign.language != "" {
+		if foreign.in(idx.alsoNamed(folder.Series), folder.Year) {
+			return ""
+		}
+		if !foreign.named {
+			foreign = edition{}
+		}
+	}
 	pick := slices.DeleteFunc(idx.alsoNamed(folder.Series), func(v localcv.Volume) bool {
 		y, err := strconv.Atoi(v.StartYear)
-		return err != nil || folder.Year-y > yearSlack || y-folder.Year > yearSlack || !foreign && metadata.ReprintPublisher(v.Publisher)
+		return err != nil || folder.Year-y > yearSlack || y-folder.Year > yearSlack || !foreign.is() && metadata.ReprintPublisher(v.Publisher)
 	})
 	if len(pick) != 1 {
 		return ""
@@ -1140,16 +1159,36 @@ func (r *Runner) pinByAlias(folder parse.Folder, foreign bool, items []unmatched
 	return strconv.FormatInt(pick[0].VolumeID, 10)
 }
 
-// foreignEdition is whether a series' comics are an edition in another language, as
-// its folder, half of its files or the publisher in them say.
-func foreignEdition(s *store.Series, issues []store.Issue) bool {
+// edition is what is known of the language of a series' comics. named is whether its
+// folder, half of its files or the publisher in them say that it isn't English, and
+// language the one to look for first, "" for the originals (enrichment.EditionOf).
+type edition struct {
+	named    bool
+	language string
+}
+
+func (e edition) is() bool { return e.named || e.language != "" }
+
+// in is whether one of the volumes may be the edition in that language of a series
+// that began in year, 0 when that isn't known.
+func (e edition) in(list []localcv.Volume, year int) bool {
+	return slices.ContainsFunc(list, func(v localcv.Volume) bool {
+		y, _ := strconv.Atoi(v.StartYear)
+		return metadata.LanguageOf(v.Publisher) == e.language && (year == 0 || y == 0 || y >= year-yearSlack && y <= year+enrichment.LateEdition)
+	})
+}
+
+func editionOf(st *store.Store, s *store.Series, issues []store.Issue) edition {
 	n := 0
 	for _, i := range issues {
 		if metadata.ForeignName(i.Filename) {
 			n++
 		}
 	}
-	return metadata.ForeignName(filepath.Base(s.FolderPath)) || metadata.ReprintPublisher(s.Publisher) || n > 0 && 2*n >= len(issues)
+	return edition{
+		named:    metadata.ForeignName(filepath.Base(s.FolderPath)) || metadata.ReprintPublisher(s.Publisher) || n > 0 && 2*n >= len(issues),
+		language: enrichment.EditionOf(st, s, issues),
+	}
 }
 
 func allCollections(items []unmatchedIssue) bool {

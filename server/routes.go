@@ -151,6 +151,8 @@ var RouteRegistry = []RouteInfo{
 	{"POST", "/admin/writeback/enqueue", "Admin API", "Queue writeback for every matched series' issues, and what was left out"},
 	{"GET", "/admin/scan/schedule", "Admin API", "Scan schedule: interval (empty = manual) and quiet_hours, in which no scan starts by itself"},
 	{"PUT", "/admin/scan/schedule", "Admin API", "Set the scan schedule: interval off, 30m0s, 1h0m0s, 6h0m0s or 24h0m0s, and quiet_hours such as 01:00-07:00 or off"},
+	{"GET", "/admin/language", "Admin API", "The language someone reads in (empty = the originals), and the ones to choose from"},
+	{"PUT", "/admin/language", "Admin API", "Set the language whose editions come first when a series is looked up: language de, or empty for the originals"},
 	{"GET", "/admin/dirs", "Admin API", "Library folders"},
 	{"POST", "/admin/dirs", "Admin API", "Add a library folder (absolute path to an existing directory)"},
 	{"DELETE", "/admin/dirs", "Admin API", "Remove a library folder (?dir=; never the last one)"},
