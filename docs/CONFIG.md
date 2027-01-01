@@ -117,7 +117,10 @@ app starts it and sets these itself; set them only to run it by hand.
 For a year of reading, other apps can ask `GET /stats/year?year=2026`: comics
 finished, pages, time, the busiest day, pages for each day, and the top series,
 writers, publishers and genres by pages. It needs the owner's password. Days are
-those of the server's own clock.
+those of the server's own clock. `GET /stats/table` is the whole reading history
+as a spreadsheet: one page with each time something was read, one with every comic
+that was finished or begun. Hidden series are left out, and `X-Left-Out` says how
+many comics that is.
 
 ## Config file keys
 

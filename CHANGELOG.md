@@ -56,6 +56,9 @@
   and editor. What you type stays after a scan and a new match.
 - **Characters and teams that a comic names itself** are shown, not only those of a
   matching data file.
+- **Your whole reading history as a table** (`/stats/table`) that opens in Numbers and
+  Excel: each time you read, with the day, the pages and the minutes, and every comic
+  you finished or began. Comics that left the library are in it too.
 - **Your library as a table** (`/library/table`) that opens in Numbers and Excel.
 - **"Matched 40 of 130"** while LCS matches a library, and a list of the series you set
   aside, to take one back.
@@ -624,6 +627,12 @@
 
 ### Fixed
 
+- **Half-written copies of comics no longer stay behind** in your comics folders, hidden
+  and taking space, when LCS was stopped while it wrote details into a comic. LCS
+  deletes only a file it made itself, a day old, when every page in it is in the comic
+  beside it too. Any other stays.
+- **The database inside LCS is a newer one** (SQLite 3.55). Old
+  libraries open as they are, and an LCS with the one before can still read them.
 - **A series was listed twice** when one comics folder has a shortcut into another one,
   and that one was offline or not being scanned.
 - **A series that can't be looked up waits in the Inbox and says why.** After five
