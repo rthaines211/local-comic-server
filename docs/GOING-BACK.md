@@ -43,6 +43,9 @@ have it. (`gutter` is the service's name in your compose file.)
 - Not: other changes made since, such as new collections or matches. The library with those is
   kept as `gutter-before-restore-<date>.db`, for when you update again.
 - Your comics aren't touched.
+- iPads and iPhones that have a key of their own (from a scan code of an LCS after
+  1.3.0) can't get into an older one, which knows only the password. Scan its code
+  once on each. Their downloads and places stay.
 
 ## Practised
 

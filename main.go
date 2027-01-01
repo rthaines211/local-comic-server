@@ -210,6 +210,11 @@ func main() {
 	srv.BubblesDir = cfg.BubblesDir
 	srv.Password, srv.APIKey, srv.AuthOff = cfg.Password, cfg.APIKey, cfg.AuthOff
 	srv.GuestPassword = cfg.GuestPassword
+	if !cfg.AuthOff {
+		if err := srv.UseDeviceKeys(filepath.Join(filepath.Dir(cfg.DBPath), "device_keys.json")); err != nil {
+			log.Printf("WARNING: devices with a key of their own can't connect until this is put right: %v", err)
+		}
+	}
 
 	// One shared client so enrichment and live matching draw on the same
 	// hourly budgets — two limiters would overrun ComicVine's real limit.

@@ -78,6 +78,24 @@ type NowResponse struct {
 	// Pages read on each of the last seven days, today last.
 	Pages  []store.DailyPages `json:"pages"`
 	Review int                `json:"review"`
+	// Busy is why LCS shouldn't be restarted right now: "reading" when a device is
+	// being read on, "scanning", or "". A comic in this Mac's own window doesn't
+	// count: who looks at it is the one who would restart LCS.
+	Busy string `json:"busy"`
+}
+
+// pagesFor is how long after its last page a device is likely still reading. A
+// reader fetches the next pages with each one it turns.
+const pagesFor = 3 * time.Minute
+
+func (s *Server) busy(now time.Time) string {
+	if last := s.lastPageAway.Load(); last != 0 && now.Sub(time.Unix(0, last)) < pagesFor {
+		return "reading"
+	}
+	if s.scanning() {
+		return "scanning"
+	}
+	return ""
 }
 
 const nowJustIn = 5
@@ -111,6 +129,7 @@ func (s *Server) now(now time.Time) (*NowResponse, error) {
 		return nil, err
 	}
 	out := &NowResponse{Devices: []NowDevice{}, Series: len(series), Folders: []NowFolder{}, JustIn: []NowSeries{}, Pages: pages}
+	out.Busy = s.busy(now)
 	if s.Admin != nil {
 		out.Review = s.Admin.InboxCount()
 	}

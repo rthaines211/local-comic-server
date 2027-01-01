@@ -42,6 +42,28 @@ on the guest's own device. Guests don't see your places, history or devices, and
 can't open `/_admin/` or use KOReader sync. Use another word than your own
 password. Leave it out to have no guests.
 
+### A key for each device
+
+In the Mac app each scan code holds a new key instead of your password. The first
+device that uses it owns it, and it lets that device do what the password does.
+Lost an iPad? Remove it in LCS: it is out at once, and the others notice nothing.
+Changing the password doesn't touch devices with a key, and devices that were
+connected with the password go on working with that.
+
+With Docker, or the program itself:
+
+```sh
+curl -u x:PASSWORD -X POST http://localhost:8081/devices/keys           # a key, for 15 minutes
+curl -u x:PASSWORD http://localhost:8081/devices/seen                   # who has one: key_id
+curl -u x:PASSWORD -X DELETE http://localhost:8081/devices/keys/KEY_ID  # shut that one out
+```
+
+Type the key in SpinRack where the password goes. It has to be used within 15 minutes.
+
+The keys are in `device_keys.json` beside the library, as hashes. They aren't in a
+backup of the library: going back to an older copy neither shuts a device out nor lets
+a removed one in. On a new computer each device needs a new code.
+
 ## Damaged files
 
 LCS checks its library file at each start. When it is damaged, the newest good

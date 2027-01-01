@@ -19,7 +19,7 @@ func newGuessing() *guessing {
 	g := &guessing{clock: time.Date(2027, 1, 1, 9, 0, 0, 0, time.UTC)}
 	guard := newGuessGuard()
 	guard.now = func() time.Time { return g.clock }
-	g.h = requireAuth(okHandler, "right", "", "guest", guard)
+	g.h = requireAuth(okHandler, "right", "", "guest", guard, nil)
 	return g
 }
 

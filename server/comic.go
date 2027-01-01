@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -224,6 +225,9 @@ func (s *Server) HandleComicInfo(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) HandleComicPage(w http.ResponseWriter, r *http.Request) {
 	s.notePageServed() // let the tagger worker yield while the user is reading
+	if ip := net.ParseIP(clientAddr(r)); ip == nil || !ip.IsLoopback() {
+		s.lastPageAway.Store(s.lastPageServed.Load())
+	}
 	read := readsPage()
 	defer read()
 	id := r.PathValue("id")

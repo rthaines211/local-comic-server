@@ -39,6 +39,7 @@ var guestReads = []string{
 	"GET /sync",
 	"GET /settings",
 	"GET /facets/{facet}",
+	"GET /library/events",
 	"GET /library/{id}/cover",
 	"GET /library/refresh/status",
 	"GET /library/{id}",

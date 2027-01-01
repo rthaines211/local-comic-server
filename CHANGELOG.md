@@ -4,6 +4,11 @@
 
 ### New
 
+- **Each iPad and iPhone gets a key of its own** when it scans the code. A lost one can
+  be removed: it is out at once, and nobody else has to type a new password. Devices
+  that are connected already go on working as they are.
+- **Devices can hear of new comics the moment a scan finds them** (`/library/events`),
+  for reader apps that ask for it. SpinRack doesn't yet.
 - **A free Metron account fills in what ComicVine doesn't have.** With a ComicVine key
   and your own account at metron.cloud, an issue that ComicVine lacks, or says nothing
   about, gets its title, date, summary and creators from there (`metron_token`). It

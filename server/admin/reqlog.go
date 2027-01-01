@@ -104,6 +104,7 @@ var statusChecks = map[string]bool{
 	"/enrichment/status":      true,
 	"/devices/seen":           true,
 	"/now":                    true,
+	"/library/events":         true,
 }
 
 // routine says that a request is a status check that went as it should. One that

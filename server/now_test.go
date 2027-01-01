@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rthaines211/gutter-server/server/admin"
 	"github.com/rthaines211/gutter-server/store"
 )
 
@@ -163,5 +164,35 @@ func TestPagesByDayGoesByTheClockHere(t *testing.T) {
 	}
 	if days[0].Date != "2026-12-25" || days[0].Pages != 2 || days[5].Pages != 10 || days[6].Pages != 5 {
 		t.Fatalf("got %+v", days)
+	}
+}
+
+// Task 948: LCS holds an update back while this says why.
+func TestNowSaysWhetherLCSIsBusy(t *testing.T) {
+	srv, _ := setupLibraryTest(t)
+	srv.Admin = &admin.Admin{ScanState: admin.NewScanState()}
+	if b := askNow(t, srv).Busy; b != "" {
+		t.Fatalf("busy: %q", b)
+	}
+	page := func(from string) {
+		r := httptest.NewRequest("GET", "/comics/"+pathToID("X-Men/X-Men 001.cbz")+"/pages/0", nil)
+		r.RemoteAddr = from
+		srv.NewRouter().ServeHTTP(httptest.NewRecorder(), r)
+	}
+	page("127.0.0.1:5000")
+	if b := askNow(t, srv).Busy; b != "" {
+		t.Errorf("read on this Mac: %q", b)
+	}
+	srv.Admin.ScanState.StartScan()
+	if b := askNow(t, srv).Busy; b != "scanning" {
+		t.Errorf("during a scan: %q", b)
+	}
+	srv.Admin.ScanState.FinishScan(admin.ScanResult{})
+	page("192.168.1.9:5000")
+	if b := askNow(t, srv).Busy; b != "reading" {
+		t.Errorf("read on an iPad: %q", b)
+	}
+	if b := srv.busy(time.Now().Add(pagesFor + time.Second)); b != "" {
+		t.Errorf("a while after the last page: %q", b)
 	}
 }
