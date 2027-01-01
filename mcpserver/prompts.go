@@ -13,6 +13,14 @@ func addPrompts(s *mcp.Server) {
 		return &mcp.GetPromptResult{Description: what, Messages: []*mcp.PromptMessage{
 			{Role: "user", Content: &mcp.TextContent{Text: text}}}}
 	}
+	const page = "What's on this page"
+	s.AddPrompt(&mcp.Prompt{
+		Name: "this-page", Title: page,
+		Description: "Looks at the comic page you have open on your iPad or iPhone now.",
+	}, func(context.Context, *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
+		return ask(page, "Look at the comic page I have open now: use LCS's look_at_page with nothing filled in. "+
+			"Tell me in a few short sentences who is on it and what happens. Don't tell me anything from later in the comic."), nil
+	})
 	const year = "How my comic year was"
 	s.AddPrompt(&mcp.Prompt{
 		Name: "my-comic-year", Title: year,

@@ -23,11 +23,14 @@ import (
 
 // realServer is LCS itself, its routes and its library, with a ComicVine key and a
 // stand-in for ComicVine. folders says how many comics each folder has.
-func realServer(t *testing.T, site *testvine.Site, folders map[string]int) (*server.Server, *httptest.Server) {
+func realServer(t *testing.T, site *testvine.Site, folders map[string]int, own ...[]byte) (*server.Server, *httptest.Server) {
 	t.Helper()
 	comic, err := os.ReadFile("../server/testdata/test.cbz")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if len(own) > 0 {
+		comic = own[0]
 	}
 	root := t.TempDir()
 	for name, n := range folders {
