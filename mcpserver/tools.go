@@ -149,6 +149,16 @@ func (t *tools) server() *mcp.Server {
 		// Not read-only, so Claude asks the person before each call.
 		Annotations: &mcp.ToolAnnotations{Title: "Save match", OpenWorldHint: new(bool)},
 	}, t.saveMatch)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "now_reading",
+		Description: "Which comic the person has open on each of their devices, and the page they are on, a few seconds after they turn it. Use it when they say this comic or this page.",
+		Annotations: readOnly,
+	}, t.nowReading)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "look_at_page",
+		Description: "Shows you one page of a comic the person owns, as a picture. With nothing filled in it's the page they have open now. Only for a question about a page: look at as few as you need, and answer from what you see. Pages past where they are in a comic are refused, so that you don't spoil it. Don't tell them what comes later. Off until they turn it on in LCS.",
+		Annotations: readOnly,
+	}, t.lookAtPage)
 	addPrompts(s)
 	s.AddReceivingMiddleware(t.handOn)
 	return s

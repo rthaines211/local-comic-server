@@ -164,6 +164,8 @@ func TestListsTools(t *testing.T) {
 		"series_match":    "before you replace a match",
 		"save_match":      "call it only when they said yes to that series",
 		"reading_year":    "how was my comic year",
+		"now_reading":     "when they say this comic or this page",
+		"look_at_page":    "Pages past where they are in a comic are refused",
 	} {
 		want[name] = says
 	}

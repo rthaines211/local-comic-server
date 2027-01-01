@@ -4,6 +4,11 @@
 
 ### New
 
+- **Claude can look at a comic page with you, if you let it.** Ask about the page that is
+  open on your iPad, and Claude sees that page. It is off until you turn on "Let Claude
+  see comic pages" in LCS, because each page you ask about is sent to Anthropic, the
+  company that makes Claude. Claude doesn't get a page past the one you're on, unless
+  you say you want to see it.
 - **Ask Claude how your comic year was.** It tells you the comics you finished, the
   pages, the time, your busiest day and what you read most, for this year or any other.
   The same numbers are at `/stats/year` for other apps. The question is ready-made in
