@@ -46,8 +46,9 @@ type Issue struct {
 }
 
 type DB struct {
-	path string
-	now  atomic.Pointer[opened]
+	path  string
+	now   atomic.Pointer[opened]
+	empty bool
 }
 
 // opened is the file as it was when it was opened.
@@ -68,6 +69,35 @@ func Open(path string) (*DB, error) {
 	d.now.Store(o)
 	return d, nil
 }
+
+// Empty is a ComicVine file with nothing in it, for matching with another database alone:
+// all that asks it finds nothing.
+func Empty() (*DB, error) {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1) // each connection has a memory of its own
+	db.SetConnMaxLifetime(0)
+	db.SetMaxIdleConns(1)
+	if _, err := db.Exec(`
+		CREATE TABLE cv_publisher (id INTEGER PRIMARY KEY, name TEXT);
+		CREATE TABLE cv_volume (id INTEGER PRIMARY KEY, name TEXT, aliases TEXT, start_year TEXT,
+			publisher_id INTEGER, count_of_issues INTEGER, description TEXT);
+		CREATE TABLE cv_issue (id INTEGER PRIMARY KEY, volume_id INTEGER, name TEXT, issue_number TEXT,
+			cover_date TEXT, image_url TEXT, description TEXT, person_credits TEXT,
+			character_credits TEXT, story_arc_credits TEXT);
+		CREATE TABLE comic_files (cvid INTEGER, first_page_md5 TEXT)`); err != nil {
+		db.Close()
+		return nil, err
+	}
+	d := &DB{empty: true}
+	d.now.Store(&opened{db: db, aliases: "COALESCE(v.aliases, '')"})
+	return d, nil
+}
+
+// IsEmpty is whether d came from Empty, so that nobody reads comics to ask it.
+func (d *DB) IsEmpty() bool { return d.empty }
 
 // closeAfter is how long the file that was there before stays open for what is still
 // reading it.
@@ -93,7 +123,11 @@ func open(path string) (*opened, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := check(db, path); err != nil {
+	if err := Check(db, path,
+		issueSelect("''")+` LIMIT 1`,
+		`SELECT id, name, start_year, publisher_id, count_of_issues, description FROM cv_volume LIMIT 1`,
+		`SELECT cvid, first_page_md5 FROM comic_files LIMIT 1`,
+	); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -113,9 +147,10 @@ var (
 	ErrDamaged = errors.New("the file is damaged")
 )
 
-// check reads a little of all that matching reads. SQLite opens any file, and
+// Check asks the file at path the questions, which read a little of all that matching
+// reads. SQLite opens any file, and
 // says what is wrong with it only when it is asked for something.
-func check(db *sql.DB, path string) error {
+func Check(db *sql.DB, path string, questions ...string) error {
 	fi, err := os.Stat(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("%w: %s", ErrMissing, path)
@@ -131,11 +166,8 @@ func check(db *sql.DB, path string) error {
 		return err
 	}
 	f.Close()
-	for _, q := range []string{
-		issueSelect("''") + ` LIMIT 1`,
-		`SELECT id, name, start_year, publisher_id, count_of_issues, description FROM cv_volume LIMIT 1`,
-		`SELECT cvid, first_page_md5 FROM comic_files LIMIT 1`,
-	} {
+	for _, q := range questions {
+
 		rows, err := db.Query(q)
 		if err == nil {
 			rows.Next()

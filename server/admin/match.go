@@ -180,7 +180,7 @@ func (a *Admin) handleMatch(w http.ResponseWriter, r *http.Request) {
 
 func (a *Admin) handleMatchRun(w http.ResponseWriter, r *http.Request) {
 	if a.matcher() == nil {
-		http.Error(w, "matching is disabled: set localcv_db_path", http.StatusPreconditionFailed)
+		http.Error(w, "matching is disabled: set localcv_db_path or gcd_db_path", http.StatusPreconditionFailed)
 		return
 	}
 	// A run is already in flight (double-click, refresh, second tab), or an
@@ -355,7 +355,7 @@ func (e notInVolumeError) Is(target error) bool { return target == ErrNotInVolum
 // would desync what the app shows from what the match says.
 func (a *Admin) handleMatchSetVolume(w http.ResponseWriter, r *http.Request) {
 	if a.matcher() == nil {
-		http.Error(w, "matching is disabled: set localcv_db_path", http.StatusPreconditionFailed)
+		http.Error(w, "matching is disabled: set localcv_db_path or gcd_db_path", http.StatusPreconditionFailed)
 		return
 	}
 	id, vol := r.FormValue("series_id"), r.FormValue("volume_id")
@@ -582,7 +582,7 @@ func decodeRepinVolume(raw, fallbackSource string) (source, volumeID string, ok 
 // recomputes the series' penalties/state.
 func (a *Admin) handleMatchRepin(w http.ResponseWriter, r *http.Request) {
 	if a.matcher() == nil {
-		http.Error(w, "matching is disabled: set localcv_db_path", http.StatusPreconditionFailed)
+		http.Error(w, "matching is disabled: set localcv_db_path or gcd_db_path", http.StatusPreconditionFailed)
 		return
 	}
 	seriesID := r.FormValue("series_id")

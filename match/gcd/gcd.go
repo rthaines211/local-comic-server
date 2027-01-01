@@ -8,6 +8,8 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"sync/atomic"
+	"time"
 
 	_ "github.com/mattn/go-sqlite3"
 	"github.com/rthaines211/gutter-server/match/localcv"
@@ -26,30 +28,61 @@ const issueScope = `i.variant_of_id IS NULL AND i.deleted = 0`
 
 const comicStory = 19 // gcd_story_type.id for "comic story"
 
-type DB struct{ db *sql.DB }
+type DB struct {
+	path string
+	now  atomic.Pointer[sql.DB]
+}
 
 // Open opens the dump read-only. mode=ro needs the file: prefix to take
 // effect with mattn/go-sqlite3; immutable is deliberately not used so the
-// file can be replaced between runs.
+// file can be replaced between runs. What is wrong with the file is said with
+// localcv's errors.
 func Open(path string) (*DB, error) {
+	db, err := open(path)
+	if err != nil {
+		return nil, err
+	}
+	d := &DB{path: path}
+	d.now.Store(db)
+	return d, nil
+}
+
+func open(path string) (*sql.DB, error) {
 	db, err := sql.Open("sqlite3", "file:"+path+"?mode=ro&_busy_timeout=5000")
 	if err != nil {
 		return nil, err
 	}
-	if err := db.Ping(); err != nil {
+	if err := localcv.Check(db, path,
+		issueSelect+` LIMIT 1`,
+		`SELECT story_id, credit_type_id, creator_id, deleted FROM gcd_story_credit LIMIT 1`,
+		`SELECT id, name FROM gcd_credit_type LIMIT 1`,
+		`SELECT id, name FROM gcd_creator_name_detail LIMIT 1`,
+	); err != nil {
 		db.Close()
 		return nil, err
 	}
-	return &DB{db: db}, nil
+	return db, nil
 }
 
-func (d *DB) Close() error { return d.db.Close() }
+// Reopen reads the file that is at the path now. What was open stays in use when that
+// can't be, and stays open a while for what is still reading it.
+func (d *DB) Reopen() error {
+	db, err := open(d.path)
+	if err != nil {
+		return err
+	}
+	was := d.now.Swap(db)
+	time.AfterFunc(time.Minute, func() { was.Close() })
+	return nil
+}
+
+func (d *DB) Close() error { return d.now.Load().Close() }
 
 // AllSeries returns every in-scope series as a localcv.Volume: id, name,
 // start year, publisher and issue count. The runner indexes it by canonical
 // name once per run.
 func (d *DB) AllSeries() ([]localcv.Volume, error) {
-	rows, err := d.db.Query(`
+	rows, err := d.now.Load().Query(`
 		SELECT s.id, s.name, s.year_began, COALESCE(p.name, ''), s.issue_count
 		  FROM gcd_series s
 		  LEFT JOIN gcd_publisher p ON p.id = s.publisher_id
@@ -75,7 +108,7 @@ func (d *DB) AllSeries() ([]localcv.Volume, error) {
 func (d *DB) SeriesByID(id int64) (*localcv.Volume, error) {
 	var v localcv.Volume
 	var year int
-	err := d.db.QueryRow(`
+	err := d.now.Load().QueryRow(`
 		SELECT s.id, s.name, s.year_began, COALESCE(p.name, ''), s.issue_count
 		  FROM gcd_series s
 		  LEFT JOIN gcd_publisher p ON p.id = s.publisher_id
@@ -151,7 +184,7 @@ func ParseCharacters(raw string) []string {
 
 // IssuesBySeries lists a series' base issues in publication order.
 func (d *DB) IssuesBySeries(seriesID int64) ([]localcv.Issue, error) {
-	rows, err := d.db.Query(issueSelect+` WHERE i.series_id = ? AND `+issueScope+` ORDER BY i.sort_code`, seriesID)
+	rows, err := d.now.Load().Query(issueSelect+` WHERE i.series_id = ? AND `+issueScope+` ORDER BY i.sort_code`, seriesID)
 	if err != nil {
 		return nil, err
 	}
@@ -170,14 +203,14 @@ func (d *DB) IssuesBySeries(seriesID int64) ([]localcv.Issue, error) {
 // IssueByID resolves one base issue plus its typed credits, deduped by
 // (name, role) in first-seen order. Variant rows return ErrNotFound.
 func (d *DB) IssueByID(id int64) (*localcv.Issue, []store.Creator, error) {
-	iss, err := scanIssue(d.db.QueryRow(issueSelect+` WHERE i.id = ? AND `+issueScope, id))
+	iss, err := scanIssue(d.now.Load().QueryRow(issueSelect+` WHERE i.id = ? AND `+issueScope, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, nil, err
 	}
-	rows, err := d.db.Query(`
+	rows, err := d.now.Load().Query(`
 		SELECT ct.name, cnd.name
 		  FROM gcd_story st
 		  JOIN gcd_story_credit sc ON sc.story_id = st.id AND sc.deleted = 0

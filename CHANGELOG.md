@@ -4,6 +4,9 @@
 
 ### New
 
+- **Names and titles without a ComicVine key.** Choose the Grand Comics Database's file,
+  free from comics.org, as the matching data, and LCS finds your series in it by name,
+  year and number. Nothing is asked online.
 - **A welcome page instead of a password box.** Someone who opens LCS's address in a
   browser reads which app to get and how to connect it. It tells nothing of your library.
   Sign In on it goes to the page you know.

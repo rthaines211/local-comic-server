@@ -285,15 +285,15 @@ func main() {
 	}
 	var matchRunner *match.Runner
 	var dataFile admin.DataFile
-	if cfg.LocalCVDBPath != "" {
+	if path := data.path(); path != "" {
 		var err error
 		matchRunner, err = data.open()
-		dataFile = admin.DataFileFrom(cfg.LocalCVDBPath, err)
+		dataFile = admin.DataFileFrom(path, err)
 		if err != nil {
-			log.Printf("match: disabled for now (opening %s: %v)", cfg.LocalCVDBPath, err)
+			log.Printf("match: disabled for now (opening %s: %v)", path, err)
 		}
 	} else {
-		log.Printf("match: disabled (localcv_db_path not set)")
+		log.Printf("match: disabled (no localcv_db_path or gcd_db_path)")
 	}
 
 	if cvClient != nil {
