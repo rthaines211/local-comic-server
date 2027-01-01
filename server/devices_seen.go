@@ -15,8 +15,8 @@ import (
 // RequireAuth, so only authenticated requests are recorded.
 func (s *Server) recordDevice(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// kosyncPublic routes pass RequireAuth without credentials.
-		if s.Store != nil && r.Method != http.MethodOptions && r.URL.Path != "/healthz" && !kosyncPublic(r) {
+		// kosyncPublic routes and /connect pass RequireAuth without credentials.
+		if s.Store != nil && r.Method != http.MethodOptions && r.URL.Path != "/healthz" && r.URL.Path != connectPath && !kosyncPublic(r) {
 			s.touchSeen(r)
 		}
 		next.ServeHTTP(w, r)

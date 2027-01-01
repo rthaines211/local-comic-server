@@ -189,7 +189,7 @@ func (s *Server) minding(places func(*http.Request) []string, h http.HandlerFunc
 			defer func() {
 				p := recover()
 				if p != nil && p != http.ErrAbortHandler {
-					log.Printf("panic answering %s: %v\n%s", r.URL.Path, p, debug.Stack())
+					log.Printf("panic answering %s: %v\n%s", namedBy(r.Pattern, r), p, debug.Stack())
 					p = http.ErrAbortHandler
 				}
 				ended <- p
@@ -224,7 +224,7 @@ func (s *Server) minding(places func(*http.Request) []string, h http.HandlerFunc
 			if !s.stuckNow(places(r), mw.begun) || !mw.giveUp() {
 				continue
 			}
-			log.Printf("drives: %s: %v", r.URL.Path, errDriveStuck)
+			log.Printf("drives: %s: %v", namedBy(r.Pattern, r), errDriveStuck)
 			writeStuck(w)
 			return
 		}

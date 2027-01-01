@@ -18,6 +18,8 @@ type Store struct {
 	damage  atomic.Pointer[Notice]            // found by checkLibrary
 	reads   atomic.Pointer[string]            // the language of SetReads
 
+	elsewhere elsewhere // the copies on another disk
+
 	damageDay string // when it was, for KeepNightlyCopies alone
 }
 

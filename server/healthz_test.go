@@ -60,7 +60,7 @@ func TestHealthzReportsVersion(t *testing.T) {
 	rec := httptest.NewRecorder()
 	srv.HandleHealthz(rec, httptest.NewRequest("GET", "/healthz", nil))
 	body := rec.Body.String()
-	if !strings.HasPrefix(body, "ok\n") || !strings.Contains(body, "version: ") || !strings.Contains(body, "capabilities: nested_series, sources, multi_root, admin_api, events, page_manifest, page_thumbnails, devices_seen, search, device_keys, library_events") {
+	if !strings.HasPrefix(body, "ok\n") || !strings.Contains(body, "version: ") || !strings.Contains(body, "capabilities: nested_series, sources, multi_root, admin_api, events, page_manifest, page_thumbnails, devices_seen, search, device_keys, connect_code, library_events") {
 		t.Fatalf("unexpected body: %q", body)
 	}
 }

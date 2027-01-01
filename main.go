@@ -168,6 +168,7 @@ func main() {
 		stop(reasonLibrary, "failed to open database", err)
 	}
 	defer db.Close()
+	db.KeepCopiesIn(cfg.BackupDir)
 	go db.KeepNightlyCopies(cfg.DBPath)
 	if len(bookmarks)+len(offline) == 0 {
 		foldersAfterDamage(cfg, db)

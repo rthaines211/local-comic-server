@@ -11,6 +11,10 @@ iPhone, sign in to the same tailnet, and add the server's tailnet address
 (`http://<tailscale-name>:8081`) in SpinRack. Nothing is exposed to the internet,
 and the traffic is encrypted.
 
+Nothing to type: open LCS's page at that same address, sign in, and press **Show the
+code**. SpinRack scans it. Tailscale has to be on, on both, each time you read away
+from home.
+
 ## Option 2: Reverse proxy with TLS
 
 Put a proxy with a real certificate in front of LCS and expose only that.

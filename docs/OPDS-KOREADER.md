@@ -58,18 +58,33 @@ Reader. To run it, see `server/testdata/opds/fetch.sh`. Making an app of your ow
 
 ### Setting up clients
 
-- **KOReader**: Search → OPDS catalog → `+`. URL
-  `https://<host>/opds/`, any username, your LCS password. Tap an issue to
-  download it, or long-press → "Stream" to read pages without downloading.
+- **KOReader**: Search (the magnifying glass) → OPDS catalog → ☰ at the top left →
+  Add catalog. URL `http://<host>:8081/opds/`, any username, your LCS password. Tap an
+  issue, then **CBZ** to download it or **Page stream** to read without downloading.
+  Only a downloaded comic keeps its place in SpinRack: KOReader sends none while it
+  streams.
 - **Panels / Chunky** (iPad): add an OPDS server with the same URL and
   credentials. Both use the PSE stream link for page streaming.
 
 ## KOReader sync
 
-In KOReader: Tools → Progress sync → Custom sync server →
-`https://<host>/kosync`. Then **Login** with any username and your LCS
-password (or API key). **Register** also works with the right password; a
-wrong one is refused, since there's only one user.
+Open a comic in KOReader, tap the top of the page, and go to Tools (the crossed
+tools) → Progress sync:
+
+1. **Custom sync server**: `http://<host>:8081/kosync`. KOReader fills in `https://`:
+   take the `s` out, unless you have a proxy with https.
+2. **Register / Login**: any username, your LCS password, then Login. Register works
+   too. A wrong password is refused.
+3. **Automatically keep documents in sync**: turn it on. Without it you have to press
+   Push progress yourself.
+
+Your place goes to LCS when you close the comic, and SpinRack has it at its next sync.
+Read on in SpinRack, and KOReader asks "Sync to latest location?" when you open the
+comic again.
+
+Checked on January 1, 2027 with KOReader 2026.07.1 for desktop, on Linux: adding the
+catalog, downloading, streaming, the place from KOReader in what SpinRack syncs, and
+SpinRack's place in KOReader.
 
 | Endpoint | |
 |---|---|

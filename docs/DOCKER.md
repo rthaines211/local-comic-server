@@ -45,7 +45,8 @@ docker compose exec gutter gutter -config /data/config.yaml -backup /data/my-lib
 ```
 
 It also works during a scan. Copy `my-library.db` from the data folder to another
-disk. [Backups](CONFIG.md#backups) says what is in it and how to go back to it.
+disk, or have LCS do that each night: [Copies on another
+disk](CONFIG.md#copies-on-another-disk). [Backups](CONFIG.md#backups) says what is in it and how to go back to it.
 
 ## Update
 

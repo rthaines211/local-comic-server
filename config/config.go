@@ -24,8 +24,10 @@ type Config struct {
 	ScanQuietHours  string  `yaml:"scan_quiet_hours,omitempty"`
 	CBRCacheMaxGB   float64 `yaml:"cbr_cache_max_gb,omitempty"`
 	ReadingCopiesGB float64 `yaml:"reading_copies_max_gb"`
-	ComicVineAPIKey string  `yaml:"comicvine_api_key,omitempty"`
-	LocalCVDBPath   string  `yaml:"localcv_db_path,omitempty"`
+	// BackupDir is a folder on another disk that gets the nightly copies too.
+	BackupDir       string `yaml:"backup_dir,omitempty"`
+	ComicVineAPIKey string `yaml:"comicvine_api_key,omitempty"`
+	LocalCVDBPath   string `yaml:"localcv_db_path,omitempty"`
 	// GCDDBPath is the offline Grand Comics Database dump, read-only. Unset
 	// disables the GCD fallback pass and GCD results in the console search.
 	GCDDBPath string `yaml:"gcd_db_path,omitempty"`
@@ -169,6 +171,7 @@ func Load(path string) (*Config, error) {
 		"GUTTER_METRON_PASS":          func(c *Config) *string { return &c.MetronPass },
 		"GUTTER_SCAN_INTERVAL":        func(c *Config) *string { return &c.ScanInterval },
 		"GUTTER_SCAN_QUIET_HOURS":     func(c *Config) *string { return &c.ScanQuietHours },
+		"GUTTER_BACKUP_DIR":           func(c *Config) *string { return &c.BackupDir },
 		"GUTTER_MYLAR_URL":            func(c *Config) *string { return &c.MylarURL },
 		"GUTTER_PUSH_REGISTER_SECRET": func(c *Config) *string { return &c.Push.RegisterSecret },
 	} {
@@ -323,6 +326,15 @@ func (c *Config) SetReadingLanguage(code string) error {
 	c.mu.Lock()
 	c.ReadingLanguage = code
 	delete(c.fileVals, "GUTTER_READING_LANGUAGE") // as SetScanInterval
+	c.mu.Unlock()
+	return c.Save()
+}
+
+// SetBackupDir saves which other folder gets the nightly copies; "" for none.
+func (c *Config) SetBackupDir(dir string) error {
+	c.mu.Lock()
+	c.BackupDir = dir
+	delete(c.fileVals, "GUTTER_BACKUP_DIR") // as SetScanInterval
 	c.mu.Unlock()
 	return c.Save()
 }

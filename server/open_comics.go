@@ -27,6 +27,7 @@ type cachedArchive struct {
 	stamp  string         // fileStamp when it was opened
 	reader archive.Reader // replaced under mu when a page can't be read
 	mu     sync.RWMutex   // held for reading while the reader is used
+	ahead  pagesAhead
 
 	// Under archiveMu.
 	users   int
@@ -205,6 +206,7 @@ func (c *cachedArchive) release() {
 func (c *cachedArchive) dropLocked() {
 	delete(archiveCache, c.path)
 	c.dropped = true
+	c.ahead.close()
 	if c.timer != nil {
 		c.timer.Stop()
 	}

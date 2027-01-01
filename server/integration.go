@@ -80,7 +80,33 @@ func (s *Server) HandleFileMove(w http.ResponseWriter, r *http.Request) {
 
 // noteComicServed records per-comic serve time for the enrichment app's
 // active-file check. Called alongside notePageServed.
-func (s *Server) noteComicServed(id string) { s.servedComics.Store(id, time.Now().UnixNano()) }
+func (s *Server) noteComicServed(id string) {
+	s.servedComics.Store(id, time.Now().UnixNano())
+	if s.forgetting.CompareAndSwap(false, true) {
+		time.AfterFunc(servedFor, s.forgetServed)
+	}
+}
+
+// forgetServed drops the comics nobody reads any more: a list of all that was
+// read since the start would hold what was read privately.
+func (s *Server) forgetServed() {
+	left := false
+	s.servedComics.Range(func(id, v any) bool {
+		if time.Since(time.Unix(0, v.(int64))) < servedFor {
+			left = true
+		} else {
+			s.servedComics.CompareAndDelete(id, v)
+		}
+		return true
+	})
+	s.forgetting.Store(false)
+	if left && s.forgetting.CompareAndSwap(false, true) {
+		time.AfterFunc(time.Minute, s.forgetServed)
+	}
+}
+
+// servedFor is how long after its last page a comic counts as being read.
+const servedFor = 5 * time.Minute
 
 // HandleFileState implements the enrichment app's pre-write check: is a
 // comic actively being read right now? Active = served (page or download)
@@ -93,7 +119,7 @@ func (s *Server) HandleFileState(w http.ResponseWriter, r *http.Request) {
 		if v, ok := s.servedComics.Load(pathToID(rel)); ok {
 			last := v.(int64)
 			resp["last_accessed_at"] = last / 1e9
-			resp["active"] = time.Since(time.Unix(0, last)) < 5*time.Minute
+			resp["active"] = time.Since(time.Unix(0, last)) < servedFor
 		}
 	}
 	w.Header().Set("Content-Type", "application/json")

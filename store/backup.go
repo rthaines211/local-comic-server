@@ -112,13 +112,26 @@ const nightlyHour = 3
 // program runs.
 func (s *Store) KeepNightlyCopies(dbPath string) {
 	s.mendIndexes(dbPath)
+	var asked chan struct{} // someone chose another disk, and waits to see it work
 	for {
-		if path, err := s.copyTonight(dbPath, time.Now()); err != nil {
+		now := time.Now()
+		if asked != nil && newestNightly(dbPath) == "" {
+			now = time.Date(now.Year(), now.Month(), now.Day(), nightlyHour, 0, 0, 0, now.Location())
+		}
+		if path, err := s.copyTonight(dbPath, now); err != nil {
 			log.Printf("store: WARNING: tonight's copy of the library could not be made: %v", err)
 		} else if path != "" {
 			log.Printf("store: copied the library to %s", path)
 		}
-		time.Sleep(time.Hour) // a clock that stops while the Mac sleeps only makes it later
+		s.copyElsewhere(dbPath)
+		if asked != nil {
+			close(asked)
+		}
+		select {
+		case <-time.After(time.Hour): // a clock that stops while the Mac sleeps only makes it later
+			asked = nil
+		case asked = <-s.askElsewhere():
+		}
 	}
 }
 

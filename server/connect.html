@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Connect to LCS</title>
+<style>
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #14151a; color: #e8e8ec; font: 17px/1.5 -apple-system, system-ui, sans-serif; }
+  main { width: min(92vw, 480px); box-sizing: border-box; background: #1c1d24; border: 1px solid #2c2e38; border-radius: 12px; padding: 28px; }
+  h1 { margin: 0 0 8px; font-size: 22px; }
+  p { margin: 8px 0; }
+  label { display: block; margin-top: 18px; color: #a9abb8; font-size: 14px; }
+  input { box-sizing: border-box; width: 100%; margin: 4px 0; padding: 10px 12px; border: 1px solid #6b6e7e; border-radius: 8px; background: #101116; color: inherit; font: inherit; }
+  #code { font-size: 32px; letter-spacing: .2em; font-variant-numeric: tabular-nums; }
+  button { margin-top: 12px; padding: 10px 18px; border: 0; border-radius: 8px; background: #9db4ff; color: #14151a; font: inherit; font-weight: 600; cursor: pointer; }
+  button:disabled { opacity: .5; }
+  ol { margin: 8px 0; padding-left: 22px; }
+  li { margin: 10px 0; }
+  .field { display: flex; gap: 8px; align-items: center; }
+  .field input { font-size: 15px; }
+  .field button { margin: 0; flex: none; }
+  #said { min-height: 1.5em; color: #ffc46b; }
+  [hidden] { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <form id="ask" novalidate>
+    <h1>Connect to LCS</h1>
+    <p>Type the six digits that LCS shows. They stand in for the password.</p>
+    <label for="code">Six digits</label>
+    <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" autofocus>
+    <p id="said" role="alert"></p>
+    <button>Connect</button>
+  </form>
+  <section id="in" hidden>
+    <h1 tabindex="-1" id="done">You’re in. Now open SpinRack.</h1>
+    <ol>
+      <li>Add a server and choose LCS.</li>
+      <li>Type or paste the address:
+        <div class="field"><input id="address" readonly aria-label="Address"><button data-copy="address">Copy</button></div></li>
+      <li>When it asks for the password, paste this key:
+        <div class="field"><input id="key" readonly aria-label="Key"><button data-copy="key">Copy</button></div></li>
+    </ol>
+    <p>The key is for this device alone. Use it within 15 minutes.</p>
+  </section>
+</main>
+<script>
+  const $ = id => document.getElementById(id);
+  $('ask').onsubmit = async e => {
+    e.preventDefault();
+    const button = document.querySelector('#ask button');
+    button.disabled = true;
+    $('said').textContent = '';
+    try {
+      const r = await fetch('/connect', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: $('code').value }) });
+      const said = await r.json();
+      if (r.ok) {
+        $('address').value = location.origin;
+        $('key').value = said.key;
+        $('ask').hidden = true;
+        $('in').hidden = false;
+        $('done').focus();
+        return;
+      }
+      $('said').textContent = said.error;
+      $('code').select();
+    } catch (err) {
+      $('said').textContent = "LCS didn’t answer. Check that it is running, then try again.";
+    }
+    button.disabled = false;
+  };
+  // Not navigator.clipboard: browsers keep that from a plain http page.
+  for (const b of document.querySelectorAll('[data-copy]')) b.onclick = () => {
+    const from = $(b.dataset.copy);
+    from.focus();
+    from.setSelectionRange(0, from.value.length);
+    const ok = document.execCommand('copy');
+    b.textContent = ok ? 'Copied' : 'Hold to copy';
+  };
+</script>
+</body>
+</html>

@@ -78,7 +78,17 @@ func (s *Server) HandleStatusPage(w http.ResponseWriter, r *http.Request) {
 		"Local":      local,
 		"Container":  inContainer(),
 		"Port":       port,
+		"CanConnect": s.AuthOff || s.deviceKeys != nil && !isGuest(r) && r.Context().Value(byKey{}) == nil,
+		"Digits":     !s.AuthOff,
+		"First":      firstOf(urls),
 	})
+}
+
+func firstOf(urls []string) string {
+	if len(urls) == 0 {
+		return ""
+	}
+	return urls[0]
 }
 
 // onlyThisComputer says a host name means the computer it is typed on, so an

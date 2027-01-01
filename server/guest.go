@@ -23,6 +23,7 @@ func isGuest(r *http.Request) bool { return r.Context().Value(guestKey{}) != nil
 var guestReads = []string{
 	"GET /{$}",
 	"GET /healthz",
+	"GET /connect",
 	"GET /sources",
 	"GET /browse",
 	"GET /search",
