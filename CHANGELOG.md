@@ -4,6 +4,11 @@
 
 ### New
 
+- **Find Chapters works in LCS, the Mac app.** It reads the pages with the Mac's own text
+  reader, so there is nothing to install. It also finds headings such as "Chapter Two" and
+  "Part 3", and not only a series' name with a number.
+- **See what differs between two copies of your library.** `scripts/compare-libraries.sh`
+  names every series that is in one and not in the other, and where its comics went.
 - **Names and titles without a ComicVine key.** Choose the Grand Comics Database's file,
   free from comics.org, as the matching data, and LCS finds your series in it by name,
   year and number. Nothing is asked online.

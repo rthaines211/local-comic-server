@@ -131,18 +131,25 @@ func downscaleForOCR(r io.Reader) io.Reader {
 	if err != nil || cfg.Width <= ocrMaxWidth {
 		return bytes.NewReader(raw) // unknown format or already small → raw
 	}
-	var buf bytes.Buffer
-	if err := archive.WithPicture(raw, func(src image.Image) error {
-		b := src.Bounds()
-		h := b.Dy() * ocrMaxWidth / b.Dx()
-		if h < 1 {
-			h = 1
-		}
-		dst := image.NewRGBA(image.Rect(0, 0, ocrMaxWidth, h))
-		draw.CatmullRom.Scale(dst, dst.Bounds(), src, b, draw.Over, nil)
-		return png.Encode(&buf, dst)
-	}); err != nil {
+	small, err := pngForOCR(raw)
+	if err != nil {
 		return bytes.NewReader(raw)
 	}
-	return &buf
+	return bytes.NewReader(small)
+}
+
+// pngForOCR is a page as a PNG no wider than ocrMaxWidth, whatever kind of picture it is.
+func pngForOCR(raw []byte) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := png.Encoder{CompressionLevel: png.BestSpeed} // it lives for a second
+	err := archive.WithPicture(raw, func(src image.Image) error {
+		b := src.Bounds()
+		if b.Dx() <= ocrMaxWidth {
+			return enc.Encode(&buf, src)
+		}
+		dst := image.NewRGBA(image.Rect(0, 0, ocrMaxWidth, max(1, b.Dy()*ocrMaxWidth/b.Dx())))
+		draw.CatmullRom.Scale(dst, dst.Bounds(), src, b, draw.Over, nil)
+		return enc.Encode(&buf, dst)
+	})
+	return buf.Bytes(), err
 }

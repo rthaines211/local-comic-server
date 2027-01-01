@@ -109,7 +109,7 @@ func NewServer(comicDirs []string, store *store.Store, lru *cache.LRU) *Server {
 		Cache:     lru,
 		guesses:   newGuessGuard(),
 		ocrRunner: func(_ int, img io.Reader) (string, error) {
-			return ocr.RunTesseract(img)
+			return ocr.ReadPage(img)
 		},
 	}
 	s.guesses.note = s.noteWrong
