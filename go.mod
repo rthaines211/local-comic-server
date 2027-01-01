@@ -6,7 +6,7 @@ require (
 	github.com/gen2brain/go-unarr v0.2.4
 	github.com/hanwen/go-fuse/v2 v2.12.1
 	github.com/klippa-app/go-pdfium v1.22.0
-	github.com/mattn/go-sqlite3 v1.14.42
+	github.com/mattn/go-sqlite3 v1.14.55
 	github.com/modelcontextprotocol/go-sdk v1.8.0
 	github.com/nwaples/rardecode/v2 v2.4.7
 	github.com/tetratelabs/wazero v1.12.0

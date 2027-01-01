@@ -86,6 +86,7 @@ var RouteRegistry = []RouteInfo{
 	{"GET", "/stats/summary", "Stats", "Get reading stats summary"},
 	{"GET", "/stats/history", "Stats", "Get daily reading history"},
 	{"GET", "/stats/year", "Stats", "One year of reading: comics finished, pages, time, busiest day, and the top series and writers (?year=2026)"},
+	{"GET", "/stats/table", "Stats", "The whole reading history as a spreadsheet (.xlsx)"},
 	{"GET", "/enrichment/status", "Enrichment", "Get enrichment worker status"},
 	{"GET", "/enrichment/pending", "Enrichment", "List pending enrichment matches"},
 	{"POST", "/enrichment/{id}/match", "Enrichment", "Confirm an enrichment match"},

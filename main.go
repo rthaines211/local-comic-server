@@ -394,6 +394,7 @@ func main() {
 	}
 	adm.WatchDataFile(admin.DataOpener{Open: data.open, Reopen: data.reopen})
 	covers := server.StartCoverKeeper(srv, scanState.IsScanning)
+	server.KeepSwept(srv, func() []string { return db.WithAliases(cfg.Snapshot().ComicDirs) }, scanState.IsScanning)
 	var again *server.FollowUp
 	// afterLock scans the library, or only the series id, or only one comics
 	// folder. The caller has scanMu.

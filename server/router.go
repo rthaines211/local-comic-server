@@ -191,6 +191,7 @@ func (s *Server) routes() []route {
 		{"GET /library/hidden", s.HandleListHidden},
 		{"GET /library/missing", s.HandleMissingDetails},
 		{"GET /library/table", s.HandleLibraryTable},
+		{"GET /stats/table", s.HandleHistoryTable},
 		{"POST /series/metadata", s.HandlePatchManySeries},
 		{"GET /comics/{id}/people", s.HandleComicPeople},
 		{"PUT /library/hidden", s.HandleSetHidden},
