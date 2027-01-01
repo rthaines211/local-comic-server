@@ -82,6 +82,11 @@ func (s *Server) syncExtras(resp *SyncResponse, r *http.Request, with []string, 
 		}
 	}
 	if slices.Contains(with, "reading") && !isGuest(r) { // the owner's too
+		since := since
+		// An app that asks for this for the first time has the rest already.
+		if n, err := strconv.ParseInt(r.URL.Query().Get("reading_since"), 10, 64); err == nil && n >= 0 {
+			since = n
+		}
 		var err error
 		if resp.SeriesReading, err = s.Store.SeriesReadersSince(since); err != nil {
 			return err

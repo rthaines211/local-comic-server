@@ -40,7 +40,7 @@ func scanFailure(err error) string {
 	var root *rootError
 	switch {
 	case errors.As(err, &root) && errors.Is(err, fs.ErrPermission):
-		return fmt.Sprintf("LCS isn't allowed to read %s. Your comics stay listed.", root.root)
+		return fmt.Sprintf("LCS isn't allowed to read %s. Give it permission to read that folder, then scan again. Your comics stay listed.", root.root)
 	case errors.As(err, &root) && errors.Is(err, errDriveLost):
 		return fmt.Sprintf("%s stopped answering. Check that its drive or share is connected, then scan again. Your comics stay listed.", root.root)
 	case errors.As(err, &root):
@@ -52,5 +52,5 @@ func scanFailure(err error) string {
 	case store.IsDiskFull(err):
 		return "The disk with LCS's library file is full. Make some room, then scan again."
 	}
-	return fmt.Sprintf("LCS couldn't use its library file (%v).", err)
+	return fmt.Sprintf("LCS couldn't use its library file (%v). Start LCS again, then scan again.", err)
 }

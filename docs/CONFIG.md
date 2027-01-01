@@ -857,3 +857,10 @@ files aren't touched, and neither are reading places, matches, collections and q
 with `false` all of it is back. `GET /library/hidden` is the one list that has them.
 Annuals go with the series they are shown in. A hidden series is still scanned, and
 stays hidden when its folder gets another name.
+
+## Editing details from a device that was offline
+
+`PATCH /series/{id}/metadata` and `PATCH /comics/{id}/metadata` take `edited_at`, when
+the details were typed, in milliseconds since 1970. A field typed later somewhere else
+keeps its value, and the answer names it: `{"kept_newer": ["title"]}`. Without
+`edited_at`, as from older apps, the edit counts as typed now.

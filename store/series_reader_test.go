@@ -15,7 +15,7 @@ func TestSeriesReaderJoinedAndSplit(t *testing.T) {
 	}
 	defer s.Close()
 	for _, q := range []string{
-		`INSERT INTO series (id, name, folder_path, cover_path) VALUES ('a', 'A', '/c/A', ''), ('b', 'B', '/c/B', '')`,
+		`INSERT INTO series (id, name, folder_path, cover_path, writer, penciller, publisher, year) VALUES ('a', 'A', '/c/A', '', '', '', '', 0), ('b', 'B', '/c/B', '', '', '', '', 0)`,
 		`INSERT INTO issues (id, series_id, filename, number) VALUES ('a1', 'a', 'a1.cbz', '1'), ('b1', 'b', 'b1.cbz', '1')`,
 	} {
 		if _, err := s.db.Exec(q); err != nil {

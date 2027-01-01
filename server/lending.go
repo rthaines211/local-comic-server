@@ -254,6 +254,7 @@ func lentSync(resp *SyncResponse, l *lentSet) {
 	resp.PublisherNames = publishers
 	resp.Queues, resp.QueueIDs = []QueueResponse{}, []string{}
 	resp.Arcs, resp.ArcIDs = []ArcResponse{}, []string{} // they run through other series
+	resp.SeriesReading, resp.Ratings = nil, nil          // how the owner reads
 	if m := resp.Moved; m != nil {
 		for was, now := range m.Comics {
 			if !comics[now] {

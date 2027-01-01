@@ -24,28 +24,11 @@ func (s *Server) HandleStatusPage(w http.ResponseWriter, r *http.Request) {
 	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
 		scheme = "https"
 	}
-	var snap admin.ScanSnapshot
-	match := false
-	var dirs []string
-	if s.Admin != nil {
-		dirs = s.chosenDirs()
-		if s.Admin.ScanState != nil {
-			snap = s.Admin.ScanState.Snapshot()
-		}
-		match = s.Admin.MatchesFromFile()
-	}
-	count, tucked := 0, 0
 	var notices []store.Notice
-	if s.Store != nil {
-		if !isGuest(r) {
-			notices, _ = s.Store.Notices()
-		}
-		count, _ = s.Store.SeriesCount()
-		tucked, _ = s.Store.TuckedAnnuals()
+	if s.Store != nil && !isGuest(r) {
+		notices, _ = s.Store.Notices()
 	}
-	if l := lentTo(r); l != nil {
-		count, tucked, snap, match, dirs = len(l.series), 0, admin.ScanSnapshot{}, false, nil
-	}
+	now := s.statusStates(r)
 	port := "80"
 	host := r.Host
 	if h, p, err := net.SplitHostPort(r.Host); err == nil {
@@ -72,16 +55,9 @@ func (s *Server) HandleStatusPage(w http.ResponseWriter, r *http.Request) {
 		"Version":    admin.Version,
 		"Source":     source,
 		"Exact":      exact,
-		"Scanning":   snap.IsScanning,
-		"Scanned":    snap.Scanned,
-		"Total":      snap.Total,
-		"Count":      count,
-		"Tucked":     tucked,
-		"Failure":    snap.LastScanError,
-		"Unreadable": snap.UnreadableFolders,
+		"Now":        now[0],
+		"More":       now[1:],
 		"Notices":    notices,
-		"Dirs":       strings.Join(dirs, ", "),
-		"Match":      match,
 		"URLs":       urls,
 		"Local":      local,
 		"Container":  inContainer(),
