@@ -112,7 +112,7 @@ func copyToZip(w io.Writer, srcPath, note string) (pages []string, err error) {
 			info = b.Bytes()
 			return nil
 		}
-		is := strings.TrimPrefix(path.Clean("/"+strings.ReplaceAll(name, `\`, "/")), "/")
+		is := nameInZip(name)
 		if is == "" {
 			return fmt.Errorf("a file without a name: %q", name)
 		}
@@ -148,6 +148,11 @@ func copyToZip(w io.Writer, srcPath, note string) (pages []string, err error) {
 		pages = append(pages, p.is)
 	}
 	return pages, zw.Close()
+}
+
+// nameInZip is the name that a file of another archive gets in the zip.
+func nameInZip(name string) string {
+	return strings.TrimPrefix(path.Clean("/"+strings.ReplaceAll(name, `\`, "/")), "/")
 }
 
 // checkConverted reads the whole zip back, which checks every file's checksum,
