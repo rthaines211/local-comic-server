@@ -412,13 +412,13 @@ func scanFolders(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		if oneRoot != "" && root != oneRoot { // left alone, as if its drive were away
 			partial = true
 			skipped = append(skipped, root)
-			walk.away = append(walk.away, root)
+			walk.away = append(walk.away, root, wasAt(root))
 			usable--
 			continue
 		}
 		if store.RootOffline(root) {
 			skip(root, errRootOffline) // never opened; its series are left alone
-			walk.away = append(walk.away, root)
+			walk.away = append(walk.away, root, wasAt(root))
 			usable--
 			continue
 		}
@@ -438,12 +438,13 @@ func scanFolders(comicDirs []string, st *store.Store, coverDir string, ss *admin
 			// that macOS doesn't let us in. Its series are left alone, and the
 			// other folders are scanned.
 			skip(root, err)
-			walk.away = append(walk.away, root)
+			walk.away = append(walk.away, root, wasAt(root))
 			usable--
 			rootErr = &rootError{root, err}
 			continue
 		}
 		walk.roots = append(walk.roots, resolved)
+		rootsReally.Store(root, resolved)
 		dev, ok := checkRootDevice(st, root)
 		if !ok || dev != devBefore { // then what was read may be of neither
 			skip(root, errRootMoved)

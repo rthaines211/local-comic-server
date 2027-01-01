@@ -160,7 +160,9 @@ func TestManyCoversLeaveNoComicOpen(t *testing.T) {
 		case <-done:
 			busy = false
 		case <-time.After(2 * time.Millisecond):
-			most = max(most, openIn(t, root))
+			if runtime.GOOS == "linux" { // openIn skips elsewhere: not with covers still asked for
+				most = max(most, openIn(t, root))
+			}
 		}
 	}
 	// A file being closed while the next one opens counts too.
