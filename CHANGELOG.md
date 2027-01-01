@@ -677,6 +677,9 @@
 
 ### Fixed
 
+- **A folder called "New" goes by its comics, also when they change.** When its
+  comics got their series' name at the very moment LCS was asking ComicVine, LCS
+  could still match the folder to a series called "New".
 - **Docker no longer calls a working server broken** when it has another port than 8081
   in `config.yaml`. Its health check now asks on the port the server really has.
 - **The Homebrew and CasaOS listings are at 0.2.0.** They were still at 0.1.0.
