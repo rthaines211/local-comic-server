@@ -32,6 +32,8 @@ func (a *Admin) registerAdminAPI(mux *http.ServeMux) {
 	mux.HandleFunc("POST /admin/writeback/enqueue", a.apiWritebackEnqueue)
 	mux.HandleFunc("GET /admin/scan/schedule", a.apiScheduleGet)
 	mux.HandleFunc("PUT /admin/scan/schedule", a.apiScheduleSet)
+	mux.HandleFunc("GET /admin/language", a.apiLanguageGet)
+	mux.HandleFunc("PUT /admin/language", a.apiLanguageSet)
 	mux.HandleFunc("DELETE /admin/notices/{id}", a.apiNoticeSeen)
 	mux.HandleFunc("GET /admin/dirs", a.apiDirsList)
 	mux.HandleFunc("POST /admin/dirs", a.apiDirsAdd)

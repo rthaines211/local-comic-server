@@ -175,6 +175,11 @@ func (w *Worker) matchBooks(s *store.Series) (did bool, err error) {
 	if err != nil || len(books) == 0 {
 		return false, err
 	}
+	comics, err := w.Store.ListIssues(s.ID)
+	if err != nil {
+		return false, err
+	}
+	language := EditionOf(w.Store, s, comics)
 	type found struct {
 		volume comicvine.Volume
 		issue  comicvine.Issue
@@ -196,6 +201,9 @@ func (w *Worker) matchBooks(s *store.Series) (did bool, err error) {
 		v, ok := theBook(b, vols)
 		if numbered {
 			v, ok = booksOf(Wanted{Name: b.title, Year: b.year, Issues: len(b.issues), Collected: true}, vols)
+		}
+		if len(inLanguage(language, b.title, vols)) > 0 {
+			ok = false // there is an edition in the language of these, so a person says which
 		}
 		if !ok {
 			publishers[""] = true

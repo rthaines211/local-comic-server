@@ -130,6 +130,11 @@ func Match(w Wanted, results []comicvine.Volume) MatchDecision {
 	if len(results) == 0 {
 		return MatchDecision{}
 	}
+	facts := make([]Facts, len(results))
+	for i, v := range results {
+		facts[i] = volumeFacts(v)
+	}
+	w = w.settled(facts)
 	list := append([]comicvine.Volume(nil), results...)
 	Order(w, list, volumeFacts)
 	could := list
@@ -161,7 +166,8 @@ func sure(w Wanted, list []comicvine.Volume) bool {
 		return false
 	}
 	// A French Saga isn't Image's, whose titles it would be given.
-	if w.foreign() && !metadata.ReprintPublisher(list[0].Publisher) {
+	if w.Language != "" && !w.own(list[0].Publisher) ||
+		w.Language == "" && w.foreign() && !metadata.ReprintPublisher(list[0].Publisher) {
 		return false
 	}
 	threshold := autoThresholdWithYear

@@ -54,11 +54,18 @@ func CleanChapterTitle(raw string) string {
 
 // HarvestStructural derives chapter candidates from folder layout and titled
 // filenames over the sorted page-name list. Folder signal takes precedence
-// over filename. Each requires >=2 groups to emit. Returns nil if neither
+// over filenames, and parts of the book in those over titles. Each requires >=2 groups to emit. Returns nil if neither
 // applies.
 func HarvestStructural(pageNames []string) []Candidate {
 	if c := folderCandidates(pageNames); len(c) >= 2 {
 		return c
+	}
+	if chapters := PageNameChapters(pageNames); len(chapters) >= 2 {
+		var out []Candidate
+		for _, c := range chapters {
+			out = append(out, Candidate{Page: c.Page, Title: c.Title, Source: "filename", Confidence: "high"})
+		}
+		return out
 	}
 	if c := filenameCandidates(pageNames); len(c) >= 2 {
 		return c

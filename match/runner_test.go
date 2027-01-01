@@ -1110,7 +1110,8 @@ func fakeMetronServer(t *testing.T, cvVolumeID int, issuesJSON string) *metron.C
 		}
 	}))
 	t.Cleanup(srv.Close)
-	c := metron.New("u", "p", t.TempDir())
+	c := metron.New(metron.Login{User: "u", Pass: "p"}, t.TempDir())
+	c.NoPause()
 	c.BaseURL = srv.URL
 	return c
 }
@@ -1338,7 +1339,8 @@ func TestMetronSeriesFallbackMatchesUnhashedSeries(t *testing.T) {
 		}
 	}))
 	t.Cleanup(srv.Close)
-	mc := metron.New("u", "p", t.TempDir())
+	mc := metron.New(metron.Login{User: "u", Pass: "p"}, t.TempDir())
+	mc.NoPause()
 	mc.BaseURL = srv.URL
 
 	cv := newCVFixture(t, "00000000000000000000000000000001") // dump knows nothing of this book
@@ -1407,7 +1409,8 @@ func TestMetronSeriesFallbackSkipsWithoutCVID(t *testing.T) {
 		}
 	}))
 	t.Cleanup(srv.Close)
-	mc := metron.New("u", "p", t.TempDir())
+	mc := metron.New(metron.Login{User: "u", Pass: "p"}, t.TempDir())
+	mc.NoPause()
 	mc.BaseURL = srv.URL
 
 	cv := newCVFixture(t, "00000000000000000000000000000002")
@@ -1474,7 +1477,8 @@ func TestMetronSeriesFallbackPartialBindDoesNotPromote(t *testing.T) {
 		}
 	}))
 	t.Cleanup(srv.Close)
-	mc := metron.New("u", "p", t.TempDir())
+	mc := metron.New(metron.Login{User: "u", Pass: "p"}, t.TempDir())
+	mc.NoPause()
 	mc.BaseURL = srv.URL
 
 	cv := newCVFixture(t, "00000000000000000000000000000003")

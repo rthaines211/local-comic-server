@@ -211,14 +211,22 @@ func (a *Admin) keepMatched(ctx context.Context) (err error) {
 	if err := a.Store.SetMatchedWith(file.stamp, until); err != nil {
 		return err
 	}
-	return a.applyOnceMore()
+	if err := a.applyOnceMore("whole series from the data file", nil); err != nil {
+		return err
+	}
+	if a.Vine == nil { // a key can still come
+		return nil
+	}
+	return a.applyOnceMore("issues newer than the data file", func(seriesID string) (bool, error) {
+		bare, err := a.Store.MatchedWithoutDetails(seriesID)
+		return len(bare) > 0, err
+	})
 }
 
 // applyOnceMore gives series matched by an older version what it didn't take from
-// the data file: everyone who made them, and the text about the series itself. It
-// writes to no comic.
-func (a *Admin) applyOnceMore() error {
-	const job = "whole series from the data file"
+// the data file or from ComicVine: job is what, and only, unless it's nil, which
+// series lack it. It writes to no comic.
+func (a *Admin) applyOnceMore(job string, only func(seriesID string) (bool, error)) error {
 	if done, err := a.Store.Done(job); err != nil || done {
 		return err
 	}
@@ -240,6 +248,13 @@ func (a *Admin) applyOnceMore() error {
 		}
 		if m.State != store.MatchStateConfirmed || m.DontMatch || m.VolumeID == "" || m.Source != store.SourceComicVine {
 			continue
+		}
+		if only != nil {
+			if lacks, err := only(s.ID); err != nil {
+				return err
+			} else if !lacks {
+				continue
+			}
 		}
 		if err := a.matcher().Apply(s.ID); err != nil {
 			return err

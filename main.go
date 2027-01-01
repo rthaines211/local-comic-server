@@ -28,6 +28,7 @@ import (
 	"github.com/rthaines211/gutter-server/macbridge"
 	"github.com/rthaines211/gutter-server/match"
 	"github.com/rthaines211/gutter-server/mcpserver"
+	"github.com/rthaines211/gutter-server/metadata"
 	"github.com/rthaines211/gutter-server/moves"
 	"github.com/rthaines211/gutter-server/notify"
 	"github.com/rthaines211/gutter-server/push"
@@ -225,6 +226,17 @@ func main() {
 		log.Printf("enrichment: disabled (no GUTTER_COMICVINE_KEY / comicvine_api_key)")
 	}
 
+	if code := strings.ToLower(strings.TrimSpace(cfg.ReadingLanguage)); code == "" || metadata.KnownLanguage(code) {
+		db.SetReads(code)
+	} else {
+		log.Printf("LCS doesn't know the reading_language %q, so it looks for the originals", cfg.ReadingLanguage)
+	}
+
+	metronClient := metronFor(cfg)
+	if metronClient != nil && srv.Enrichment != nil {
+		srv.Enrichment.Metron = metronClient
+	}
+
 	if cfg.MylarURL != "" {
 		arcWorker := arcsync.New(db, cfg.MylarURL)
 		arcWorker.Start()
@@ -247,7 +259,7 @@ func main() {
 	}
 
 	arcs := arcsync.NewCVRebuilder(db, nil)
-	data := matchingData{cfg: cfg, db: db, srv: srv, vine: cvClient, arcs: arcs}
+	data := matchingData{cfg: cfg, db: db, srv: srv, vine: cvClient, metron: metronClient, arcs: arcs}
 	defer data.close()
 	defer arcs.Stop()
 	if cvClient != nil {

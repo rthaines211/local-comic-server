@@ -16,6 +16,7 @@ type Store struct {
 	db      *sql.DB
 	aliases atomic.Pointer[map[string]string] // as read by Aliases
 	damage  atomic.Pointer[Notice]            // found by checkLibrary
+	reads   atomic.Pointer[string]            // the language of SetReads
 
 	damageDay string // when it was, for KeepNightlyCopies alone
 }
