@@ -49,10 +49,12 @@ func TestPageTurnsOnASlowDrive(t *testing.T) {
 		return time.Since(began)
 	}
 	first := page(0)
+	again := []time.Duration{page(0)} // pages the server surely has: what sending one takes here
 	var calm, fast []time.Duration
 	for i := 1; i < 13; i++ {
 		time.Sleep(time.Second)
 		calm = append(calm, page(i))
+		again = append(again, page(i))
 	}
 	for i := 13; i < 40; i++ {
 		time.Sleep(100 * time.Millisecond)
@@ -60,12 +62,15 @@ func TestPageTurnsOnASlowDrive(t *testing.T) {
 	}
 	slices.Sort(calm)
 	slices.Sort(fast)
+	slices.Sort(again)
 	t.Logf("the first page %v; a page a second: half within %v, the slowest %v; fast: half within %v, the slowest %v",
 		first.Round(time.Millisecond), calm[len(calm)/2].Round(time.Millisecond), calm[len(calm)-1].Round(time.Millisecond),
 		fast[len(fast)/2].Round(time.Millisecond), fast[len(fast)-1].Round(time.Millisecond))
-	// A page read from the drive takes about as long as the first. Half leaves room for a busy
-	// machine: with a third, GitHub's once failed at 92 ms against 264.
-	if os.Getenv("LCS_SERVER") == "" && calm[len(calm)/2] > first/2 {
-		t.Errorf("the next page isn't ready: %v, the first took %v", calm[len(calm)/2], first)
+	// What the drive adds to a page, without the sending, which a busy machine makes slow too:
+	// GitHub's once took 120 ms to send a page that was ready.
+	sent := again[len(again)/2]
+	t.Logf("a page it just sent: half within %v", sent.Round(time.Millisecond))
+	if os.Getenv("LCS_SERVER") == "" && calm[len(calm)/2]-sent > (first-sent)/2 {
+		t.Errorf("the next page isn't ready: %v, the first took %v, one it just sent %v", calm[len(calm)/2], first, sent)
 	}
 }
