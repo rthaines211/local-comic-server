@@ -44,6 +44,8 @@ type Server struct {
 	lateCreators atomic.Pointer[creators.Index] // SetCreators
 	ocrRunner    ocr.PageOCR
 	guesses      *guessGuard // wrong passwords, by device
+	deviceKeys   *deviceKeys // UseDeviceKeys
+	look         libraryLook
 	detectOnce   sync.Once
 	detectReg    *detectRegistry
 	remoteOnce   sync.Once
@@ -64,10 +66,12 @@ type Server struct {
 	// lastPageServed is the unix-nano time the reader last served a comic page;
 	// the tagger worker yields while this is recent.
 	lastPageServed atomic.Int64
-	previews       previewGrowth
-	swaps          sync.Map // the comics that noticeSwap is busy with
-	pageCheck      pageCheck
-	twice          twiceCheck
+	// lastPageAway is the same for pages that went to another device than this computer.
+	lastPageAway atomic.Int64
+	previews     previewGrowth
+	swaps        sync.Map // the comics that noticeSwap is busy with
+	pageCheck    pageCheck
+	twice        twiceCheck
 
 	// servedComics maps comic ID -> unix-nano time last served (page or
 	// download), for the enrichment app's active-file check.
@@ -180,6 +184,7 @@ func (s *Server) routes() []route {
 		{"DELETE /library/{id}/cover", s.minding(s.firstOfSeries, s.HandleDeleteSeriesCover)},
 		{"GET /library/why", s.HandleWhyNotListed},
 		{"GET /library/arrived", s.HandleArrived},
+		{"GET /library/events", s.HandleLibraryEvents},
 		{"GET /library/hidden", s.HandleListHidden},
 		{"GET /library/missing", s.HandleMissingDetails},
 		{"GET /library/table", s.HandleLibraryTable},
@@ -253,6 +258,8 @@ func (s *Server) routes() []route {
 		{"POST /remote/state", s.HandleRemoteState},
 		// Push notifications (iOS app device tokens)
 		{"GET /devices/seen", s.HandleSeenDevices},
+		{"POST /devices/keys", s.HandleMakeDeviceKey},
+		{"DELETE /devices/keys/{id}", s.HandleRemoveDeviceKey},
 		{"GET /now", s.HandleNow},
 		{"POST /devices", s.HandleRegisterDevice},
 		{"DELETE /devices/{token}", s.HandleDeleteDevice},
@@ -303,7 +310,7 @@ func (s *Server) NewRouter() http.Handler {
 	}
 	var handler http.Handler = s.recordDevice(onlyReads(mux))
 	if !s.AuthOff {
-		handler = requireAuth(handler, s.Password, s.APIKey, s.GuestPassword, s.guesses)
+		handler = requireAuth(handler, s.Password, s.APIKey, s.GuestPassword, s.guesses, s.deviceKeys)
 	} else {
 		// With no password it's the only thing between a web page and the library.
 		handler = refuseCrossSite(handler)

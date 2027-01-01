@@ -27,6 +27,11 @@ Authorization: Basic base64("anyname:the password")
 - **429** means too many wrong ones. Wait as many seconds as `Retry-After` says.
 - With a guest password comics can be read, and any change answers **405**. Keep a
   guest's reading places on the device.
+- The password can be a key for one device, which starts with `lcs-`. LCS's scan code
+  holds one. Nothing is different for your app, but that a **401** can also mean that
+  the owner removed this device: ask for a new code or the password.
+- Send `X-Device-ID` (one you make up once and keep) and `X-Device-Name`. The owner
+  then sees which device it is. A key works for the first device that uses it.
 - The password isn't encrypted on `http://`. Don't try `http://` by yourself when
   someone typed `https://`.
 
@@ -241,6 +246,24 @@ GET /sync?since=0
    `since=0`.
 
 Send the places you saved offline before you ask.
+
+### Hear of new comics at once
+
+`GET /library/events` stays open and says each time the library changed, within a
+few seconds (server-sent events). Use it while your app is on screen, when
+`/healthz` has `library_events` among its `capabilities`.
+
+```
+event: library
+data: {"version":"1798761600-212"}
+```
+
+- One line comes as soon as you connect. Keep the `version` and sync when the next
+  one is another. Coming back after a while is no different.
+- What changed isn't in it: ask `/sync`. Reading places aren't told of.
+- A line that starts with `:` comes every 20 seconds and says nothing. Without any
+  for a minute, connect again: after 1 second, then 2, 4 and so on up to a minute.
+- **404** means an older LCS. Don't ask again until the app is opened anew.
 
 ## When something is wrong
 

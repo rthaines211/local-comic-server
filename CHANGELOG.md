@@ -4,6 +4,11 @@
 
 ### New
 
+- **Each iPad and iPhone gets a key of its own** when it scans the code. A lost one can
+  be removed: it is out at once, and nobody else has to type a new password. Devices
+  that are connected already go on working as they are.
+- **Devices can hear of new comics the moment a scan finds them** (`/library/events`),
+  for reader apps that ask for it. SpinRack doesn't yet.
 - **What LCS tells you through Claude is plainer.** It says when LCS isn't running on
   this Mac, and where in LCS's Settings to put something right.
 - **Two folders that are one series can be shown as one.** Pick the other series and

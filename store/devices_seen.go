@@ -26,6 +26,16 @@ func (s *Store) TouchDevice(d SeenDevice) error {
 	return err
 }
 
+// ForgetDevice takes a device off the list, and what it read last. Its reading
+// places are the library's and stay.
+func (s *Store) ForgetDevice(id string) error {
+	if _, err := s.db.Exec(`DELETE FROM devices_seen WHERE id = ?`, id); err != nil {
+		return err
+	}
+	_, err := s.db.Exec(`DELETE FROM device_reading WHERE device_id = ?`, id)
+	return err
+}
+
 // ListSeenDevices returns devices, most recently seen first.
 func (s *Store) ListSeenDevices() ([]SeenDevice, error) {
 	rows, err := s.db.Query(`SELECT id, name, user_agent, ip, first_seen, last_seen FROM devices_seen ORDER BY last_seen DESC, id`)
