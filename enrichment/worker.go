@@ -242,13 +242,13 @@ func (w *Worker) processOne() (bool, error) {
 		return true, err
 	}
 
-	tags, err := w.Store.ListVineTags(state.SeriesID)
+	had, err := w.saidBy(state.SeriesID)
 	if err != nil {
 		return true, err
 	}
 	err = w.lookUp(state)
 	if err == nil {
-		err = w.readMeanwhile(state.SeriesID, tags)
+		err = w.readMeanwhile(state.SeriesID, had)
 	}
 	if comicvine.Outage(err) {
 		// It would be the same for every series, so wait instead of asking for
@@ -271,12 +271,35 @@ func (w *Worker) processOne() (bool, error) {
 	return true, err
 }
 
-// readMeanwhile looks a series up once more when its comics' numbers were read
-// while it was being looked up without them. Otherwise it waits in the Inbox:
+// said is what a series' comics say of which one it is: ComicVine's numbers, and
+// the name to look it up by, which is theirs when the folder is called "New".
+type said struct {
+	tags map[string]store.VineTag
+	name string
+}
+
+func (w *Worker) saidBy(seriesID string) (s said, err error) {
+	if s.tags, err = w.Store.ListVineTags(seriesID); err != nil {
+		return s, err
+	}
+	series, err := w.Store.GetSeries(seriesID)
+	if errors.Is(err, store.ErrNotFound) {
+		return s, nil
+	}
+	if err != nil {
+		return s, err
+	}
+	err = w.Store.NameFromFiles(series)
+	s.name = series.Name
+	return s, err
+}
+
+// readMeanwhile looks a series up once more when its comics were read while it
+// was being looked up without what they say. Otherwise it waits in the Inbox:
 // store.SaveFileDetails only takes it out if it was there already.
-func (w *Worker) readMeanwhile(seriesID string, had map[string]store.VineTag) error {
-	have, err := w.Store.ListVineTags(seriesID)
-	if err != nil || maps.Equal(had, have) {
+func (w *Worker) readMeanwhile(seriesID string, had said) error {
+	have, err := w.saidBy(seriesID)
+	if err != nil || had.name == have.name && maps.Equal(had.tags, have.tags) {
 		return err
 	}
 	return w.Store.RequeueUnsure(seriesID)
@@ -340,6 +363,12 @@ func (w *Worker) lookUp(state *store.EnrichmentState) error {
 	d, err := w.weigh(tags, decided)
 	if err != nil {
 		return err
+	}
+	// Its comics, read since, may have another name for it than a folder "New".
+	if now, err := WantedFor(w.Store, series); err != nil {
+		return err
+	} else if now.Name != want.Name {
+		return w.lookUp(state)
 	}
 	if !w.stillQueued(series.ID) {
 		return nil

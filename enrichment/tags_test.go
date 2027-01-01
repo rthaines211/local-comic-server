@@ -191,6 +191,39 @@ func TestANumberReadDuringTheSearchCounts(t *testing.T) {
 	}
 }
 
+// A folder "New" is what its comics say, also when they are read while ComicVine
+// is asked for "New", and even when it has a series of that name.
+func TestANameReadDuringTheSearchCounts(t *testing.T) {
+	for name, found := range map[string][]comicvine.Volume{"nothing": nil, "a series called New": {vol(7, "New", 1999, 3)}} {
+		t.Run(name, func(t *testing.T) {
+			st, fake, w := newWorkerTest(t)
+			if err := st.UpsertSeries(store.Series{ID: "new", Name: "New", FolderPath: "/c/New", IssueCount: 3}); err != nil {
+				t.Fatal(err)
+			}
+			if err := st.ReplaceIssues("new", []store.Issue{issue("new-1", "1"), issue("new-2", "2"), issue("new-3", "3")}); err != nil {
+				t.Fatal(err)
+			}
+			fake.searchResults["New"] = found
+			fake.searchResults["Saga"] = []comicvine.Volume{sagaVolume()}
+			fake.volumes[7] = &comicvine.VolumeDetail{Volume: vol(7, "New", 1999, 3)}
+			fake.volumes[49019] = &comicvine.VolumeDetail{Volume: sagaVolume()}
+			w.Client = &duringSearch{fake, func() {
+				d := map[string]store.FileDetails{}
+				for _, id := range []string{"new-1", "new-2", "new-3"} {
+					d[id] = store.FileDetails{Series: "Saga"}
+				}
+				if err := st.SaveFileDetails("new", "", d); err != nil {
+					t.Error(err)
+				}
+			}}
+			drain(t, w)
+			if e, err := st.GetSeriesEnrichment("new"); err != nil || e.VolumeID != 49019 {
+				t.Fatalf("matched to %+v, %v; %+v", e, err, state(t, st, "new"))
+			}
+		})
+	}
+}
+
 func TestTheWorkerWaitsForFilesBeingRead(t *testing.T) {
 	st, _, w := oddFolder(t, 1)
 	reading := true
