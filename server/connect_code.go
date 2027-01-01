@@ -150,9 +150,11 @@ func (s *Server) HandleDropConnectCode(w http.ResponseWriter, r *http.Request) {
 }
 
 //go:embed connect.html
-var connectPage []byte
+var connectHTML string
 
-// connectPath is the one page that needs no password, next to /healthz.
+var connectPage = []byte(webPage(connectHTML))
+
+// connectPath needs no password, like /healthz and the welcome page.
 const connectPath = "/connect"
 
 // HandleConnectPage is where the six digits are typed. Anyone can open it.

@@ -7,6 +7,7 @@ Listings for the self-hosting app catalogs. Nothing here changes the server.
 | Unraid Community Applications | `ca_profile.xml` and `templates/gutter-server.xml` at the repo root | Ready to submit |
 | CasaOS / ZimaOS app store | `packaging/casaos/GutterServer/` | Submitted: IceWhaleTech/CasaOS-AppStore PR 1183 |
 | Homebrew | `packaging/homebrew/gutter-server.rb` | In the tap `rthaines211/homebrew-tap` |
+| Umbrel App Store | `packaging/umbrel/local-comic-server/` | A draft. Not checked by the store's own tool, never tried on an Umbrel, not sent |
 
 ## After each release
 
@@ -35,13 +36,16 @@ working: the container and formula name `gutter-server`, the image
 folder `GutterServer`, and the `GUTTER_*` variables. A copy of this folder's
 text changes nothing in a store until it is sent there again.
 
-Ways to offer the new name later without breaking anyone, if wanted:
+The image has a second name from the first release after 0.2.0 on: each tag also puts it
+at `ghcr.io/rthaines211/lcs`, the same image byte for byte. The old name stays, and
+every listing keeps it. GitHub makes a new package private, so **once, after that first
+release**: open the package `lcs` on GitHub, Package settings, Change visibility, Public.
+Until then only the old name can be pulled.
+
+A way to offer the new name in Homebrew too, if wanted:
 
 - Homebrew: add `Aliases/lcs` (a symlink to `../Formula/gutter-server.rb`) in
   the tap, so `brew install rthaines211/tap/lcs` also works.
-- Docker: push each release to a second name such as
-  `ghcr.io/rthaines211/lcs` as well as the old one, by listing both under
-  `images:` in `.github/workflows/ci.yml`.
 
 ## Unraid Community Applications
 
@@ -72,6 +76,35 @@ To submit, fork it, copy `packaging/casaos/GutterServer/` to
 - Reviews are slow (months, by the store's own community pages). The BigBear
   store, preinstalled on CasaOS, is a faster second home and takes the same
   compose file in its own layout.
+
+## Umbrel App Store
+
+The store is `getumbrel/umbrel-apps`: one folder per app, here
+`packaging/umbrel/local-comic-server/`. It is a draft, written from the store's guide.
+Before it can be sent:
+
+1. Put the newest version in both files, and its fingerprint in `docker-compose.yml`
+   (the command is there). The store takes no image without one.
+2. Run the store's checker in a copy of `getumbrel/umbrel-apps`, with the folder in it. It
+   also says whether port 8581 is taken by another app: then pick another.
+3. Try it on an Umbrel, or its own test computer:
+   - the status page opens, and the password Umbrel shows works there and in SpinRack;
+   - the folder `comics` in Downloads is there, and you can put comics in it. Docker makes a
+     missing folder as root, and then you couldn't;
+   - after ten wrong passwords on one device, another device still gets in. Umbrel's proxy
+     makes all devices look like one.
+4. Open the pull request with the pictures below, and put its address at `submission`.
+
+The pictures go in that pull request, not in the folder (`gallery: []`, as the store asks of a
+new app); the store makes its own from them. It also wants the icon, `packaging/icon.svg`.
+
+| | Picture | Shows |
+|---|---|---|
+| 1 | `docs/images/spinrack-ipad.png` | SpinRack on iPad, with the comic you are reading |
+| 2 | `docs/images/lcs-moving.gif` | LCS's shelves and its reader. That is the Mac app: say so, or leave it out |
+| 3 | the status page at `/`, 1440 x 900 | What you see in the browser on an Umbrel |
+
+It keeps the image's old name, `gutter-server`: version 0.2.0 has no other.
 
 ## Homebrew
 

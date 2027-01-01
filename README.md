@@ -9,7 +9,15 @@ read on iPad and iPhone with SpinRack, or in any OPDS reader.
   <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-2E7D32?style=for-the-badge"></a>
 </p>
 
-![SpinRack on iPad, showing the comic you are reading](docs/images/spinrack-reading.jpg)
+![LCS on a Mac: shelves of comics, then one opens and its pages turn](docs/images/lcs-moving.gif)
+
+*LCS on a Mac. Its shelves, a series, and a comic in two pages.*
+
+![SpinRack on an iPad: the comic you are reading fills one half, and the next ones wait below](docs/images/spinrack-ipad.png)
+
+*SpinRack on an iPad, with the same comics. It opens where you stopped.*
+
+<sub>The comics in these pictures are made up.</sub>
 
 A self-hosted comic library server (Go + SQLite) for the
 [SpinRack](https://github.com/rthaines211/gutter) iPad/iPhone reader. It was
@@ -199,7 +207,7 @@ Setup for each is in [OPDS and KOReader sync](docs/OPDS-KOREADER.md).
    docker compose up -d
    ```
 
-4. Open `http://<host>:8081`. Sign in with any username and your password. The
+4. Open `http://<host>:8081` and press **Sign In**: any username, and your password. The
    first scan of an empty library starts on its own, and this page shows its
    progress. The admin console is at `/_admin/`.
 5. In SpinRack, add the server address (`http://<host>:8081`) and enter the

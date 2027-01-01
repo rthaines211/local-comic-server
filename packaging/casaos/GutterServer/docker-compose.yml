@@ -73,7 +73,7 @@ x-casaos:
       LCS (Local Comic Server) is a self-hosted comic library server for the SpinRack comic reader on iPad and iPhone.
 
       **What it does:**
-      - Scans a folder of CBZ, CBR and PDF comics laid out as one folder per series
+      - Scans a folder of CBZ, CBR, PDF and comic ePUB files laid out as one folder per series
       - Serves pages and covers, and syncs reading progress between devices
       - Serves an OPDS catalog and KOReader sync
       - Mounts your library read-only, so it never changes your files
