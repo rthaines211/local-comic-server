@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"maps"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -16,7 +17,7 @@ type Series struct {
 	Name       string    `json:"name"`
 	FolderPath string    `json:"folder_path"`
 	IssueCount int       `json:"issue_count"`
-	CoverPath  string    `json:"cover_path"`
+	CoverPath  string    `json:"cover_path"` // as in the comic's id: with "/", on Windows too
 	Writer     string    `json:"writer"`
 	Penciller  string    `json:"penciller"`
 	Publisher  string    `json:"publisher"`
@@ -117,7 +118,7 @@ func (s *Store) UpsertSeries(series Series) error {
 		   OR (COALESCE(series.penciller, '') = '' AND COALESCE(excluded.penciller, '') <> '' AND NOT `+typedBlank("penciller")+`)
 		   OR (COALESCE(series.publisher, '') = '' AND COALESCE(excluded.publisher, '') <> '')
 		   OR (COALESCE(series.year, 0) = 0 AND COALESCE(excluded.year, 0) <> 0)
-	`, series.ID, series.Name, series.FolderPath, series.IssueCount, series.CoverPath,
+	`, series.ID, series.Name, series.FolderPath, series.IssueCount, filepath.ToSlash(series.CoverPath),
 		series.Writer, series.Penciller, series.Publisher, series.Year, createdAt)
 	return err
 }
@@ -382,7 +383,7 @@ func (s *Store) ListIssues(seriesID string) ([]Issue, error) {
 func (s *Store) UpdateSeriesCoverPath(seriesID, path string) error {
 	_, err := s.db.Exec(
 		`UPDATE series SET cover_path = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-		path, seriesID,
+		filepath.ToSlash(path), seriesID,
 	)
 	return err
 }

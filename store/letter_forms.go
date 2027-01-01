@@ -37,6 +37,7 @@ func (s *Store) AdoptLetterForms(disk DiskPaths, leave func(*Series) bool) ([]st
 	there := map[string]bool{} // comic ids
 	comics := map[string]string{}
 	for _, rel := range disk.Comics {
+		rel = filepath.ToSlash(rel) // as in the ids
 		if !isASCII(rel) {
 			there[PathToID(rel)] = true
 			comics[FoldName(rel)] = rel

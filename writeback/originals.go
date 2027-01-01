@@ -8,8 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 
+	"github.com/rthaines211/gutter-server/internal/system"
 	"github.com/rthaines211/gutter-server/store"
 )
 
@@ -24,11 +24,8 @@ const spare = 2 << 30
 // free is the free space on dir's disk, false when that can't be told. Tests
 // replace it.
 var free = func(dir string) (int64, bool) {
-	var s syscall.Statfs_t
-	if err := syscall.Statfs(dir, &s); err != nil || s.Blocks == 0 {
-		return 0, false
-	}
-	return int64(s.Bavail) * int64(s.Bsize), true
+	s, ok := system.DiskSpace(dir)
+	return s.Free, ok && s.Total > 0
 }
 
 var errNoRoom = errors.New("not written, there isn't enough room on the disk to keep the comic as it was")

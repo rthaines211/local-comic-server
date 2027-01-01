@@ -62,8 +62,10 @@ func InTwinFolder(seriesFolder, issueID, filename, root string) bool {
 
 // PathToID converts a relative comic path to its URL-safe base64 ID.
 // This is the canonical path→ID function shared by the server and the writeback worker.
+// Windows writes "Saga\001.cbz" for what is "Saga/001.cbz" elsewhere, and a comic has
+// one id. Anywhere else nothing changes: a "\" there is part of a name.
 func PathToID(relPath string) string {
-	return base64.RawURLEncoding.EncodeToString([]byte(relPath))
+	return base64.RawURLEncoding.EncodeToString([]byte(filepath.ToSlash(relPath)))
 }
 
 // ComicDir is the folder a listed comic's file is in, and whether that is a

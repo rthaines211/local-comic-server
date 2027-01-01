@@ -160,6 +160,9 @@ func Load(path string) (*Config, error) {
 	if len(cfg.ComicDirs) == 0 {
 		cfg.ComicDirs = []string{"/comics"}
 	}
+	for i, dir := range cfg.ComicDirs {
+		cfg.ComicDirs[i] = filepath.FromSlash(dir) // on Windows "C:/Comics" is C:\Comics, and a path starts with that
+	}
 	for env, field := range map[string]func(*Config) *string{
 		"GUTTER_PASSWORD":             func(c *Config) *string { return &c.Password },
 		"GUTTER_GUEST_PASSWORD":       func(c *Config) *string { return &c.GuestPassword },
@@ -265,6 +268,7 @@ func (c *Config) WritebackEnvLocked() bool {
 }
 
 func (c *Config) AddDir(dir string) error {
+	dir = filepath.FromSlash(dir)
 	c.mu.Lock()
 	for _, d := range c.ComicDirs {
 		if d == dir {
@@ -278,6 +282,7 @@ func (c *Config) AddDir(dir string) error {
 }
 
 func (c *Config) RemoveDir(dir string) error {
+	dir = filepath.FromSlash(dir)
 	c.mu.Lock()
 	if len(c.ComicDirs) <= 1 {
 		c.mu.Unlock()

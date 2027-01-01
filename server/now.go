@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"log"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -153,7 +154,7 @@ func (s *Server) now(now time.Time) (*NowResponse, error) {
 	for _, dir := range s.chosenDirs() {
 		f := NowFolder{Path: dir}
 		for _, sr := range series {
-			if p := store.DiskFolder(sr.FolderPath); p == dir || strings.HasPrefix(p, strings.TrimSuffix(dir, "/")+"/") {
+			if p := store.DiskFolder(sr.FolderPath); p == dir || strings.HasPrefix(filepath.ToSlash(p), strings.TrimSuffix(filepath.ToSlash(dir), "/")+"/") {
 				f.Series++
 			}
 		}

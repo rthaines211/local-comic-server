@@ -2,6 +2,7 @@ package server
 
 import (
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -316,8 +317,10 @@ func matchFolder(folder, op, value string) bool {
 	default:
 		return false
 	}
+	root, ok := store.RootOf(folder)
+	folder, root = filepath.ToSlash(folder), filepath.ToSlash(root)
 	below := folder
-	if root, ok := store.RootOf(folder); ok {
+	if ok {
 		if i := strings.LastIndexByte(strings.TrimSuffix(root, "/"), '/'); i >= 0 {
 			below = folder[i:]
 		}

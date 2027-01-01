@@ -598,8 +598,22 @@ func (s *Server) opdsPageCountKey(id string) string {
 	return fmt.Sprintf("opds:pages:%s:%d:%d", id, f.Size, f.MTime)
 }
 
+// keepPageCount has a comic counted once, and not at every visit. What a scan
+// noted of the file is in the library; the cache is for a file it didn't see.
+func (s *Server) keepPageCount(id, path string, n int) {
+	if n <= 0 {
+		return
+	}
+	if err := s.Store.NotePages(id, n, statStamp(path)); err != nil {
+		log.Printf("noting the pages of %s: %v", path, err)
+	}
+	if s.Cache != nil {
+		s.Cache.Set(s.opdsPageCountKey(id), n)
+	}
+}
+
 // opdsPageCount returns an issue's page count without slow work: the one kept
-// since the scan, a cached one, then (not for CBR) opening the file, which reads
+// in the library, a cached one, then (not for CBR) opening the file, which reads
 // just its index, then the reader's own total from reading progress. CBR, CB7
 // and CBT counts aren't computed here because opening one may extract the whole
 // archive; before the scan has counted those, they get a PSE link once they've
@@ -619,6 +633,9 @@ func (s *Server) opdsPageCount(id, filename string, p *store.Progress) int {
 	if p != nil {
 		total = p.TotalPages
 	}
+	if problem, n := s.Store.FileProblem(id); problem != "" { // it was opened, and is still the same file
+		return cmp.Or(n, total)
+	}
 	abs, err := s.resolveComicPath(id)
 	if err != nil {
 		return total
@@ -632,9 +649,7 @@ func (s *Server) opdsPageCount(id, filename string, p *store.Progress) int {
 	}
 	n := zr.PageCount()
 	zr.Close()
-	if s.Cache != nil && n > 0 {
-		s.Cache.Set(s.opdsPageCountKey(id), n)
-	}
+	s.keepPageCount(id, abs, n)
 	return n
 }
 

@@ -4,6 +4,11 @@
 
 ### New
 
+- **A long series opens at once in other reader apps.** LCS keeps how many pages each
+  comic has, also before it has read the comic's details, so a second visit to a series
+  of 600 opens none of its files. Damaged comics aren't tried again at every visit.
+- **The server can be built for Windows,** as a first step. There is no LCS for Windows
+  to download. A library has the same ids there as on a Mac (docs/WINDOWS.md).
 - **Right to left is kept with the series.** Say once that a manga reads right to left,
   and every iPad, iPhone and Mac opens it that way, also a SpinRack you have already.
 - **Stars for a series,** one to five. They are in your backups and on every device that
