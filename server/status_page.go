@@ -15,15 +15,12 @@ import (
 //go:embed status_page.html
 var statusPageHTML string
 
-var statusPageTmpl = template.Must(template.New("status").Parse(statusPageHTML))
+var statusPageTmpl = template.Must(template.New("status").Parse(webPage(statusPageHTML)))
 
 // HandleStatusPage serves GET /: version, scan progress, and the URL to
 // enter in SpinRack. Behind the global auth middleware like everything else.
 func (s *Server) HandleStatusPage(w http.ResponseWriter, r *http.Request) {
-	scheme := "http"
-	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
-		scheme = "https"
-	}
+	scheme := schemeOf(r)
 	var notices []store.Notice
 	if s.Store != nil && !isGuest(r) {
 		notices, _ = s.Store.Notices()
@@ -67,6 +64,20 @@ func (s *Server) HandleStatusPage(w http.ResponseWriter, r *http.Request) {
 		"Digits":     !s.AuthOff,
 		"First":      firstOf(urls),
 	})
+}
+
+func schemeOf(r *http.Request) string {
+	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
+		return "https"
+	}
+	return "http"
+}
+
+func hostOnly(host string) string {
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		return h
+	}
+	return host
 }
 
 func firstOf(urls []string) string {

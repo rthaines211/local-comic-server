@@ -71,6 +71,12 @@ docker compose pull && docker compose up -d
 Your library, places and settings stay. The library from before is kept in
 `data/db-backups`; [Going back](GOING-BACK.md) says how to use it.
 
+## Two names, one image
+
+`ghcr.io/rthaines211/gutter-server` and `ghcr.io/rthaines211/lcs` are the same image.
+Either works, and both get every version after 0.2.0. Have you got the first one? Leave it:
+it stays. If you change it, your library stays too, because that is in your data folder.
+
 ## Licenses
 
 Everything in the image that others made is listed with its license in one file:

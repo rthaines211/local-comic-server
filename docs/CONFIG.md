@@ -14,7 +14,10 @@ still wins at the next start.
 ## Auth
 
 Every endpoint needs an `Authorization` header: Basic (any username plus the
-password) or `Bearer <GUTTER_API_KEY>`. Only `GET /healthz` is open.
+password) or `Bearer <GUTTER_API_KEY>`. Open without one are `GET /healthz`, `/connect`
+(where the six digits are typed), and the welcome page that a browser gets at `/`. It
+says which app to get and shows the address that was typed, nothing of the library.
+**Sign In** on it, or `/?sign-in`, asks for the password and opens the status page.
 
 After ten different wrong passwords a device gets 429 with `Retry-After` for 30
 seconds, then longer after each wrong one, up to 15 minutes. An hour without a

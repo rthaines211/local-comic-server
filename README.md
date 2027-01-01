@@ -199,7 +199,7 @@ Setup for each is in [OPDS and KOReader sync](docs/OPDS-KOREADER.md).
    docker compose up -d
    ```
 
-4. Open `http://<host>:8081`. Sign in with any username and your password. The
+4. Open `http://<host>:8081` and press **Sign In**: any username, and your password. The
    first scan of an empty library starts on its own, and this page shows its
    progress. The admin console is at `/_admin/`.
 5. In SpinRack, add the server address (`http://<host>:8081`) and enter the

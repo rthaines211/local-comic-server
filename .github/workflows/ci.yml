@@ -200,3 +200,12 @@ jobs:
           build-args: |
             VERSION=${{ steps.meta.outputs.version }}
             COMMIT=${{ github.sha }}
+      # The same image under the name people look for. After the old name, which every
+      # setup out there uses, so that trouble here never keeps a release from them.
+      - name: The same image as ghcr.io/rthaines211/lcs
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          for tag in $TAGS; do
+            docker buildx imagetools create --tag "ghcr.io/rthaines211/lcs:${tag##*:}" "$tag"
+          done

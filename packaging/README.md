@@ -35,13 +35,16 @@ working: the container and formula name `gutter-server`, the image
 folder `GutterServer`, and the `GUTTER_*` variables. A copy of this folder's
 text changes nothing in a store until it is sent there again.
 
-Ways to offer the new name later without breaking anyone, if wanted:
+The image has a second name from the first release after 0.2.0 on: each tag also puts it
+at `ghcr.io/rthaines211/lcs`, the same image byte for byte. The old name stays, and
+every listing keeps it. GitHub makes a new package private, so **once, after that first
+release**: open the package `lcs` on GitHub, Package settings, Change visibility, Public.
+Until then only the old name can be pulled.
+
+A way to offer the new name in Homebrew too, if wanted:
 
 - Homebrew: add `Aliases/lcs` (a symlink to `../Formula/gutter-server.rb`) in
   the tap, so `brew install rthaines211/tap/lcs` also works.
-- Docker: push each release to a second name such as
-  `ghcr.io/rthaines211/lcs` as well as the old one, by listing both under
-  `images:` in `.github/workflows/ci.yml`.
 
 ## Unraid Community Applications
 

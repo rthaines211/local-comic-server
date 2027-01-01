@@ -4,6 +4,13 @@
 
 ### New
 
+- **A welcome page instead of a password box.** Someone who opens LCS's address in a
+  browser reads which app to get and how to connect it. It tells nothing of your library.
+  Sign In on it goes to the page you know.
+- **The Docker image has a second name,** `ghcr.io/rthaines211/lcs`. The old one,
+  `gutter-server`, stays and gets every version too, so you have nothing to change.
+- **LCS's web pages look like LCS:** the shop sign, paper by day and ink in the dark, on a
+  phone and on a wide screen. The steps to connect an iPad stand beside the scan code.
 - **A long series opens at once in other reader apps.** LCS keeps how many pages each
   comic has, also before it has read the comic's details, so a second visit to a series
   of 600 opens none of its files. Damaged comics aren't tried again at every visit.
