@@ -41,9 +41,7 @@ func (s *Server) HandleStatusPage(w http.ResponseWriter, r *http.Request) {
 			notices, _ = s.Store.Notices()
 		}
 		count, _ = s.Store.SeriesCount()
-		if in, err := s.Store.AnnualParents(); err == nil {
-			tucked = len(in)
-		}
+		tucked, _ = s.Store.TuckedAnnuals()
 	}
 	port := "80"
 	host := r.Host

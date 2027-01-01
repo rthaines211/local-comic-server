@@ -319,6 +319,17 @@ func (k *CoverKeeper) makeSeries() {
 		return
 	}
 	slices.SortStableFunc(all, func(a, b store.Series) int { return a.UpdatedAt.Compare(b.UpdatedAt) })
+	byID := map[string]store.IssueFile{}
+	for i := range all {
+		if all[i].ChosenCover != "" { // rare
+			for _, files := range issues {
+				for _, f := range files {
+					byID[f.ID] = f
+				}
+			}
+			break
+		}
+	}
 	made := 0
 	defer func() {
 		if made > 0 {
@@ -335,6 +346,10 @@ func (k *CoverKeeper) makeSeries() {
 		if sr.Cover != "" {
 			stamp = sr.CoverStamp
 		}
+		chosen, isChosen := byID[sr.ChosenCover]
+		if isChosen {
+			stamp = chosenStamp(sr.ChosenCover, noteStamp(chosen.Size, chosen.MTime))
+		}
 		name := store.CoverFile("series", sr.ID)
 		note, had := noteOf(k.file(name))
 		if len(files) == 0 || upToDate(note, stamp) || stamp != "" && note == coverNote(stamp+forNow) && incloud.Only(comicPaths(sr, files)[0]) || stamp != "" && k.gaveUp[sr.ID] == stamp {
@@ -347,8 +362,14 @@ func (k *CoverKeeper) makeSeries() {
 		if store.FolderOffline(paths[0]) {
 			continue
 		}
+		pick := ""
+		if isChosen {
+			if pick, err = k.s.resolveComicPath(sr.ChosenCover); err != nil {
+				continue // it is away; the cover from it stays
+			}
+		}
 		delete(k.gaveUp, sr.ID)
-		changed, err := k.make(name, func() (coverPicture, error) { return coverOf(sr, paths) })
+		changed, err := k.make(name, func() (coverPicture, error) { return pickedCover(sr, pick, paths) })
 		if err != nil && stamp != "" && fileIsBad(paths[0], err) && !errors.Is(err, incloud.Err) {
 			k.gaveUp[sr.ID] = stamp
 		}

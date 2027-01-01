@@ -178,8 +178,8 @@ func (s *Store) RemoveSeries(ids []string, now time.Time) error {
 		return err
 	}
 	for _, id := range ids { // before any goes: a choice can name two of them
-		if _, err := tx.Exec(`INSERT OR REPLACE INTO removed_annuals (annual_id, parent_id, suggest_id, removed_at)
-			SELECT annual_id, parent_id, suggest_id, ?1 FROM series_annuals WHERE set_by = 'user' AND (annual_id = ?2 OR parent_id = ?2)`,
+		if _, err := tx.Exec(`INSERT OR REPLACE INTO removed_annuals (annual_id, parent_id, suggest_id, joined, through_id, removed_at)
+			SELECT annual_id, parent_id, suggest_id, joined, through_id, ?1 FROM series_annuals WHERE set_by = 'user' AND (annual_id = ?2 OR parent_id = ?2)`,
 			now.Unix(), id); err != nil {
 			return err
 		}
@@ -330,11 +330,12 @@ func (s *Store) restoreAnnualChoices() error {
 	const ready = `FROM removed_annuals r WHERE EXISTS (SELECT 1 FROM series WHERE id = r.annual_id)
 		AND (r.parent_id IS NULL OR EXISTS (SELECT 1 FROM series WHERE id = r.parent_id))`
 	// One level only, as in SetAnnualParent.
-	if _, err := tx.Exec(`INSERT INTO series_annuals (annual_id, parent_id, suggest_id, set_by)
-		SELECT r.annual_id, r.parent_id, r.suggest_id, 'user' ` + ready + `
+	if _, err := tx.Exec(`INSERT INTO series_annuals (annual_id, parent_id, suggest_id, set_by, joined, through_id)
+		SELECT r.annual_id, r.parent_id, r.suggest_id, 'user', r.joined, r.through_id ` + ready + `
 			AND NOT EXISTS (SELECT 1 FROM series_annuals u WHERE u.set_by = 'user' AND r.parent_id IS NOT NULL
 				AND (u.parent_id = r.annual_id OR (u.annual_id = r.parent_id AND u.parent_id IS NOT NULL)))
-		ON CONFLICT(annual_id) DO UPDATE SET parent_id = excluded.parent_id, suggest_id = excluded.suggest_id, set_by = 'user'
+		ON CONFLICT(annual_id) DO UPDATE SET parent_id = excluded.parent_id, suggest_id = excluded.suggest_id, set_by = 'user',
+			joined = excluded.joined, through_id = excluded.through_id
 			WHERE series_annuals.set_by <> 'user'`); err != nil {
 		return err
 	}

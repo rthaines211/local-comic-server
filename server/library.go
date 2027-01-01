@@ -114,6 +114,8 @@ type IssueResponse struct {
 	// A folder the file is in, when that isn't the series' own: another library
 	// folder, or the annuals' folder.
 	LibraryFolder string `json:"library_folder,omitempty"`
+	// The comic's own series, when someone joined that one to this.
+	JoinedSeriesID string `json:"joined_series_id,omitempty"`
 
 	// When LCS first saw the comic; empty when it was there before LCS kept
 	// track, or came with a library's first scan.
@@ -405,7 +407,13 @@ func (s *Server) HandleSeriesCover(w http.ResponseWriter, r *http.Request) {
 		}
 		paths = append(paths, comicPaths(series, files)...)
 	}
-	s.serveNewCover(w, r, name, absPath, "", func() (coverPicture, error) { return coverOf(series, paths) })
+	s.serveNewCover(w, r, name, absPath, "", func() (coverPicture, error) {
+		pick := ""
+		if series.ChosenCover != "" {
+			pick, _ = s.resolveComicPath(series.ChosenCover) // gone: the usual one
+		}
+		return pickedCover(series, pick, paths)
+	})
 }
 
 func (s *Server) HandleRefreshLibrary(w http.ResponseWriter, r *http.Request) {
@@ -644,10 +652,10 @@ func (s *Server) HandleScanStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	snap := s.Admin.ScanState.Snapshot()
 	if s.Store != nil {
-		if in, err := s.Store.AnnualParents(); err != nil {
+		if n, err := s.Store.TuckedAnnuals(); err != nil {
 			log.Printf("scan status: counting annuals: %v", err)
 		} else {
-			snap.TuckedAnnuals = len(in)
+			snap.TuckedAnnuals = n
 		}
 	}
 	if s.Store != nil && !isGuest(r) { // they are for who looks after the library

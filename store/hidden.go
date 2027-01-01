@@ -81,16 +81,10 @@ func setHiddenTx(tx *sql.Tx, id string, hidden bool) error {
 	if hidden {
 		q = `UPDATE series SET hidden = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?`
 	}
-	for _, q := range []string{
-		q,
-		`UPDATE queues SET updated_at = CURRENT_TIMESTAMP WHERE id IN (SELECT queue_id FROM queue_series WHERE series_id = ?)`,
-		`UPDATE collections SET updated_at = CURRENT_TIMESTAMP WHERE id IN (SELECT collection_id FROM collection_series WHERE series_id = ?)`,
-	} {
-		if _, err := tx.Exec(q, id); err != nil {
-			return err
-		}
+	if _, err := tx.Exec(q, id); err != nil {
+		return err
 	}
-	return nil
+	return touchListsTx(tx, id)
 }
 
 // keepHidden puts the hidden series of a list back where they were in it: a

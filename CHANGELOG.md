@@ -6,6 +6,12 @@
 
 - **What LCS tells you through Claude is plainer.** It says when LCS isn't running on
   this Mac, and where in LCS's Settings to put something right.
+- **Two folders that are one series can be shown as one.** Pick the other series and
+  its comics are listed together, in order, in LCS, SpinRack and every other app. No
+  file is moved and each comic keeps its reading place, so taking them apart later gives
+  back exactly what you had.
+- **Choose the cover of a series** from any of its comics. It stays after a scan, wins
+  over the picture in the folder, and shows on every device after the next sync.
 - **Stop a scan.** What it found stays, and nothing leaves the library because of it.
   The next scan goes on from there.
 - **Scan one comics folder** instead of all of them. LCS still looks at everything when

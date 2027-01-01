@@ -59,7 +59,7 @@ func (s *Server) HandleSetHidden(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, store.ErrNotFound):
 		writeJSONError(w, http.StatusNotFound, "series not found")
 	case errors.Is(err, store.ErrShownInside):
-		writeJSONError(w, http.StatusConflict, "These annuals are shown inside another series. Hide that one, or take them out of it first.")
+		writeJSONError(w, http.StatusConflict, "This series is shown inside another one. Hide that one, or take them out of it first.")
 	case err != nil:
 		writeInternalError(w, err)
 	default:
