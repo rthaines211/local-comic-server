@@ -181,6 +181,9 @@ func TestListsTools(t *testing.T) {
 		if a == nil || a.ReadOnlyHint == changes || a.OpenWorldHint == nil || *a.OpenWorldHint {
 			t.Errorf("%s: annotations %+v", tool.Name, a)
 		}
+		if a != nil && a.Title == "" {
+			t.Errorf("%s: no title for the list a person sees", tool.Name)
+		}
 		// Left out means true: an app that asks only about destructive tools asks too.
 		if changes && a.DestructiveHint != nil && !*a.DestructiveHint {
 			t.Errorf("%s says it isn't destructive", tool.Name)
