@@ -111,6 +111,9 @@ Good to know:
   renamed.
 - `number` is text too: there is a "½" and a "1.MU".
 - An annual has `"annual": true` and its number in `annual_number`.
+- A series that someone joined with another is listed as one, with the comics of both in
+  order. `joined` names the series that are shown inside it, and such a comic has
+  `joined_series_id`. Places and links go by the comic's own id, as always.
 - Pass over what you don't know. New versions add to these answers.
 
 ## 3. Show covers and pages
