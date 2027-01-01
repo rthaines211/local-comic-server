@@ -102,23 +102,33 @@ func TestADriveComesBackUnderAnotherName(t *testing.T) {
 				comic(t, filepath.Join(top, rel), len(rel)*100)
 			}
 			s := startLiveIn(t, dir, "k", nil, folders(drive)...)
+			type state struct {
+				Scanning bool   `json:"is_scanning"`
+				Pipeline bool   `json:"pipeline_running"`
+				At       string `json:"last_scan_at"`
+			}
+			status := func() (st state) {
+				_, body := s.get("/library/refresh/status")
+				json.Unmarshal([]byte(body), &st)
+				return st
+			}
 			at := "" // when the last scan was
 			scanned := func(what string) {
 				s.t.Helper()
 				s.until(what, func() bool {
-					_, body := s.get("/library/refresh/status")
-					var st struct {
-						Scanning bool   `json:"is_scanning"`
-						Pipeline bool   `json:"pipeline_running"`
-						At       string `json:"last_scan_at"`
-					}
-					json.Unmarshal([]byte(body), &st)
+					st := status()
 					if st.Scanning || st.Pipeline || strings.HasPrefix(st.At, "0001") || st.At == at {
 						return false
 					}
 					at = st.At
 					return true
 				})
+			}
+			scan := func(what string) {
+				s.t.Helper()
+				at = status().At // a server that starts again writes the same time another way
+				http.Post(s.base+"/library/refresh", "", nil)
+				scanned(what)
 			}
 			stop := func() {
 				p, _ := os.FindProcess(s.pid)
@@ -147,8 +157,7 @@ func TestADriveComesBackUnderAnotherName(t *testing.T) {
 			}
 			db.Close()
 			s = startLiveIn(t, dir, "k", nil, folders(drive)...)
-			http.Post(s.base+"/library/refresh", "", nil)
-			scanned("a scan")
+			scan("a scan")
 			before := holds(t, dir)
 			if n := len(before); n < 5*6+6*6 {
 				t.Fatalf("only %d rows, so this tried nothing", n)
@@ -186,8 +195,7 @@ func TestADriveComesBackUnderAnotherName(t *testing.T) {
 				if tc.off {
 					b, _ := json.Marshal(env)
 					s = startLiveIn(t, dir, "k", []string{"LCS_MOVED=" + string(b)}, folders(to)...)
-					http.Post(s.base+"/library/refresh", "", nil) // the app asks for one too
-					scanned("the scan after the start")
+					scan("the scan after the start") // the app asks for one too
 				} else {
 					change(folders(to), nil, moved)
 				}
