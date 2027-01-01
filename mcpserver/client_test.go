@@ -102,7 +102,10 @@ func TestUnreachable(t *testing.T) {
 	url := srv.URL
 	srv.Close()
 	_, err := NewClient(url, pw).Sync(context.Background(), 0)
-	wantMsg(t, err, msgUnreachable, url)
+	wantMsg(t, err, msgClosed, url)
+	other := strings.Replace(url, "127.0.0.1", "localhost", 1)
+	_, err = NewClient(other, pw).Sync(context.Background(), 0)
+	wantMsg(t, err, msgUnreachable, other)
 }
 
 func TestServerErrorIsUnreachable(t *testing.T) {

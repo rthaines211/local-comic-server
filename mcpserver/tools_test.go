@@ -652,7 +652,7 @@ func TestMessages(t *testing.T) {
 	cs := connect(t, NewServer(Config{URL: url, Stamp: "1", Dir: stamped("1")}, f.library()))
 	call[overviewOut](t, cs, "reading_overview", nil) // the same stamp answers
 	f.srv.Close()
-	if text, isErr := callRaw(t, cs, "reading_overview", nil); !isErr || text != strings.ReplaceAll(msgUnreachable, "{url}", url) {
+	if text, isErr := callRaw(t, cs, "reading_overview", nil); !isErr || text != msgClosed {
 		t.Errorf("gone away: %v %q", isErr, text)
 	}
 }

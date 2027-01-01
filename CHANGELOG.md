@@ -4,6 +4,8 @@
 
 ### New
 
+- **What LCS tells you through Claude is plainer.** It says when LCS isn't running on
+  this Mac, and where in LCS's Settings to put something right.
 - **Two folders that are one series can be shown as one.** Pick the other series and
   its comics are listed together, in order, in LCS, SpinRack and every other app. No
   file is moved and each comic keeps its reading place, so taking them apart later gives

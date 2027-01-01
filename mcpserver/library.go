@@ -37,7 +37,7 @@ func (s *Snapshot) index(seriesID string) int {
 	return slices.IndexFunc(s.Series, func(v server.SyncSeriesResponse) bool { return v.ID == seriesID })
 }
 
-// Library keeps a copy of the reading server's library and brings it up to
+// Library keeps a copy of the comic server's library and brings it up to
 // date, one sync at a time, whenever a caller asks.
 type Library struct {
 	c           *Client
