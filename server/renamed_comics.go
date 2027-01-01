@@ -16,9 +16,13 @@ import (
 // isn't where it was, and one that wasn't there before, are the same comic when
 // it is the same. followMoves has done the series that moved whole.
 //
+// When there is still a file where the comic was, it likely is the same one with its
+// details written into it. Then the new file must also be as old as the comic was,
+// which a renamed one is.
+//
 // It returns the series that gained or lost a comic, which the scan must go
 // through, and those of them that it made for it.
-func followRenames(st *store.Store, ids scanIDs, sizes fileSizes, entries []seriesEntry, coverDir string, protected func(*store.Series) bool, note func(string)) (touched, made map[string]bool, err error) {
+func followRenames(st *store.Store, ids scanIDs, sizes fileSizes, times map[string]int64, entries []seriesEntry, coverDir string, protected func(*store.Series) bool, note func(string)) (touched, made map[string]bool, err error) {
 	all, err := st.ListSeries()
 	if err != nil {
 		return nil, nil, err
@@ -35,6 +39,7 @@ func followRenames(st *store.Store, ids scanIDs, sizes fileSizes, entries []seri
 	seriesOf := map[string]string{}         // of each comic
 	var gone []store.IssueFile
 	var goneFrom []string // the series of each
+	var changed []bool    // there is still a file
 	for i := range all {
 		s := &all[i]
 		rows[s.ID] = s
@@ -48,6 +53,7 @@ func followRenames(st *store.Store, ids scanIDs, sizes fileSizes, entries []seri
 			} else if iss.Size > 0 {
 				gone = append(gone, iss)
 				goneFrom = append(goneFrom, s.ID)
+				changed = append(changed, seen && iss.MTime > 0)
 			}
 		}
 	}
@@ -111,7 +117,11 @@ func followRenames(st *store.Store, ids scanIDs, sizes fileSizes, entries []seri
 		}
 	}
 
-	for _, p := range pairBySize(gone, fresh, sizes, func(g, f int) bool { return goneFrom[g] == ids.of(entries[freshIn[f]]) }) {
+	sameSeries := func(g, f int) bool { return goneFrom[g] == ids.of(entries[freshIn[f]]) }
+	canBe := func(g, f int) bool {
+		return !changed[g] || times[comicKey(fresh[f].path())] == gone[g].MTime
+	}
+	for _, p := range pairBySize(gone, fresh, sizes, sameSeries, canBe) {
 		iss, f, e := gone[p[0]], fresh[p[1]], entries[freshIn[p[1]]]
 		to := ids.of(e)
 		if !ready(to, e, goneFrom[p[0]]) {
@@ -169,8 +179,8 @@ func nameNumber(filename string) string {
 
 // pairBySize pairs issues with files of the same size, as indexes. When several
 // have one size (copies of a comic), the same number in the same series goes
-// first, then the same number, then the same series.
-func pairBySize(issues []store.IssueFile, files []comicFile, sizes fileSizes, sameSeries func(issue, file int) bool) [][2]int {
+// first, then the same number, then the same series. canBe, if any, rules pairs out.
+func pairBySize(issues []store.IssueFile, files []comicFile, sizes fileSizes, sameSeries, canBe func(issue, file int) bool) [][2]int {
 	bySize := map[int64][]int{}
 	for i, f := range files {
 		if size := sizes.of(f); size > 0 {
@@ -187,7 +197,7 @@ func pairBySize(issues []store.IssueFile, files []comicFile, sizes fileSizes, sa
 				continue
 			}
 			for _, j := range bySize[iss.Size] {
-				if taken[j] || want.series && !sameSeries(i, j) ||
+				if taken[j] || canBe != nil && !canBe(i, j) || want.series && !sameSeries(i, j) ||
 					want.number && nameNumber(iss.Filename) != nameNumber(files[j].name) {
 					continue
 				}

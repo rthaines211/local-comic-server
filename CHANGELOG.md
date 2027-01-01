@@ -61,6 +61,8 @@
   and editor. What you type stays after a scan and a new match.
 - **Characters and teams that a comic names itself** are shown, not only those of a
   matching data file.
+- A comic that got its details written just before LCS was stopped keeps its place, also
+  when another comic of exactly its old size came in meanwhile.
 - **Give a comic or a series a cover of your own,** from any picture. Every iPad and
   other app gets it, it is in the backups, and taking it away brings the usual cover
   back. The comic's file never changes.
