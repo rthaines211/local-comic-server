@@ -469,11 +469,11 @@ func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 			}
 		}
 	}
-	if err := followMoves(st, ids, seen, entries, coverDir, protected, note); err != nil {
+	if err := followMoves(st, ids, seen, times, entries, coverDir, protected, note); err != nil {
 		// Going on would drop the matches of whatever moved.
 		return abort("aborting: cannot follow moved folders", fmt.Errorf("scanner: moved folders: %w", err))
 	}
-	renamed, made, err := followRenames(st, ids, seen, entries, coverDir, protected, note)
+	renamed, made, err := followRenames(st, ids, seen, times, entries, coverDir, protected, note)
 	if err != nil {
 		return abort("aborting: cannot follow renamed comics", fmt.Errorf("scanner: renamed comics: %w", err))
 	}

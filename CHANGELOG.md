@@ -144,6 +144,9 @@
 
 ### Fixed
 
+- **A comic keeps its place while details are written into it.** When LCS was
+  stopped just then, or another app had changed the file, a new comic of exactly
+  the old size could take over its reading place, match and details.
 - **Series with common names can be matched.** ComicVine knows 72 series named
   just "Batman", and LCS looked at 30 of what it found, so DC's of 2016 was
   never offered. It now looks at 100, for the same one lookup. When you search
