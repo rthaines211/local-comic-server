@@ -93,7 +93,7 @@ func (s *Server) HandleOPDSRoot(w http.ResponseWriter, r *http.Request) {
 		nav("urn:gutter:recent", "Recently added", "Newest series in the library", "/opds/recent", opds.TypeNavigation, opds.RelSortNew),
 		nav("urn:gutter:series", "All series", "Every series, A to Z", "/opds/series", opds.TypeNavigation, opds.RelSubsection),
 	)
-	shelves, err := s.opdsShelves()
+	shelves, err := s.opdsShelves(r)
 	if err != nil {
 		writeInternalError(w, err)
 		return
@@ -145,12 +145,13 @@ func opdsPaged(r *http.Request, id, title, path, up, typ string, total int) (f o
 }
 
 // opdsAllSeries is every series as the Library shows it, what a match or
-// someone's own typing says included.
-func (s *Server) opdsAllSeries() ([]store.Series, error) {
+// someone's own typing says included, or those that are lent to who asks.
+func (s *Server) opdsAllSeries(r *http.Request) ([]store.Series, error) {
 	all, err := s.Store.ListShownSeries()
 	if err != nil {
 		return nil, err
 	}
+	all = lentTo(r).only(all)
 	extras := s.enrichmentExtras()
 	for i, sr := range all {
 		if e, ok := extras[sr.ID]; ok {
@@ -203,7 +204,7 @@ func opdsSeriesEntry(r *http.Request, sr store.Series) opds.Entry {
 
 // HandleOPDSSeriesList serves every series, paged.
 func (s *Server) HandleOPDSSeriesList(w http.ResponseWriter, r *http.Request) {
-	all, err := s.opdsAllSeries()
+	all, err := s.opdsAllSeries(r)
 	if err != nil {
 		writeInternalError(w, err)
 		return
@@ -223,7 +224,7 @@ func latestSeriesUpdate(list []store.Series) time.Time {
 
 // HandleOPDSRecent serves the newest series by add date.
 func (s *Server) HandleOPDSRecent(w http.ResponseWriter, r *http.Request) {
-	all, err := s.opdsAllSeries()
+	all, err := s.opdsAllSeries(r)
 	if err != nil {
 		writeInternalError(w, err)
 		return
@@ -254,12 +255,12 @@ func (s *Server) HandleOPDSRecent(w http.ResponseWriter, r *http.Request) {
 // feeds and of comics apart, and some apps show only one kind.
 func (s *Server) HandleOPDSSearch(w http.ResponseWriter, r *http.Request) {
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
-	all, err := s.opdsAllSeries()
+	all, err := s.opdsAllSeries(r)
 	if err != nil {
 		writeInternalError(w, err)
 		return
 	}
-	issues, err := s.opdsFindIssues(q)
+	issues, err := s.opdsFindIssues(r, q)
 	if err != nil {
 		writeInternalError(w, err)
 		return
@@ -288,7 +289,7 @@ func (s *Server) HandleOPDSSearch(w http.ResponseWriter, r *http.Request) {
 // HandleOPDSSearchIssues matches single issues.
 func (s *Server) HandleOPDSSearchIssues(w http.ResponseWriter, r *http.Request) {
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
-	issues, err := s.opdsFindIssues(q)
+	issues, err := s.opdsFindIssues(r, q)
 	if err != nil {
 		writeInternalError(w, err)
 		return
@@ -299,7 +300,7 @@ func (s *Server) HandleOPDSSearchIssues(w http.ResponseWriter, r *http.Request) 
 
 // opdsFindIssues is the comics that match q ("batman 12", "batman #12"), those
 // with that very number first: 12 is also in 112 and in 2012.
-func (s *Server) opdsFindIssues(q string) ([]string, error) {
+func (s *Server) opdsFindIssues(r *http.Request, q string) ([]string, error) {
 	words := strings.Fields(q)
 	numbers := map[string]bool{}
 	for i, w := range words {
@@ -314,7 +315,11 @@ func (s *Server) opdsFindIssues(q string) ([]string, error) {
 		return nil, err
 	}
 	var exact, rest []string
+	l := lentTo(r)
 	for _, h := range hits {
+		if !l.shows(h.SeriesID) {
+			continue
+		}
 		if h.Number != "" && numbers[plainNumber(h.Number)] {
 			exact = append(exact, h.ID)
 		} else {

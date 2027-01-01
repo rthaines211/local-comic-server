@@ -151,6 +151,10 @@ func (s *Server) HandleSync(w http.ResponseWriter, r *http.Request) {
 		// read or put in a list since that copy is only there, so that stays.
 		seriesSince = 0
 	}
+	lent := lentTo(r)
+	if lent != nil {
+		seriesSince = 0 // see lentSync
+	}
 	s.giveSyncTime(serverTime)
 
 	changed, err := s.Store.ListShownSeriesUpdatedSince(seriesSince)
@@ -158,6 +162,7 @@ func (s *Server) HandleSync(w http.ResponseWriter, r *http.Request) {
 		writeInternalError(w, err)
 		return
 	}
+	changed = lent.only(changed)
 	extras := s.enrichmentExtras()
 	seriesIDsForGenres := make([]string, len(changed))
 	for i := range changed {
@@ -359,13 +364,14 @@ func (s *Server) HandleSync(w http.ResponseWriter, r *http.Request) {
 		Arcs:        arcsOut,
 		ArcIDs:      arcIDs,
 	}
-	if r.URL.Query().Get("ids") == "digest" {
-		resp.Digests = &SyncDigests{idDigest(seriesIDs), idDigest(progressIDs), idDigest(queueIDs), idDigest(arcIDs)}
-		resp.SeriesIDs, resp.ProgressIDs, resp.QueueIDs, resp.ArcIDs = nil, nil, nil, nil
-	}
 	if err := s.syncExtras(&resp, r, with, sinceMs); err != nil {
 		writeInternalError(w, err)
 		return
+	}
+	lentSync(&resp, lent)
+	if r.URL.Query().Get("ids") == "digest" {
+		resp.Digests = &SyncDigests{idDigest(resp.SeriesIDs), idDigest(resp.ProgressIDs), idDigest(resp.QueueIDs), idDigest(resp.ArcIDs)}
+		resp.SeriesIDs, resp.ProgressIDs, resp.QueueIDs, resp.ArcIDs = nil, nil, nil, nil
 	}
 	if !isGuest(r) { // whose changes are refused
 		s.noteSentLists(r, sinceMs, &resp)

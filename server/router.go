@@ -277,6 +277,9 @@ func (s *Server) routes() []route {
 		{"GET /devices/seen", s.HandleSeenDevices},
 		{"POST /devices/keys", s.HandleMakeDeviceKey},
 		{"DELETE /devices/keys/{id}", s.HandleRemoveDeviceKey},
+		{"GET /lending", s.HandleLendings},
+		{"POST /lending", s.HandleLend},
+		{"DELETE /lending/{id}", s.HandleEndLending},
 		{"POST /devices/scan-code", s.HandleScanCode},
 		{"POST /devices/code", s.HandleMakeConnectCode},
 		{"GET /devices/code", s.HandleConnectCodeState},
@@ -325,7 +328,7 @@ func (s *Server) routes() []route {
 func (s *Server) NewRouter() http.Handler {
 	mux := http.NewServeMux()
 	for _, rt := range s.routes() {
-		mux.HandleFunc(rt.pattern, rt.handler)
+		mux.HandleFunc(rt.pattern, s.lentGate(rt.pattern, rt.handler))
 	}
 	if s.Admin != nil {
 		s.Admin.Register(mux)
