@@ -103,8 +103,11 @@ Both are told on the status page and in `notices` of `GET
 and output, reading your history from another LCS server. It changes two
 things, each only while its file is in the folder `LCS_CLAUDE_DIR`: it adds a
 series to a queue (`allow-queues`), and saves a match for a series or replaces
-a wrong one (`allow-matches`). Without the files it only reads. No answer is
-larger than 48,000 characters: the rest comes when the app asks for it. It uses no config file or
+a wrong one (`allow-matches`). Without the files it only reads, and sees no pages. No answer is
+larger than 48,000 characters: the rest comes when the app asks for it. It is
+shown a comic page only while `allow-pages` is there: one at a
+time, as a picture that goes to the AI app's maker, and none past the page
+you are on unless you ask for it. It uses no config file or
 database and opens no port, and it ends when the app closes it. The LCS Mac
 app starts it and sets these itself; set them only to run it by hand.
 

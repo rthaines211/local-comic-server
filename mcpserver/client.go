@@ -59,6 +59,13 @@ const (
 	msgMatchUnsure  = "Couldn't confirm it was saved. Check Review in the app before trying again."
 )
 
+const (
+	msgPagesOff  = `Turn on "Let Claude see comic pages" in LCS Settings, under Claude. No page was sent.`
+	msgNoneOpen  = "No comic has been read on a device that tells LCS its page. Ask which comic and page they mean. A comic read in private stays private."
+	msgNoPage    = "LCS couldn't open that page. Try the comic in the app: it may be damaged, or its drive offline."
+	msgPageLarge = "That page's picture is too large to look at."
+)
+
 // Client talks to the comic server the user chose for Claude. PutQueue and SaveMatch are its only calls
 // that change anything; every other one is a GET.
 type Client struct {
@@ -108,6 +115,51 @@ func (c *Client) Year(ctx context.Context, year int) (*store.YearSummary, error)
 		return nil, err
 	}
 	return &out, nil
+}
+
+// Now says what each device reads, or errNotFound from a server too old to say.
+func (c *Client) Now(ctx context.Context) (*server.NowResponse, error) {
+	var out server.NowResponse
+	if err := c.get(ctx, "/now", &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+const maxPageFile = 64 << 20
+
+// Page is the picture of one page, counted from 0.
+func (c *Client) Page(ctx context.Context, comicID string, page int) ([]byte, error) {
+	req, err := c.request(ctx, http.MethodGet, "/comics/"+url.PathEscape(comicID)+"/pages/"+strconv.Itoa(page), nil)
+	if err != nil {
+		return nil, c.msg(msgNotComics)
+	}
+	req.Header.Set("Sec-Purpose", "prefetch") // nobody opened the comic: LCS gets nothing more ready
+	resp, err := c.http.Do(req)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, c.away()
+	}
+	defer resp.Body.Close()
+	switch {
+	case resp.StatusCode == http.StatusUnauthorized:
+		return nil, c.msg(msgPassword)
+	case resp.StatusCode != http.StatusOK:
+		return nil, UserError(msgNoPage)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxPageFile+1))
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, c.msg(msgUnreachable)
+	}
+	if len(data) > maxPageFile {
+		return nil, UserError(msgPageLarge)
+	}
+	return data, nil
 }
 
 func (c *Client) Queues(ctx context.Context) ([]server.QueueResponse, error) {
@@ -280,6 +332,8 @@ func (c *Client) get(ctx context.Context, pathAndQuery string, out any) error {
 		return c.msg(msgUnreachable)
 	case resp.StatusCode == http.StatusNotFound && pathAndQuery == "/queues":
 		return UserError(msgNoQueues)
+	case resp.StatusCode == http.StatusNotFound && pathAndQuery == "/now":
+		return errNotFound
 	case resp.StatusCode == http.StatusNotFound && strings.HasPrefix(pathAndQuery, "/stats/year"):
 		return UserError(msgNoYear)
 	case (resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed) &&
