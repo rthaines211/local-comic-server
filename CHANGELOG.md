@@ -80,6 +80,7 @@
   matching data file.
 - A comic that got its details written just before LCS was stopped keeps its place, also
   when another comic of exactly its old size came in meanwhile.
+  That also goes for a series of one comic.
 - **Give a comic or a series a cover of your own,** from any picture. Every iPad and
   other app gets it, it is in the backups, and taking it away brings the usual cover
   back. The comic's file never changes.

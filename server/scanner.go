@@ -682,7 +682,7 @@ func scanFolders(comicDirs []string, st *store.Store, coverDir string, ss *admin
 			}
 		}
 	}
-	if err := followMoves(st, ids, seen, entries, coverDir, protected, note); err != nil {
+	if err := followMoves(st, ids, seen, times, entries, coverDir, protected, note); err != nil {
 		// Going on would drop the matches of whatever moved.
 		return abort("aborting: cannot follow moved folders", fmt.Errorf("scanner: moved folders: %w", err))
 	}
