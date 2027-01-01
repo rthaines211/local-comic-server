@@ -56,9 +56,17 @@ func main() {
 	backupPlaces := flag.Bool("backup-places", false, "with -restore: go back to the backup's reading places too, also where newer ones are known")
 	unpack := flag.String("unpack", "", "put the pages of this comic `file` in the folder that comes after it, and stop; no library is needed")
 	version := flag.Bool("version", false, "say which version this is and stop")
+	health := flag.Bool("health", false, "ask the server that runs here how it is and stop; for Docker's health check")
 	flag.Parse()
 	if *version {
 		fmt.Println(admin.Version)
+		return
+	}
+	if *health {
+		if err := askHealth(*configPath, os.Stdout); err != nil {
+			fmt.Println(err)
+			os.Exit(1)
+		}
 		return
 	}
 
@@ -157,6 +165,9 @@ func main() {
 	listener, err := net.Listen("tcp", fmt.Sprintf(":%d", cfg.Port))
 	if err != nil {
 		stopPort(cfg.Port, err)
+	}
+	if server.InContainer() {
+		notePort(cfg.Port)
 	}
 	ready := answerStarting(listener)
 

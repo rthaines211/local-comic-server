@@ -5,8 +5,24 @@ Listings for the self-hosting app catalogs. Nothing here changes the server.
 | Catalog | Files | Status |
 |---|---|---|
 | Unraid Community Applications | `ca_profile.xml` and `templates/gutter-server.xml` at the repo root | Ready to submit |
-| CasaOS / ZimaOS app store | `packaging/casaos/GutterServer/` | Ready to submit |
-| Homebrew | `packaging/homebrew/gutter-server.rb` | Ready for a tap |
+| CasaOS / ZimaOS app store | `packaging/casaos/GutterServer/` | Submitted: IceWhaleTech/CasaOS-AppStore PR 1183 |
+| Homebrew | `packaging/homebrew/gutter-server.rb` | In the tap `rthaines211/homebrew-tap` |
+
+## After each release
+
+Once the tag is on GitHub and its Docker image is there, one command puts the version in
+all three:
+
+```sh
+scripts/update-listings.sh 0.3.0 "Comic ePUBs open, and more."
+```
+
+It sends nothing. It says at the end where each listing goes. `scripts/update-listings.sh
+--check` says which version each one has; the tests fail when they differ.
+
+Homebrew checks the download's fingerprint. GitHub packs the repository's name into that
+file, so **renaming the repository breaks the formula** for everyone until this is run
+again and the tap is updated. That happened in December 2026.
 
 `packaging/icon.png` (512 px) and `packaging/icon.svg` are the listing icon.
 
@@ -50,8 +66,8 @@ To submit, fork it, copy `packaging/casaos/GutterServer/` to
 `Apps/GutterServer/`, run `./scripts/build_dist.sh`, and open a PR against
 `main` saying it is a new app and how it was tested.
 
-- The image is pinned to `0.1.0`. Bump `image`, `version` and `update_at`
-  after each release (v0.2.0 once it is tagged).
+- The image is pinned to one version, so the store needs a pull request after each
+  release.
 - Category must be one of the store's fixed list; `Media` fits.
 - Reviews are slow (months, by the store's own community pages). The BigBear
   store, preinstalled on CasaOS, is a faster second home and takes the same
@@ -74,10 +90,4 @@ Then push the tap to `github.com/rthaines211/homebrew-tap`. Users install with:
 ```sh
 brew install rthaines211/tap/gutter-server
 brew services start gutter-server
-```
-
-To bump to a new release, change `url` to the new tag and update `sha256`:
-
-```sh
-curl -sL https://github.com/rthaines211/gutter-server/archive/refs/tags/vX.Y.Z.tar.gz | shasum -a 256
 ```
