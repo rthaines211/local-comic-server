@@ -179,7 +179,7 @@ func nameNumber(filename string) string {
 
 // pairBySize pairs issues with files of the same size, as indexes. When several
 // have one size (copies of a comic), the same number in the same series goes
-// first, then the same number, then the same series. canBe, if any, rules pairs out.
+// first, then the same number, then the same series. canBe rules pairs out.
 func pairBySize(issues []store.IssueFile, files []comicFile, sizes fileSizes, sameSeries, canBe func(issue, file int) bool) [][2]int {
 	bySize := map[int64][]int{}
 	for i, f := range files {
@@ -197,7 +197,7 @@ func pairBySize(issues []store.IssueFile, files []comicFile, sizes fileSizes, sa
 				continue
 			}
 			for _, j := range bySize[iss.Size] {
-				if taken[j] || canBe != nil && !canBe(i, j) || want.series && !sameSeries(i, j) ||
+				if taken[j] || !canBe(i, j) || want.series && !sameSeries(i, j) ||
 					want.number && nameNumber(iss.Filename) != nameNumber(files[j].name) {
 					continue
 				}

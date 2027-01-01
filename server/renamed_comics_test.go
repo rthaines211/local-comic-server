@@ -256,3 +256,39 @@ func TestAChangedComicIsNotANewOneOfItsOldSize(t *testing.T) {
 		t.Errorf("Saga 002 took the title %q", got)
 	}
 }
+
+// The same when it is the only comic of its series, which could have moved whole.
+func TestAChangedComicAloneIsNotANewOneOfItsOldSize(t *testing.T) {
+	for _, second := range []string{"Saga/Saga 002.cbz", "Monstress/Monstress 001.cbz"} {
+		t.Run(second, func(t *testing.T) {
+			root := t.TempDir()
+			addComic(t, root, "Saga/Saga 001.cbz", "a")
+			srv := scanned(t, root)
+			fillRows(t, srv.Store)
+			first, other := filepath.Join(root, "Saga/Saga 001.cbz"), filepath.Join(root, second)
+			was, err := os.ReadFile(first)
+			if err != nil {
+				t.Fatal(err)
+			}
+			was[len(was)/2] ^= 1 // another comic
+			addComic(t, root, "Saga/Saga 001.cbz", "a, and the details of it")
+			if err := os.MkdirAll(filepath.Dir(other), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(other, was, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			later := time.Now().Add(time.Minute)
+			if err := os.Chtimes(other, later, later); err != nil {
+				t.Fatal(err)
+			}
+			scanAgain(t, srv, root)
+			if titleOf(t, srv, "Saga/Saga 001.cbz") == "" || countOf(t, srv, `SELECT COUNT(*) FROM reading_progress WHERE comic_id = ?`, store.PathToID("Saga/Saga 001.cbz")) != 1 {
+				t.Error("Saga 001 lost what it had")
+			}
+			if got := titleOf(t, srv, second); got != "" {
+				t.Errorf("%s took the title %q", second, got)
+			}
+		})
+	}
+}
