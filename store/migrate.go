@@ -78,8 +78,15 @@ func migrateComicIDTx(tx *sql.Tx, oldID, newID string) error {
 			}
 		}
 	}
+	if _, err := tx.Exec(moveChosenCover, newID, oldID); err != nil {
+		return err
+	}
 	return noteMovedTx(tx, movedComic, oldID, newID)
 }
+
+// moveChosenCover keeps a series' picked cover when its comic gets another id. It
+// isn't in comicIDTables, whose rows can go with a comic: this one is a series.
+const moveChosenCover = `UPDATE series SET chosen_cover = ? WHERE chosen_cover = ? AND chosen_cover <> ''`
 
 // MigrateComicIDFull remaps a comic's path-derived ID everywhere,
 // including the issues row itself (id + filename). Runs in one transaction.
@@ -204,9 +211,11 @@ func migrateSeriesFolderTx(tx *sql.Tx, oldSeriesID, newSeriesID, newFolderPath, 
 		{"series_annuals", "annual_id"},
 		{"series_annuals", "parent_id"},
 		{"series_annuals", "suggest_id"},
+		{"series_annuals", "through_id"},
 		{"removed_issues", "series_id"},
 		{"removed_annuals", "annual_id"}, // choices waiting for the other series
 		{"removed_annuals", "parent_id"},
+		{"removed_annuals", "through_id"},
 	} {
 		if _, err := tx.Exec(`UPDATE OR REPLACE `+tbl.table+` SET `+tbl.col+`=? WHERE `+tbl.col+`=?`,
 			newSeriesID, oldSeriesID); err != nil {

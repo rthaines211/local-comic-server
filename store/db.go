@@ -647,6 +647,16 @@ func migrate(db *sql.DB) error {
 		"CREATE INDEX IF NOT EXISTS idx_series_hidden ON series(id) WHERE hidden <> 0",
 		// "any" = a series is in the list when one of its rules fits.
 		"ALTER TABLE smart_filters ADD COLUMN matching TEXT NOT NULL DEFAULT 'all'",
+		// A series the user made one with another, and the annuals that went along
+		// with it (store/shown_together.go). joined is 2 when the user had said
+		// before that the series stays by itself.
+		"ALTER TABLE series_annuals ADD COLUMN joined INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE series_annuals ADD COLUMN through_id TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE removed_annuals ADD COLUMN joined INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE removed_annuals ADD COLUMN through_id TEXT NOT NULL DEFAULT ''",
+		// The comic whose cover someone picked for the series, '' = the usual one.
+		"ALTER TABLE series ADD COLUMN chosen_cover TEXT NOT NULL DEFAULT ''",
+		"CREATE INDEX IF NOT EXISTS idx_series_chosen_cover ON series(chosen_cover) WHERE chosen_cover <> ''",
 	}
 	for _, stmt := range alters {
 		if err := addColumn(db, stmt, nil); err != nil {

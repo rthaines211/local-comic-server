@@ -353,3 +353,9 @@ func renumberLibrary(db *sql.DB) error {
 	}
 	return tx.Commit()
 }
+
+// NumberToSortBy is an issue's number as SortIssues goes by it, false without one.
+func NumberToSortBy(number string) (float64, bool) {
+	n, ok := parseIssueNum(number)
+	return n.n, ok
+}

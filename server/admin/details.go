@@ -85,6 +85,17 @@ func (a *Admin) MatchInfo(seriesID string) (MatchInfo, error) {
 	if err != nil {
 		return info, err
 	}
+	joined, err := a.Store.JoinedTo(seriesID)
+	if err != nil {
+		return info, err
+	}
+	for _, id := range joined {
+		more, err := a.Store.ListIssues(id)
+		if err != nil {
+			return info, err
+		}
+		issues = append(issues, more...)
+	}
 	info.Missing = enrichment.Missing(s, issues, numbers)
 	return info, nil
 }

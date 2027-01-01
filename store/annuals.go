@@ -28,10 +28,12 @@ type AnnualLink struct {
 	ParentID  string // "" = a series of its own
 	SuggestID string // the likely parent, when it isn't sure enough to use
 	ByUser    bool   // the user decided; a scan leaves it alone
+	Joined    bool   // the user made it one series with ParentID: see shown_together.go
+	ThroughID string // the joined series that brought these annuals to ParentID
 }
 
 func (s *Store) ListAnnualLinks() ([]AnnualLink, error) {
-	rows, err := s.db.Query(`SELECT annual_id, COALESCE(parent_id, ''), suggest_id, set_by = 'user' FROM series_annuals ORDER BY annual_id`)
+	rows, err := s.db.Query(`SELECT annual_id, COALESCE(parent_id, ''), suggest_id, set_by = 'user', joined <> 0, through_id FROM series_annuals ORDER BY annual_id`)
 	if err != nil {
 		return nil, err
 	}
@@ -39,7 +41,7 @@ func (s *Store) ListAnnualLinks() ([]AnnualLink, error) {
 	var out []AnnualLink
 	for rows.Next() {
 		var l AnnualLink
-		if err := rows.Scan(&l.AnnualID, &l.ParentID, &l.SuggestID, &l.ByUser); err != nil {
+		if err := rows.Scan(&l.AnnualID, &l.ParentID, &l.SuggestID, &l.ByUser, &l.Joined, &l.ThroughID); err != nil {
 			return nil, err
 		}
 		out = append(out, l)
@@ -60,6 +62,12 @@ func (s *Store) AnnualParents() (map[string]string, error) {
 		}
 	}
 	return out, nil
+}
+
+// TuckedAnnuals is how many folders of annuals are shown inside another series.
+func (s *Store) TuckedAnnuals() (n int, err error) {
+	err = s.db.QueryRow(`SELECT COUNT(*) FROM series_annuals WHERE COALESCE(parent_id, '') <> '' AND joined = 0`).Scan(&n)
+	return n, err
 }
 
 // SetAutoAnnualLinks replaces every link a scan made with links, leaving the
@@ -126,6 +134,13 @@ func (s *Store) SetAnnualParent(annualID, parentID string) error {
 		return err
 	}
 	before := AnnualLink{}
+	through := ""
+	for _, l := range links {
+		if l.AnnualID == parentID && l.Joined { // it is shown as part of that one
+			through, parentID = parentID, l.ParentID
+			break
+		}
+	}
 	for _, l := range links {
 		if l.AnnualID == annualID {
 			before = l
@@ -135,7 +150,7 @@ func (s *Store) SetAnnualParent(annualID, parentID string) error {
 			return ErrBadAnnualParent
 		}
 	}
-	if annualID == parentID {
+	if annualID == parentID || before.Joined {
 		return ErrBadAnnualParent
 	}
 	if hidden, err := s.HiddenSeriesIDs(); err != nil {
@@ -148,7 +163,7 @@ func (s *Store) SetAnnualParent(annualID, parentID string) error {
 		return err
 	}
 	defer tx.Rollback()
-	if err := putLinkTx(tx, AnnualLink{AnnualID: annualID, ParentID: parentID, ByUser: true}); err != nil {
+	if err := putLinkTx(tx, AnnualLink{AnnualID: annualID, ParentID: parentID, ByUser: true, ThroughID: through}); err != nil {
 		return err
 	}
 	if err := touchTx(tx, annualID, before.ParentID, parentID); err != nil {
@@ -168,7 +183,7 @@ func (s *Store) ClearAnnualParent(annualID string) error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(`DELETE FROM series_annuals WHERE annual_id = ?`, annualID); err != nil {
+	if _, err := tx.Exec(`DELETE FROM series_annuals WHERE annual_id = ? AND joined = 0`, annualID); err != nil {
 		return err
 	}
 	if err := touchTx(tx, annualID, parents[annualID]); err != nil {
@@ -182,10 +197,26 @@ func putLinkTx(tx *sql.Tx, l AnnualLink) error {
 	if l.ByUser {
 		by = "user"
 	}
-	_, err := tx.Exec(`INSERT INTO series_annuals (annual_id, parent_id, suggest_id, set_by) VALUES (?, NULLIF(?, ''), ?, ?)
-		ON CONFLICT(annual_id) DO UPDATE SET parent_id = excluded.parent_id, suggest_id = excluded.suggest_id, set_by = excluded.set_by`,
-		l.AnnualID, l.ParentID, l.SuggestID, by)
+	_, err := tx.Exec(`INSERT INTO series_annuals (annual_id, parent_id, suggest_id, set_by, through_id) VALUES (?, NULLIF(?, ''), ?, ?, ?)
+		ON CONFLICT(annual_id) DO UPDATE SET parent_id = excluded.parent_id, suggest_id = excluded.suggest_id, set_by = excluded.set_by,
+			through_id = excluded.through_id`,
+		l.AnnualID, l.ParentID, l.SuggestID, by, l.ThroughID)
 	return err
+}
+
+// touchListsTx has devices read the queues and collections of these series again.
+func touchListsTx(tx *sql.Tx, ids ...string) error {
+	for _, id := range ids {
+		for _, q := range []string{
+			`UPDATE queues SET updated_at = CURRENT_TIMESTAMP WHERE id IN (SELECT queue_id FROM queue_series WHERE series_id = ?)`,
+			`UPDATE collections SET updated_at = CURRENT_TIMESTAMP WHERE id IN (SELECT collection_id FROM collection_series WHERE series_id = ?)`,
+		} {
+			if _, err := tx.Exec(q, id); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func touchTx(tx *sql.Tx, ids ...string) error {

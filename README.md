@@ -135,6 +135,21 @@ Specials named after a series do the same: `Giant-Size X-Men (1975)` and
 `Amazing Spider-Man King-Size Special`, `Batman 80-Page Giant (1998)`, and
 `Superman Special (1983)`.
 
+### One series in two folders
+
+A series that lies in two folders, such as `Saga` and `Saga 31-60`, is two series to LCS.
+Join them in LCS for Mac: open one, then choose Join With Another Series. Only what is
+shown changes: no file moves, each folder keeps its match, and taking them apart gives back
+what was there. Other apps do it with `PUT /library/{id}/joined-to`
+(`{"series_id": "..."}`) and undo it with `DELETE`.
+
+### The cover of a series
+
+LCS picks the cover by itself: the picture in the folder, or the first comic's. To choose
+another, open a comic's menu in LCS for Mac and pick Use as Series Cover, or send
+`PUT /library/{id}/cover` with `{"comic_id": "..."}`. `DELETE` goes back to LCS's own
+choice.
+
 ### Books, and two series in one folder
 
 With a ComicVine key, a folder of separate books, such as Watchmen beside The

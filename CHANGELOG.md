@@ -17,6 +17,12 @@
   folders.
 - **Issues newer than your matching data file get their title and date,** from
   ComicVine. LCS knew which issues they were and left them blank.
+- **Two folders that are one series can be shown as one.** Pick the other series and
+  its comics are listed together, in order, in LCS, SpinRack and every other app. No
+  file is moved and each comic keeps its reading place, so taking them apart later gives
+  back exactly what you had.
+- **Choose the cover of a series** from any of its comics. It stays after a scan, wins
+  over the picture in the folder, and shows on every device after the next sync.
 - **Stop a scan.** What it found stays, and nothing leaves the library because of it.
   The next scan goes on from there.
 - **Scan one comics folder** instead of all of them. LCS still looks at everything when
