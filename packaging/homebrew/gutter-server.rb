@@ -46,11 +46,6 @@ class GutterServer < Formula
     pkgshare.install "config.example.yaml"
   end
 
-  post_install_steps do
-    mkdir_p "gutter-server", base: :var
-    mkdir_p "log", base: :var
-  end
-
   def caveats
     <<~EOS
       Before starting the service, edit #{etc}/gutter-server.yaml:
@@ -60,7 +55,7 @@ class GutterServer < Formula
       Then open http://localhost:8081 and add http://<this Mac>:8081 in SpinRack.
       Every config key is listed in #{opt_pkgshare}/config.example.yaml.
 
-      Chapter detection reads page text with tesseract: brew install tesseract
+      On Linux, finding chapters reads pages with tesseract: brew install tesseract
     EOS
   end
 
@@ -90,7 +85,7 @@ class GutterServer < Formula
     with_test_process(bin/"gutter-server", "-config", testpath/"config.yaml") do
       output = shell_output("curl --silent --retry 10 --retry-connrefused http://127.0.0.1:#{port}/healthz")
       assert_match "ok", output
-      assert_equal "401", shell_output("curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:#{port}/library")
+      assert_match "401 Unauthorized", shell_output("curl -si http://127.0.0.1:#{port}/library")
       assert_match version.to_s, shell_output("curl -s -u x:brewtest http://127.0.0.1:#{port}/")
     end
   end
