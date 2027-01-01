@@ -25,6 +25,7 @@ type SyncSeriesResponse struct {
 	FolderPath       string          `json:"folder_path"`
 	IssueCount       int             `json:"issue_count"`
 	CoverURL         string          `json:"cover_url"`
+	OwnCover         bool            `json:"own_cover,omitempty"` // a picture someone gave it
 	Writer           string          `json:"writer"`
 	Penciller        string          `json:"penciller"`
 	Publisher        string          `json:"publisher"`
@@ -172,6 +173,11 @@ func (s *Server) HandleSync(w http.ResponseWriter, r *http.Request) {
 		writeInternalError(w, err)
 		return
 	}
+	ownCovers, err := s.Store.SeriesWithOwnCover()
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
 	seriesOut := make([]SyncSeriesResponse, 0, len(changed))
 	for i := range changed {
 		series := &changed[i]
@@ -189,6 +195,7 @@ func (s *Server) HandleSync(w http.ResponseWriter, r *http.Request) {
 			FolderPath: store.DiskFolder(series.FolderPath),
 			IssueCount: series.IssueCount,
 			CoverURL:   coverURL,
+			OwnCover:   ownCovers[series.ID] > 0,
 			Writer:     series.Writer,
 			Penciller:  series.Penciller,
 			Publisher:  series.Publisher,

@@ -80,6 +80,7 @@ type IssueResponse struct {
 	Name            string  `json:"name"`
 	Number          string  `json:"number"`
 	CoverURL        string  `json:"cover_url"`
+	OwnCover        bool    `json:"own_cover,omitempty"` // a picture someone gave it
 	Status          string  `json:"status"`
 	CurrentPage     *int    `json:"current_page"`
 	TotalPages      *int    `json:"total_pages"`
@@ -139,6 +140,7 @@ type SeriesDetailResponse struct {
 	IssueCount       int             `json:"issue_count"`
 	ReadCount        int             `json:"read_count"`
 	CoverURL         string          `json:"cover_url"`
+	OwnCover         bool            `json:"own_cover,omitempty"`
 	Writer           string          `json:"writer"`
 	Penciller        string          `json:"penciller"`
 	Publisher        string          `json:"publisher"`
@@ -324,6 +326,8 @@ func (s *Server) HandleGetSeries(w http.ResponseWriter, r *http.Request) {
 
 		Description: comicvine.StripHTML(series.Description),
 	}
+	own, _ := s.Store.SeriesWithOwnCover()
+	detail.OwnCover = own[series.ID] > 0
 	if links, err := s.Store.ListAnnualLinks(); err == nil {
 		detail.annualFields = s.annualFieldsFor(series, links)
 	}
@@ -367,6 +371,9 @@ func (s *Server) HandleGetSeries(w http.ResponseWriter, r *http.Request) {
 func (s *Server) HandleSeriesCover(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 
+	if own, err := s.ownSeriesCover(id); serveOwnCover(w, r, own, err) {
+		return
+	}
 	name := store.CoverFile("series", id)
 	if s.serveSavedCover(w, r, name, "", func() {}) { // CoverKeeper sees to old ones
 		return
@@ -479,6 +486,8 @@ func (s *Server) issueRows(series *store.Series) []IssueResponse {
 			progressByIssue = map[string]store.Progress{}
 		}
 
+		own, _ := s.Store.OwnCoversIn(series.ID)
+
 		issues := make([]IssueResponse, 0, len(dbIssues))
 		for _, iss := range dbIssues {
 			status := "unread"
@@ -502,7 +511,8 @@ func (s *Server) issueRows(series *store.Series) []IssueResponse {
 				ID:          iss.ID,
 				Name:        iss.Filename,
 				Number:      iss.Number,
-				CoverURL:    "/comics/" + iss.ID + "/cover",
+				CoverURL:    coverAddress(iss.ID, own),
+				OwnCover:    own[iss.ID] > 0,
 				AddedAt:     addedAt,
 				Status:      status,
 				CurrentPage: currentPage,

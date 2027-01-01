@@ -122,6 +122,10 @@ as a spreadsheet: one page with each time something was read, one with every com
 that was finished or begun. Hidden series are left out, and `X-Left-Out` says how
 many comics that is.
 
+A cover of your own: send a picture as the body of `PUT /comics/{id}/cover`, or of
+`PUT /library/{id}/cover/picture` for a series. `DELETE` on the same address takes
+it away. The picture is kept in the library, 700 pixels wide.
+
 Places from YACReader or ComicRack: send `library.ydb`, `ComicDb.xml` or ComicRack's
 backup zip as the body of `POST /imports/places`. The answer says what would come
 in, and `POST /imports/places/{id}` with its `id` brings that in.

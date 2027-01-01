@@ -56,6 +56,9 @@
   and editor. What you type stays after a scan and a new match.
 - **Characters and teams that a comic names itself** are shown, not only those of a
   matching data file.
+- **Give a comic or a series a cover of your own,** from any picture. Every iPad and
+  other app gets it, it is in the backups, and taking it away brings the usual cover
+  back. The comic's file never changes.
 - **Coming from YACReader or ComicRack? Bring your reading places.** LCS reads
   YACReader's library or ComicRack's database, shows what it would mark as read or
   begun, and does so after your yes. A newer place in LCS always stays, comics it can't
