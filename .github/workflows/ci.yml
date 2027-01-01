@@ -95,7 +95,7 @@ jobs:
       - uses: ./spinrack/.github/actions/flutter
         with:
           app: spinrack
-      - run: spinrack/tools/real_server_tests.sh lcs-server
+      - run: spinrack/tools/real_server_tests.sh "$GITHUB_WORKSPACE/lcs-server"
 
   # Everything on a Mac too: HEIC pages, through macOS's own reader, Finder aliases,
   # and the awkward library, on a Mac's own disk.
