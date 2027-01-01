@@ -28,7 +28,7 @@ func (s *Store) ListProgressUpdatedSince(sinceUnixSec int64) ([]Progress, error)
 	rows, err := s.db.Query(`
 		SELECT comic_id, current_page, total_pages, updated_at
 		FROM reading_progress
-		WHERE (CAST(strftime('%s', updated_at) AS INTEGER) > ?1
+		WHERE (CAST(strftime('%s', updated_at) AS INTEGER) > ?1 OR sent_at > ?1
 			OR comic_id IN (SELECT id FROM issues WHERE series_id IN (SELECT id FROM series WHERE shown_again > ?1
 				UNION SELECT annual_id FROM series_annuals WHERE parent_id IN (SELECT id FROM series WHERE shown_again > ?1))))
 			AND `+notHiddenComic, sinceUnixSec)

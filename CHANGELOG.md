@@ -78,6 +78,17 @@
   and editor. What you type stays after a scan and a new match.
 - **Characters and teams that a comic names itself** are shown, not only those of a
   matching data file.
+- A comic that got its details written just before LCS was stopped keeps its place, also
+  when another comic of exactly its old size came in meanwhile.
+- **Give a comic or a series a cover of your own,** from any picture. Every iPad and
+  other app gets it, it is in the backups, and taking it away brings the usual cover
+  back. The comic's file never changes.
+- **Coming from YACReader or ComicRack? Bring your reading places.** LCS reads
+  YACReader's library or ComicRack's database, shows what it would mark as read or
+  begun, and does so after your yes. A newer place in LCS always stays, comics it can't
+  place are listed, and the whole step can be undone. The other app's library and your
+  comics aren't touched.
+- **Open a ComicRack reading list** (.cbl) and see which of its comics you have.
 - **Your whole reading history as a table** (`/stats/table`) that opens in Numbers and
   Excel: each time you read, with the day, the pages and the minutes, and every comic
   you finished or began. Comics that left the library are in it too.

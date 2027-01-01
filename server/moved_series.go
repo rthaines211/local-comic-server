@@ -296,7 +296,7 @@ func pairComics(oldFolder string, issues []store.IssueFile, to seriesEntry, file
 	byName(func(iss store.IssueFile, f comicFile) bool { return sameContents(iss, f) && samePlace(iss, f) })
 	byName(sameContents)
 	gone, used := make([]bool, len(issues)), make([]bool, len(files))
-	for _, p := range pairBySize(issues, files, sizes, func(i, j int) bool { return samePlace(issues[i], files[j]) }) {
+	for _, p := range pairBySize(issues, files, sizes, func(i, j int) bool { return samePlace(issues[i], files[j]) }, nil) {
 		gone[p[0]], used[p[1]] = true, true
 		take(issues[p[0]], files[p[1]])
 	}

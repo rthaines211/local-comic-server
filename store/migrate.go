@@ -41,6 +41,8 @@ var comicIDTables = []struct{ table, col string }{
 	{"kosync_aliases", "comic_id"},
 	{"kosync_progress", "comic_id"},
 	{"kosync_held", "comic_id"},
+	{"place_import_items", "comic_id"},
+	{"comic_covers", "comic_id"},
 }
 
 // idPath is the path below the library folder that a comic id holds, "" for none.
@@ -205,6 +207,7 @@ func migrateSeriesFolderTx(tx *sql.Tx, oldSeriesID, newSeriesID, newFolderPath, 
 		{"queue_series", "series_id"},
 		{"reading_sessions", "series_id"},
 		{"series_match", "series_id"},
+		{"series_covers", "series_id"},
 		{"series_match_before", "series_id"},
 		{"name_offers", "series_id"},
 		{"changes", "series_id"},

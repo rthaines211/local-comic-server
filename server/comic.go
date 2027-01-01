@@ -386,6 +386,11 @@ func (s *Server) HandleDownloadComic(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) HandleComicCover(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	if s.Store != nil {
+		if own, err := s.Store.ComicCover(id); serveOwnCover(w, r, own, err) {
+			return
+		}
+	}
 	name := store.CoverFile("comic", id)
 	stamp := ""
 	absPath, now, ok := s.fileNow(id)

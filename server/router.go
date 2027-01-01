@@ -22,6 +22,7 @@ type Server struct {
 	Store      *store.Store
 	Cache      *cache.LRU
 	CoverDir   string
+	plan       placePlan    // what an import would bring
 	Covers     *CoverKeeper // nil in tests: a saved cover stays as it is
 	BubblesDir string       // bubble-zoom sidecars written by hostjob/bubbles; "" disables
 	Admin      *admin.Admin
@@ -185,6 +186,10 @@ func (s *Server) routes() []route {
 		{"DELETE /library/{id}/joined-to", s.HandleDeleteJoinedTo},
 		{"PUT /library/{id}/cover", s.minding(s.firstOfSeries, s.HandlePutSeriesCover)},
 		{"DELETE /library/{id}/cover", s.minding(s.firstOfSeries, s.HandleDeleteSeriesCover)},
+		{"PUT /library/{id}/cover/picture", s.HandlePutSeriesPicture},
+		{"DELETE /library/{id}/cover/picture", s.HandleDeleteSeriesPicture},
+		{"PUT /comics/{id}/cover", s.HandlePutComicPicture},
+		{"DELETE /comics/{id}/cover", s.HandleDeleteComicPicture},
 		{"GET /library/why", s.HandleWhyNotListed},
 		{"GET /library/arrived", s.HandleArrived},
 		{"GET /library/events", s.HandleLibraryEvents},
@@ -192,6 +197,11 @@ func (s *Server) routes() []route {
 		{"GET /library/missing", s.HandleMissingDetails},
 		{"GET /library/table", s.HandleLibraryTable},
 		{"GET /stats/table", s.HandleHistoryTable},
+		{"GET /imports/places", s.HandleImports},
+		{"POST /imports/places", s.HandleImportPreview},
+		{"POST /imports/places/{id}", s.HandleImport},
+		{"DELETE /imports/places/{id}", s.HandleUndoImport},
+		{"POST /lists/read", s.HandleReadingList},
 		{"POST /series/metadata", s.HandlePatchManySeries},
 		{"GET /comics/{id}/people", s.HandleComicPeople},
 		{"PUT /library/hidden", s.HandleSetHidden},
