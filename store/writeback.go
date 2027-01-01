@@ -105,6 +105,8 @@ type WritebackSource struct {
 	NumberTyped, FormatTyped bool
 	// IssueWriter and IssuePenciller are what someone typed for this issue.
 	IssueWriter, IssuePenciller string
+	// People is who else someone typed for this issue, by PeopleFields.
+	People map[string]string
 	// SeriesWriter and SeriesPenciller are what someone typed for the series. What
 	// its first comic says is not here: that is about its first comic.
 	SeriesWriter, SeriesPenciller string
@@ -132,7 +134,7 @@ type WritebackSource struct {
 // series is left out, or marked as such.
 func (s *Store) WritebackSource(comicID string) (*WritebackSource, error) {
 	var src WritebackSource
-	var creatorsJSON, theirs, coverDate, volumeName, root, name, folderName, matchGenre, publisher, wrote string
+	var creatorsJSON, theirs, people, coverDate, volumeName, root, name, folderName, matchGenre, publisher, wrote string
 	var nameTyped bool
 	var startYear, folderYear int
 	err := s.db.QueryRow(`
@@ -159,6 +161,7 @@ func (s *Store) WritebackSource(comicID string) (*WritebackSource, error) {
 			COALESCE(ie.cover_date, ''),
 			COALESCE(se.creators, '[]'),
 			COALESCE(ie.creators, ''),
+			COALESCE(ie.people, ''),
 			i.root,
 			COALESCE(se.start_year, 0),
 			COALESCE(w.wrote, '')
@@ -190,6 +193,7 @@ func (s *Store) WritebackSource(comicID string) (*WritebackSource, error) {
 		&coverDate,
 		&creatorsJSON,
 		&theirs,
+		&people,
 		&root,
 		&startYear,
 		&wrote,
@@ -225,6 +229,7 @@ func (s *Store) WritebackSource(comicID string) (*WritebackSource, error) {
 		src.SeriesName = stripYearSuffix(withoutBookTag(src.Dir, name))
 	}
 	src.CoverYear, src.CoverMonth, src.CoverDay = parseCoverDate(coverDate)
+	src.People = peopleFrom(people)
 	_ = json.Unmarshal([]byte(wrote), &src.Wrote) // unreadable is as good as none
 
 	tx, err := s.db.Begin()

@@ -4,6 +4,34 @@
 
 ### New
 
+- **Stop a scan.** What it found stays, and nothing leaves the library because of it.
+  The next scan goes on from there.
+- **Scan one comics folder** instead of all of them. LCS still looks at everything when
+  a comic is gone or was moved, because only that shows where it went.
+- **LCS says when the next scan is,** with quiet hours counted in.
+- **Change many series at once.** One publisher, writer, artist or set of genres for all
+  the series you picked, in one step, with Undo. Your comic files aren't written.
+- **The last fifty changes to matches and details, each with Undo**: what it was, what
+  it became, and whether you or LCS did it.
+- **What is missing, in one list**: series without a publisher or a year, and comics
+  without a number.
+- **More to type for a comic**: its cover date, inker, colorist, letterer, cover artist
+  and editor. What you type stays after a scan and a new match.
+- **Characters and teams that a comic names itself** are shown, not only those of a
+  matching data file.
+- **Your library as a table** (`/library/table`) that opens in Numbers and Excel.
+- **"Matched 40 of 130"** while LCS matches a library, and a list of the series you set
+  aside, to take one back.
+- **Comics that iCloud keeps off your Mac are named, and never downloaded by a
+  scan.** LCS lists them, says which folder they are in and what to do in Finder, and
+  downloads one when someone opens it. Before, one scan could fetch a whole library.
+  Dropbox, OneDrive and Google Drive on a Mac work the same.
+- **LCS for Mac comes back by itself after a crash.** Quitting it still quits it.
+- **Easier on a Mac's battery and drives.** The scan by the clock waits until the Mac
+  is plugged in. While macOS says that nothing changed on its own disks, one scan a day
+  is enough, so an external drive nobody reads from can sleep.
+- **Time Machine skips covers and unpacked pages,** which LCS makes again by itself.
+  The library and its settings are still backed up.
 - **A PDF is sharp when you zoom in** (with LCS for Mac that knows how). Its pages were
   drawn once, at 2048 pixels wide. The page you look at up close is now drawn again
   at twice that, and turning pages is as fast as it was.

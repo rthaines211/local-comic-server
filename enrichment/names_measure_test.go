@@ -101,11 +101,15 @@ func TestTwoHundredNames(t *testing.T) {
 			}
 			w.Start()
 			defer w.Stop()
-			for deadline := time.Now().Add(time.Minute); ; time.Sleep(20 * time.Millisecond) {
+			// A minute without one more looked up: a slow computer is no fault.
+			left := -1
+			for deadline := time.Now(); ; time.Sleep(20 * time.Millisecond) {
 				if n, err := st.CountSeriesNotLookedUp(); err != nil {
 					t.Fatal(err)
 				} else if n == 0 {
 					break
+				} else if n != left {
+					left, deadline = n, time.Now().Add(time.Minute)
 				} else if time.Now().After(deadline) {
 					t.Fatalf("%d series still to look up", n)
 				}

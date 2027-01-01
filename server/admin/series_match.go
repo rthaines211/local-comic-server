@@ -345,6 +345,10 @@ func (a *Admin) vineReviewList(w http.ResponseWriter) {
 		return
 	}
 	out := map[string]any{"count": len(items), "items": items, "waiting": waiting}
+	if err := a.reviewExtras(out); err != nil {
+		apiFail(w, err)
+		return
+	}
 	if p := enrichment.ProblemCode(a.Vine.Problem()); p != "" {
 		out["problem"] = p
 		// When it's tried again by itself, in unix ms.

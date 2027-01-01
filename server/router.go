@@ -26,6 +26,8 @@ type Server struct {
 	Admin      *admin.Admin
 	// RescanSeries starts a scan of one series; false when one is running.
 	RescanSeries func(id string) bool
+	// RescanFolder does so for one comics folder.
+	RescanFolder func(folder string) bool
 	Rescan       func()         // scan + pipeline; HandleRefreshLibrary uses it when set
 	Reading      *ReadingCopies // nil: comics being read aren't copied
 	Changes      *ChangeWatch   // nil: nobody tells of changes in the comics folders
@@ -173,11 +175,17 @@ func (s *Server) routes() []route {
 		{"PUT /library/{id}/annual-of", s.HandlePutAnnualOf},
 		{"DELETE /library/{id}/annual-of", s.HandleDeleteAnnualOf},
 		{"GET /library/why", s.HandleWhyNotListed},
+		{"GET /library/arrived", s.HandleArrived},
 		{"GET /library/hidden", s.HandleListHidden},
+		{"GET /library/missing", s.HandleMissingDetails},
+		{"GET /library/table", s.HandleLibraryTable},
+		{"POST /series/metadata", s.HandlePatchManySeries},
+		{"GET /comics/{id}/people", s.HandleComicPeople},
 		{"PUT /library/hidden", s.HandleSetHidden},
 		{"GET /library/{id}", s.HandleGetSeries},
 		{"GET /library", s.HandleListLibrary},
 		{"POST /library/refresh", s.HandleRefreshLibrary},
+		{"DELETE /library/refresh", s.HandleStopScan},
 		{"POST /library/changed", s.HandleLibraryChanged},
 		{"PUT /library/folders", s.HandleFolders},
 		{"POST /library/{id}/refresh", s.HandleRescanSeries},

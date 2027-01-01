@@ -76,23 +76,25 @@ func libraryEntry(series store.Series, extra seriesExtras, genres []string, read
 }
 
 type IssueResponse struct {
-	ID              string   `json:"id"`
-	Name            string   `json:"name"`
-	Number          string   `json:"number"`
-	CoverURL        string   `json:"cover_url"`
-	Status          string   `json:"status"`
-	CurrentPage     *int     `json:"current_page"`
-	TotalPages      *int     `json:"total_pages"`
-	Title           string   `json:"title,omitempty"`
-	Summary         string   `json:"summary,omitempty"`
-	CoverDate       string   `json:"cover_date,omitempty"`
-	Format          string   `json:"format,omitempty"`
-	Writer          string   `json:"writer,omitempty"`
-	Penciller       string   `json:"penciller,omitempty"`
-	WritebackStatus string   `json:"writeback_status,omitempty"`
-	WritebackError  string   `json:"writeback_error,omitempty"`
-	PageCount       float64  `json:"page_count,omitempty"`
-	Characters      []string `json:"characters,omitempty"`
+	ID              string  `json:"id"`
+	Name            string  `json:"name"`
+	Number          string  `json:"number"`
+	CoverURL        string  `json:"cover_url"`
+	Status          string  `json:"status"`
+	CurrentPage     *int    `json:"current_page"`
+	TotalPages      *int    `json:"total_pages"`
+	Title           string  `json:"title,omitempty"`
+	Summary         string  `json:"summary,omitempty"`
+	CoverDate       string  `json:"cover_date,omitempty"`
+	Format          string  `json:"format,omitempty"`
+	Writer          string  `json:"writer,omitempty"`
+	Penciller       string  `json:"penciller,omitempty"`
+	WritebackStatus string  `json:"writeback_status,omitempty"`
+	WritebackError  string  `json:"writeback_error,omitempty"`
+	PageCount       float64 `json:"page_count,omitempty"`
+	// Who is in it, as the match says, else as the comic's own details do.
+	Characters []string `json:"characters,omitempty"`
+	Teams      []string `json:"teams,omitempty"` // only the comic's own details say
 
 	// An annual shown in a series with regular issues, after them. Its number
 	// is in AnnualNumber and Number is empty: SpinRack before 1.3 knows nothing
@@ -421,6 +423,11 @@ func (s *Server) HandleRefreshLibrary(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if folder := r.URL.Query().Get("folder"); folder != "" {
+		s.refreshFolder(w, folder)
+		return
+	}
+
 	// Launch scan in background
 	if s.Rescan != nil {
 		go s.Rescan()
@@ -516,6 +523,10 @@ func (s *Server) issueRows(series *store.Series) []IssueResponse {
 						}
 					}
 				}
+				if len(ir.Characters) == 0 {
+					ir.Characters = ie.FileCharacters
+				}
+				ir.Teams = ie.FileTeams
 			}
 			if wb, ok := writebackStatus[iss.ID]; ok && wb[0] == "error" {
 				ir.WritebackStatus = wb[0]
@@ -653,6 +664,12 @@ func (s *Server) HandleScanStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	sort.Strings(snap.LockedEPUBs)
 	snap.UnreadableComics, snap.UnreadableComicCount = s.unreadableComics(locked)
+	if s.Admin.Scheduler != nil {
+		if at := s.Admin.Scheduler.Next(); !at.IsZero() {
+			snap.NextScanAt = &at
+		}
+		snap.WaitsForPower = s.Admin.Scheduler.WaitsForPower()
+	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(snap)
 }

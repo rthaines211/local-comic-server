@@ -44,7 +44,9 @@ type IssueEnrichment struct {
 	// series' are known.
 	Creators   string
 	EnrichedAt int64
-	FilePages  int // pages in the comic's file, only from ListIssueDetails
+	// Only from ListIssueDetails: what the comic's file has and says.
+	FilePages                 int
+	FileCharacters, FileTeams []string
 }
 
 type EnrichmentState struct {
@@ -434,6 +436,13 @@ func (s *Store) UpsertSeriesEnrichment(e SeriesEnrichment) error {
 		return err
 	}
 	defer tx.Rollback()
+	if err := upsertSeriesEnrichmentTx(tx, e); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func upsertSeriesEnrichmentTx(tx *sql.Tx, e SeriesEnrichment) (err error) {
 	var stored string
 	switch err := tx.QueryRow(`SELECT creators FROM series_enrichment WHERE series_id = ?`, e.SeriesID).Scan(&stored); {
 	case err == nil:
@@ -447,7 +456,7 @@ func (s *Store) UpsertSeriesEnrichment(e SeriesEnrichment) error {
 	case !errors.Is(err, sql.ErrNoRows):
 		return err
 	}
-	if _, err := tx.Exec(`
+	_, err = tx.Exec(`
 		INSERT INTO series_enrichment
 			(series_id, comicvine_volume_id, description, publisher, start_year, creators,
 			 genre, gcd_series_id, secondary_source, volume_name, status, enriched_at)
@@ -465,10 +474,8 @@ func (s *Store) UpsertSeriesEnrichment(e SeriesEnrichment) error {
 			status = excluded.status,
 			enriched_at = excluded.enriched_at
 	`, e.SeriesID, e.VolumeID, e.Description, e.Publisher, e.StartYear, e.Creators,
-		e.Genre, e.GCDSeriesID, e.SecondarySource, e.VolumeName, e.Status, e.EnrichedAt); err != nil {
-		return err
-	}
-	return tx.Commit()
+		e.Genre, e.GCDSeriesID, e.SecondarySource, e.VolumeName, e.Status, e.EnrichedAt)
+	return err
 }
 
 func (s *Store) GetSeriesEnrichment(seriesID string) (*SeriesEnrichment, error) {
@@ -539,7 +546,13 @@ func (s *Store) ClearMatchDetails(seriesID string) error {
 		return err
 	}
 	defer tx.Rollback()
+	if err := clearMatchDetailsTx(tx, seriesID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
 
+func clearMatchDetailsTx(tx *sql.Tx, seriesID string) error {
 	typed, err := typedInTx(tx, seriesID)
 	if err != nil {
 		return err
@@ -568,10 +581,7 @@ func (s *Store) ClearMatchDetails(seriesID string) error {
 			return err
 		}
 	}
-	if err := clearIssueMatchTx(tx, `issue_id IN (SELECT id FROM issues WHERE series_id = ?)`, seriesID); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return clearIssueMatchTx(tx, `issue_id IN (SELECT id FROM issues WHERE series_id = ?)`, seriesID)
 }
 
 func blankUnlessTyped(table, col, blank string) string {
@@ -584,7 +594,8 @@ func clearIssueMatchTx(tx *sql.Tx, where, id string) error {
 	where += ` AND ` + notPicked("issue_enrichment.issue_id")
 	for _, q := range []string{
 		`DELETE FROM issue_enrichment WHERE ` + where + ` AND manual_fields IN ('', '[]')`,
-		`UPDATE issue_enrichment SET comicvine_issue_id = 0, cover_date = '', page_count = 0, characters = '[]', creators = '', ` +
+		`UPDATE issue_enrichment SET comicvine_issue_id = 0, page_count = 0, characters = '[]', creators = '', ` +
+			blankUnlessTyped("issue_enrichment", "cover_date", "''") + `, ` +
 			blankUnlessTyped("issue_enrichment", "title", "''") + `, ` +
 			blankUnlessTyped("issue_enrichment", "summary", "''") + ` WHERE ` + where + ` AND manual_fields NOT IN ('', '[]')`,
 	} {
@@ -614,7 +625,7 @@ func upsertIssueEnrichment(db interface {
 			comicvine_issue_id = excluded.comicvine_issue_id,
 			title = `+keepManual("issue_enrichment", "title")+`,
 			summary = `+keepManual("issue_enrichment", "summary")+`,
-			cover_date = excluded.cover_date,
+			cover_date = `+keepManual("issue_enrichment", "cover_date")+`,
 			page_count = excluded.page_count,
 			characters = excluded.characters,
 			creators = excluded.creators,

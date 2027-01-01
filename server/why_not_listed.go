@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/rthaines211/gutter-server/archive"
+	"github.com/rthaines211/gutter-server/incloud"
 	"github.com/rthaines211/gutter-server/store"
 )
 
@@ -58,6 +59,7 @@ type notListed struct {
 	Code     string `json:"code"`
 	Text     string `json:"text"`
 	SeriesID string `json:"series_id,omitempty"`
+	ComicID  string `json:"comic_id,omitempty"` // when it is in the library
 	Series   string `json:"series,omitempty"`
 	Instead  string `json:"instead,omitempty"` // the file that is listed for it
 }
@@ -154,7 +156,7 @@ func (s *Server) whyNotListed(ctx context.Context, path string) (notListed, erro
 			last := i == len(parts)-1
 			if last && !fi.IsDir() {
 				if strings.HasPrefix(name, ".") && strings.HasSuffix(name, ".icloud") {
-					return because(whyInCloud, "This file is still in iCloud. Download it in Finder, then scan again.")
+					return because(whyInCloud, whyInCloudText("This file is", path))
 				}
 				if strings.HasPrefix(name, ".") {
 					return because(whyHidden, "Its name starts with a dot, which hides a file. Rename it, then scan again.")
@@ -181,7 +183,7 @@ func (s *Server) whyComicNotListed(path, root string) (notListed, error) {
 	out := notListed{Path: path}
 	seriesID, err := s.Store.SeriesIDForComic(id)
 	if err == nil {
-		out.Listed, out.Code, out.SeriesID = true, whyListed, seriesID
+		out.Listed, out.Code, out.SeriesID, out.ComicID = true, whyListed, seriesID, id
 		out.Series = s.shownName(seriesID)
 		out.Text = fmt.Sprintf("This is in the library, in %s.", out.Series)
 		hidden, err := s.Store.HiddenSeriesIDs()
@@ -193,9 +195,16 @@ func (s *Server) whyComicNotListed(path, root string) (notListed, error) {
 			out.Text = fmt.Sprintf("This is in %s, a series you hid. Show it again under Hidden, in the sidebar of LCS.", out.Series)
 			return out, nil
 		}
-		if _, problem, err := s.Store.FileRead(id); err == nil && problem != "" {
+		_, problem, err := s.Store.FileRead(id)
+		if incloud.Only(path) {
+			problem, err = whyInCloud, nil // now, whatever a scan found
+		}
+		if err == nil && problem != "" {
 			out.Code = problem
 			out.Text = fmt.Sprintf("This is in the library, in %s, but it can't be opened. %s", out.Series, problemText(problem, path))
+			if problem == whyInCloud {
+				out.Text = fmt.Sprintf("This is in the library, in %s. %s", out.Series, whyInCloudText("Its file is", path))
+			}
 			if problem == archive.Incomplete {
 				out.Text = fmt.Sprintf("This is in the library, in %s. %s", out.Series, problemText(problem, path))
 			}
@@ -212,6 +221,9 @@ func (s *Server) whyComicNotListed(path, root string) (notListed, error) {
 		}
 		kind := kindOf(name)
 		return because(kind, wrongKindText(kind, name))
+	}
+	if mustLookInto(name) && incloud.Only(path) {
+		return because(whyInCloud, whyInCloudText("This file is", path))
 	}
 	f, err := os.Open(path)
 	if err != nil {
@@ -401,7 +413,7 @@ func (s *Server) whyFolderNotListed(ctx context.Context, dir, root string) (notL
 		out.Instead = one.Instead
 		return because(one.Code, fmt.Sprintf("None of the files here is listed. For %s: %s", filepath.Base(one.Path), one.Text))
 	case count[whyInCloud] > 0:
-		return because(whyInCloud, "The files here are still in iCloud. Download the folder in Finder, then scan again.")
+		return because(whyInCloud, whyInCloudText("The files here are", dir))
 	case unread != nil:
 		return because(folderProblem(unread), "LCS couldn't look into every folder in here. "+folderText(folderProblem(unread), unread))
 	case count[whyPacked] > 0:
@@ -422,6 +434,10 @@ func (s *Server) whyFolderNotListed(ctx context.Context, dir, root string) (notL
 		return because(whyHidden, "There are only hidden folders here, and LCS doesn't look into those.")
 	}
 	return because(whyEmptyFolder, "This folder is empty. Put comics in it, then scan again.")
+}
+
+func whyInCloudText(what, path string) string {
+	return fmt.Sprintf("%s only in %s. Right-click it in Finder and choose Download Now or Keep Downloaded, then scan again.", what, incloud.Name(path))
 }
 
 func counted(n int, what string) string {

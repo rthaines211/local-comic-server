@@ -41,6 +41,14 @@ type SkippedFolder struct {
 	Text string `json:"text"`
 }
 
+// CloudFolder is a folder with comics that iCloud, or another cloud, keeps off
+// this disk, with what to do.
+type CloudFolder struct {
+	Path   string `json:"path"`
+	Comics int    `json:"comics"`
+	Text   string `json:"text"`
+}
+
 // SeriesScan is how the last scan of one series went.
 type SeriesScan struct {
 	SeriesID string `json:"series_id"`
@@ -53,6 +61,18 @@ type SeriesScan struct {
 	NewIssues     int  `json:"new_issues"`
 	RemovedIssues int  `json:"removed_issues"`
 	StillCopying  int  `json:"still_copying"`
+}
+
+// FolderScan is how the last scan of one comics folder went.
+type FolderScan struct {
+	Path    string `json:"path"`
+	Running bool   `json:"running"`
+	Failed  bool   `json:"failed"`
+	Stopped bool   `json:"stopped"`
+	// WholeLibrary: a comic was gone, moved or part of a series elsewhere, so all
+	// of the library was scanned.
+	WholeLibrary bool `json:"whole_library"`
+	NewIssues    int  `json:"new_issues"`
 }
 
 type ScanSnapshot struct {
@@ -80,11 +100,23 @@ type ScanSnapshot struct {
 	// Folders the last scan couldn't read. Their series are kept as they were.
 	UnreadableFolders []string        `json:"unreadable_folders"`
 	SkippedFolders    []SkippedFolder `json:"skipped_folders"`
+	// Folders whose comics the last scan found only in a cloud, so not read.
+	CloudFolders []CloudFolder `json:"cloud_folders"`
 	// What the last scan found, null when none went well since the start.
 	Found *ScanFound `json:"found"`
 	// The last scan of one series since the start, else null. It says nothing of
 	// the whole library, and what is above is still of the last scan of that.
 	SeriesScan *SeriesScan `json:"series_scan"`
+	// The same for the last scan of one comics folder.
+	FolderScan *FolderScan `json:"folder_scan"`
+	// The newest scan ended because someone stopped it. What it had found by then
+	// is in the library, and nothing was removed.
+	Stopped bool `json:"stopped"`
+	// When the next scan starts by itself, null when none does: then scans are
+	// only by hand. Set by the handler.
+	NextScanAt *time.Time `json:"next_scan_at"`
+	// A scan is due and starts once this Mac is plugged in. Set by the handler.
+	WaitsForPower bool `json:"waits_for_power"`
 	// Comics the last scan left because they were still being copied. There is
 	// another scan soon.
 	StillCopying int `json:"still_copying"`
@@ -130,7 +162,11 @@ type ScanState struct {
 	skipped          []SkippedFolder
 	found            *ScanFound
 	seriesScan       *SeriesScan
+	folderScan       *FolderScan
+	stopped          bool
 	copying          int
+	inCloud          []CloudFolder
+	elsewhere        bool
 	failure          string
 	failedAt         time.Time
 
@@ -217,6 +253,13 @@ func (ss *ScanState) SetSeriesScan(s SeriesScan) {
 	ss.mu.Unlock()
 }
 
+// SetFolderScan notes how a scan of one comics folder goes.
+func (ss *ScanState) SetFolderScan(f FolderScan) {
+	ss.mu.Lock()
+	ss.folderScan = &f
+	ss.mu.Unlock()
+}
+
 // StartScan begins a scan, once a rename that is going on is done.
 func (ss *ScanState) StartScan() { ss.start(true) }
 
@@ -241,6 +284,7 @@ func (ss *ScanState) start(whole bool) {
 		ss.mu.Lock()
 	}
 	ss.isScanning = true
+	ss.stopped = false
 	ss.scanStartedAt = time.Now()
 	ss.scanned = 0
 	ss.total = 0
@@ -291,6 +335,28 @@ func (ss *ScanState) progressLocked() (scanned, total int, ok bool) {
 func (ss *ScanState) SetCopying(n int) {
 	ss.mu.Lock()
 	ss.copying = n
+	ss.mu.Unlock()
+}
+
+// SetElsewhere notes whether some of the library is outside the comics folders, on
+// another drive than they are or in a cloud, where nobody may tell of a change.
+func (ss *ScanState) SetElsewhere(yes bool) {
+	ss.mu.Lock()
+	ss.elsewhere = yes
+	ss.mu.Unlock()
+}
+
+// Elsewhere is that.
+func (ss *ScanState) Elsewhere() bool {
+	ss.mu.RLock()
+	defer ss.mu.RUnlock()
+	return ss.elsewhere
+}
+
+// SetInCloud notes the folders with comics that this scan found only in a cloud.
+func (ss *ScanState) SetInCloud(folders []CloudFolder) {
+	ss.mu.Lock()
+	ss.inCloud = folders
 	ss.mu.Unlock()
 }
 
@@ -373,6 +439,16 @@ func (ss *ScanState) FailScan(why string) {
 // says nothing of the library, so what the last one found stays known.
 func (ss *ScanState) DropScan() { ss.EndSeriesScan() }
 
+// StopScan ends a scan that someone stopped. What the last whole one found stays
+// known, as with DropScan.
+func (ss *ScanState) StopScan() {
+	ss.mu.Lock()
+	ss.stopped = true
+	ss.mu.Unlock()
+	ss.AddLog("INFO", "scan stopped; what it found is kept")
+	ss.EndSeriesScan()
+}
+
 // SetLastScan tells of a scan from before this start.
 func (ss *ScanState) SetLastScan(at time.Time) {
 	ss.mu.Lock()
@@ -420,8 +496,11 @@ func (ss *ScanState) Snapshot() ScanSnapshot {
 
 		UnreadableFolders: folders,
 		SkippedFolders:    append([]SkippedFolder{}, ss.skipped...),
+		CloudFolders:      append([]CloudFolder{}, ss.inCloud...),
 		Found:             ss.found,
 		SeriesScan:        ss.seriesScan,
+		FolderScan:        ss.folderScan,
+		Stopped:           ss.stopped,
 		StillCopying:      ss.copying,
 	}
 }

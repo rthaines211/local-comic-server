@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/rthaines211/gutter-server/archive"
+	"github.com/rthaines211/gutter-server/incloud"
 	"github.com/rthaines211/gutter-server/match/parse"
 	"github.com/rthaines211/gutter-server/metadata"
 	"github.com/rthaines211/gutter-server/moves"
@@ -176,15 +177,17 @@ func inReadingOrder(e seriesEntry, files []comicFile, stored []store.Issue) []co
 }
 
 func ScanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin.ScanState) error {
-	return scanLibrary(comicDirs, st, coverDir, ss, nil)
+	return scanLibrary(comicDirs, st, coverDir, ss, nil, "")
 }
 
-// scanLibrary scans the library, or only one series of it: see seriesOnly.
-func scanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin.ScanState, only *seriesOnly) (err error) {
+// scanLibrary scans the library, or only one series of it (see seriesOnly), or
+// only the comics folder root (see RescanFolder); "" for all of them.
+func scanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin.ScanState, only *seriesOnly, root string) (err error) {
+	scanStopping.Store(false)
 	// The library is as the scan left it: each series is saved in one step.
 	defer caught("scanner", func() {
 		err = errScanFault
-		if ss != nil && only != nil {
+		if ss != nil && (only != nil || root != "") {
 			ss.EndSeriesScan()
 		} else if ss != nil {
 			ss.AddLog("ERROR", err.Error())
@@ -192,7 +195,7 @@ func scanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		}
 	})
 	for turn := 1; ; turn++ {
-		if err := scanFolders(comicDirs, st, coverDir, ss, only, turn < aliasTurns); err != errScanAgain {
+		if err := scanFolders(comicDirs, st, coverDir, ss, only, root, turn < aliasTurns); err != errScanAgain {
 			return err
 		}
 	}
@@ -200,7 +203,7 @@ func scanLibrary(comicDirs []string, st *store.Store, coverDir string, ss *admin
 
 // scanFolders is one go at it. With mayRestart it returns errScanAgain, before it
 // changes anything, when it finds that aliases lead to other folders than before.
-func scanFolders(comicDirs []string, st *store.Store, coverDir string, ss *admin.ScanState, only *seriesOnly, mayRestart bool) error {
+func scanFolders(comicDirs []string, st *store.Store, coverDir string, ss *admin.ScanState, only *seriesOnly, oneRoot string, mayRestart bool) error {
 	// An organize apply renames/moves folders on disk; a scan racing it would
 	// see a stale directory listing and CASCADE-delete series whose folders
 	// just moved out from under it. Refuse until organize finishes.
@@ -210,7 +213,7 @@ func scanFolders(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		return nil
 	}
 	if ss != nil {
-		if only != nil {
+		if only != nil || oneRoot != "" {
 			ss.StartSeriesScan()
 		} else {
 			ss.StartScan()
@@ -221,7 +224,9 @@ func scanFolders(comicDirs []string, st *store.Store, coverDir string, ss *admin
 	abort := func(msg string, err error) error {
 		if ss != nil && errors.Is(err, ErrFoldersChanged) {
 			ss.DropScan()
-		} else if ss != nil && only != nil {
+		} else if ss != nil && errors.Is(err, ErrScanStopped) {
+			ss.StopScan()
+		} else if ss != nil && (only != nil || oneRoot != "") {
 			ss.EndSeriesScan() // RescanSeries says how it went
 		} else if ss != nil {
 			ss.AddLog("ERROR", msg)
@@ -249,6 +254,9 @@ func scanFolders(comicDirs []string, st *store.Store, coverDir string, ss *admin
 	}
 	chosen := comicDirs
 	comicDirs = store.LibraryRoots()
+	if oneRoot != "" && !slices.Contains(comicDirs, oneRoot) {
+		return wholeScan(oneRoot + " is inside another comics folder")
+	}
 	if only != nil {
 		if err := only.find(st); err != nil {
 			return wholeScan(err.Error())
@@ -298,6 +306,7 @@ func scanFolders(comicDirs []string, st *store.Store, coverDir string, ss *admin
 	}
 
 	seen := fileSizes{}
+	var clouds cloudFiles
 	times := map[string]int64{}    // when each comic was last changed, by comicKey
 	kept := map[string]keptFiles{} // folder -> what is kept with its comics
 	isRoot := map[string]bool{}
@@ -330,7 +339,7 @@ func scanFolders(comicDirs []string, st *store.Store, coverDir string, ss *admin
 	}
 	walk := &libraryWalk{seen: map[string][]string{}, failed: skip} // a failed read is not an empty folder
 	walk.enter = func(dir, name string) bool {
-		if foldersChanging.Load() {
+		if cutShort() != nil {
 			return false // what was found is dropped below
 		}
 		// A root inside this root is walked as its own.
@@ -369,10 +378,11 @@ func scanFolders(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		if files != (keptFiles{}) {
 			kept[dir] = files
 		}
+		clouds.placeholders(dir, inDir)
 		if len(comics) == 0 {
 			return true
 		}
-		seen.add(dir, comics, times)
+		clouds = append(clouds, seen.add(dir, comics, times)...)
 		sort.Slice(comics, func(i, j int) bool { return naturalLess(comics[i], comics[j]) })
 		entries = append(entries, seriesEntry{name: folderTitle(dir, comics), dir: dir, comics: comics, root: rootOf(dir)})
 		return true
@@ -397,6 +407,13 @@ func scanFolders(comicDirs []string, st *store.Store, coverDir string, ss *admin
 	for i, root := range comicDirs {
 		rootAt[root] = i
 		if !only.near(root) {
+			continue
+		}
+		if oneRoot != "" && root != oneRoot { // left alone, as if its drive were away
+			partial = true
+			skipped = append(skipped, root)
+			walk.away = append(walk.away, root)
+			usable--
 			continue
 		}
 		if store.RootOffline(root) {
@@ -442,7 +459,8 @@ func scanFolders(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		}
 		if only == nil {
 			comics, _ := pick.comics(root, root, inRoot)
-			seen.add(root, comics, times)
+			clouds.placeholders(root, inRoot)
+			clouds = append(clouds, seen.add(root, comics, times)...)
 			entries = append(entries, looseEntries(st, root, comics)...)
 		}
 		walk.contents(root, resolved, inRoot, true)
@@ -450,8 +468,8 @@ func scanFolders(comicDirs []string, st *store.Store, coverDir string, ss *admin
 	if only == nil { // a link in its folders ends a scan of one series below
 		walk.follow()
 	}
-	if foldersChanging.Load() {
-		return abort("stopping: the comics folders change", ErrFoldersChanged)
+	if why := cutShort(); why != nil {
+		return abort(why.Error(), why)
 	}
 	if only == nil && mayRestart && followsAliases {
 		recheckRoots() // an alias on a drive that went away isn't gone
@@ -480,6 +498,33 @@ func scanFolders(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		}
 	}
 
+	if oneRoot != "" {
+		if len(skipped) > len(comicDirs)-1 {
+			return wholeScan("not every folder in it can be read")
+		}
+		if err := folderAlone(st, oneRoot, seen); err != nil {
+			return wholeScan(err.Error())
+		}
+	}
+
+	// A scan of one part says nothing of the rest.
+	if clouds = append(clouds, pick.inCloud...); only == nil && oneRoot == "" {
+		if ss != nil {
+			// A download that is done isn't always told as a change either.
+			ss.SetElsewhere(walk.linked || len(clouds) > 0 || len(places) > len(comicDirs) ||
+				slices.ContainsFunc(comicDirs, func(dir string) bool { return !slices.Contains(chosen, dir) }))
+		}
+		found := clouds.folders()
+		for _, f := range found {
+			log.Printf("scanner: %s: %s", f.Path, f.Text)
+			if ss != nil {
+				ss.AddLog("WARN", f.Path+": "+f.Text)
+			}
+		}
+		if ss != nil {
+			ss.SetInCloud(found)
+		}
+	}
 	entries, copying, err := waitForCopies(st, entries, seen, times)
 	if err != nil {
 		return abort("aborting: cannot read the database", fmt.Errorf("scanner: files being copied: %w", err))
@@ -620,6 +665,15 @@ func scanFolders(comicDirs []string, st *store.Store, coverDir string, ss *admin
 	if only != nil && (len(entries) != 1 || ids.of(entries[0]) != only.series || !strings.EqualFold(entries[0].dir, only.folder)) {
 		return wholeScan("its folders are more than one series now")
 	}
+	if oneRoot != "" {
+		for _, e := range entries {
+			if more, err := spreads(st, ids.of(e), e, protected); err != nil {
+				return abort("aborting: cannot read the database", fmt.Errorf("scanner: comics of %s: %w", e.dir, err))
+			} else if more {
+				return wholeScan(e.dir + " belongs to a series in another folder")
+			}
+		}
+	}
 	for i := range entries {
 		if e := &entries[i]; len(e.twins) > 0 || len(e.parts) > 0 {
 			if e.listed, err = listedComics(st, ids.of(*e)); err != nil {
@@ -689,7 +743,8 @@ func scanFolders(comicDirs []string, st *store.Store, coverDir string, ss *admin
 	unread := func(first comicFile) (problem string, yes bool) {
 		size, mtime := seen.of(first), times[comicKey(first.path())]
 		was, problem, err := st.FileRead(first.id())
-		return problem, err != nil || size == 0 || was != store.FileStamp{Size: size, MTime: mtime} || problem == archive.Slow || problem == noAccess
+		return problem, err != nil || size == 0 || was != store.FileStamp{Size: size, MTime: mtime} || problem == archive.Slow || problem == noAccess ||
+			problem == whyInCloud && !incloud.Only(first.path())
 	}
 
 	// The comics are read ahead. What a turn changes can prove a guess wrong,
@@ -746,8 +801,8 @@ func scanFolders(comicDirs []string, st *store.Store, coverDir string, ss *admin
 	})
 
 	for turn, e := range entries {
-		if foldersChanging.Load() { // the series so far are whole, and nothing was removed
-			return abort("stopping: the comics folders change", ErrFoldersChanged)
+		if why := cutShort(); why != nil { // the series so far are whole, and nothing was removed
+			return abort(why.Error(), why)
 		}
 		seriesID := ids.of(e)
 		allIDs = append(allIDs, seriesID)
@@ -834,7 +889,7 @@ func scanFolders(comicDirs []string, st *store.Store, coverDir string, ss *admin
 			}
 			if !again {
 				// Of the ones that open, there was nothing to say the first time.
-				if problem != "" && problem != archive.Empty && !archive.IsPDF(files[0].name) {
+				if problem != "" && problem != archive.Empty && problem != whyInCloud && !archive.IsPDF(files[0].name) {
 					noteDamaged(files[0].path(), problem)
 				}
 				if ss != nil {
@@ -857,8 +912,9 @@ func scanFolders(comicDirs []string, st *store.Store, coverDir string, ss *admin
 			// The drive gave us the file, so it's the file: it is listed like
 			// any other, and says nothing about the drive.
 			ok = true
-			d, _ := readFileDetails(firstPath)
-			noteDamaged(firstPath, d.Problem)
+			if d, _ := readFileDetails(firstPath); d.Problem != whyInCloud {
+				noteDamaged(firstPath, d.Problem)
+			}
 		}
 		place := placeOf(first.dir)
 		if ok {
@@ -1071,7 +1127,7 @@ func scanFolders(comicDirs []string, st *store.Store, coverDir string, ss *admin
 	}
 
 	enough := time.Now().Add(scanDetailsTime)
-	if err := readDetails(st, readsAtOnce, func() bool { return time.Now().After(enough) || foldersChanging.Load() }); err != nil {
+	if err := readDetails(st, readsAtOnce, func() bool { return time.Now().After(enough) || cutShort() != nil }); err != nil {
 		log.Printf("scanner: reading titles and dates: %v", err)
 	}
 
@@ -1102,7 +1158,10 @@ func scanFolders(comicDirs []string, st *store.Store, coverDir string, ss *admin
 		}
 	}
 
-	if ss != nil {
+	if ss != nil && oneRoot != "" {
+		ss.AddLog("DONE", "scan complete · "+oneRoot)
+		ss.EndSeriesScan()
+	} else if ss != nil {
 		ss.FinishScan(admin.ScanResult{
 			SeriesCount:       len(allIDs),
 			NewCount:          newCount,
@@ -1281,8 +1340,8 @@ func oldestMtime(e seriesEntry, times map[string]int64) time.Time {
 	return oldest
 }
 
-// readComicDir is os.ReadDir; a var so a test can fail one folder's read.
-var readComicDir = os.ReadDir
+// readComicDir is os.ReadDir, also in iCloud; a var so a test can fail one folder's read.
+var readComicDir = incloud.ReadDir
 
 // listFiles lists the files in dir that can be comics by their names, and what
 // else is of use there.
@@ -1326,7 +1385,7 @@ func listComics(dir string) ([]string, error) {
 // read is listed, like a damaged CBZ: the drive may be away.
 func skipEPUB(path string) bool {
 	fi, err := os.Stat(path)
-	if err != nil {
+	if err != nil || incloud.OnlyThere(path, fi) {
 		return false
 	}
 	key := fmt.Sprintf("%s|%d|%d", path, fi.Size(), fi.ModTime().UnixNano())
@@ -1409,6 +1468,9 @@ func fileReads(path string) bool {
 
 // driveGives is fileReads, and also tells when the drive took too long to say.
 func driveGives(path string) (reads, late bool) {
+	if incloud.Only(path) {
+		return true, false // the disk is there, the file is elsewhere
+	}
 	ch := make(chan bool, 1)
 	go func() {
 		f, err := os.Open(path)
@@ -1578,6 +1640,9 @@ var openFront = archive.OpenFront
 // at coverPath, for the series' cover. It keeps nothing on disk. Bounded by
 // scanTimeoutFor.
 func readFirstComic(comicPath, coverPath string) comicRead {
+	if incloud.Only(comicPath) {
+		return comicRead{path: comicPath}
+	}
 	if archive.IsPDF(comicPath) {
 		archive.PreparePDF() // slow once; not this file's fault, so not on its clock
 	}

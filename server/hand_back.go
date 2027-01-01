@@ -68,7 +68,9 @@ func (s *Server) handBack(w http.ResponseWriter, r *http.Request, seriesID strin
 	}
 	apply = func() error { return nil }
 	// Only the files say these.
-	ownOnly := !slices.ContainsFunc(req.Fields, func(f string) bool { return f != "number" && f != "format" && f != "genres" })
+	ownOnly := !slices.ContainsFunc(req.Fields, func(f string) bool {
+		return f != "number" && f != "format" && f != "genres" && !slices.Contains(store.PeopleFields, f)
+	})
 	if s.Admin != nil && !ownOnly {
 		if apply, err = s.Admin.DetailsAgain(seriesID); err != nil {
 			admin.DetailsError(w, err)

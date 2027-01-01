@@ -12,6 +12,7 @@ import (
 	"github.com/rthaines211/gutter-server/comicvine"
 	"github.com/rthaines211/gutter-server/creators"
 	"github.com/rthaines211/gutter-server/store"
+	"github.com/rthaines211/gutter-server/writeback"
 )
 
 // CreatorListEntry is one entry of GET /creators: a library creator grouped
@@ -322,61 +323,112 @@ func (s *Server) HandleCreatorVolume(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, detail)
 }
 
-// HandleCreatorIssueCredits handles GET /creators/issues/{comicId}.
+// HandleCreatorIssueCredits handles GET /creators/issues/{comicId}: who made a comic,
+// as someone typed and as its match says.
 func (s *Server) HandleCreatorIssueCredits(w http.ResponseWriter, r *http.Request) {
 	comicID := r.PathValue("comicId")
-	cvIssueID, err := s.Store.IssueComicVineID(comicID)
-	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			writeJSONError(w, http.StatusNotFound, "comic has no matched comicvine issue")
-			return
-		}
+	typed, err := s.Store.TypedPeople(comicID)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		writeInternalError(w, err)
 		return
+	}
+	credits, no := s.matchCredits(comicID)
+	switch {
+	case len(typed) > 0:
+		writeJSON(w, append([]store.Creator{}, writeback.WithTyped(credits, typed)...))
+	case no == nil:
+		writeJSON(w, append([]store.Creator{}, credits...))
+	case no.err != nil:
+		writeInternalError(w, no.err)
+	default:
+		writeJSONError(w, no.status, no.text)
+	}
+}
+
+// noCredits is why there are none to show.
+type noCredits struct {
+	status int
+	text   string
+	err    error
+}
+
+// matchCredits is who a comic's match says made it. It can ask ComicVine.
+func (s *Server) matchCredits(comicID string) ([]store.Creator, *noCredits) {
+	cvIssueID, err := s.Store.IssueComicVineID(comicID)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, &noCredits{status: http.StatusNotFound, text: "comic has no matched comicvine issue"}
+	}
+	if err != nil {
+		return nil, &noCredits{err: err}
 	}
 
 	indexed := s.creators() != nil
 	if indexed {
 		credits, err := s.creators().IssueCredits(cvIssueID)
 		if err == nil && len(credits) > 0 {
-			writeJSON(w, credits)
-			return
+			return credits, nil
 		}
 		// A CV issue id stored on the comic that's missing from localcv
 		// (newer than the file, stale sidecar, partial rebuild) surfaces as
 		// sql.ErrNoRows. ComicVine may know it.
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			writeInternalError(w, err)
-			return
+			return nil, &noCredits{err: err}
 		}
 	}
 	// Who the match named, from a file that isn't there any more or an earlier answer.
-	if e, err := s.Store.GetIssueEnrichment(comicID); err == nil {
-		if credits := readCreators(e.Creators); len(credits) > 0 {
-			writeJSON(w, credits)
-			return
-		}
+	if credits := s.savedCredits(comicID); len(credits) > 0 {
+		return credits, nil
 	}
 	if s.Enrichment != nil {
 		credits, err := s.Enrichment.People(cvIssueID)
 		if err == nil {
-			writeJSON(w, append([]store.Creator{}, credits...))
-			return
+			return credits, nil
 		}
 		if !comicvine.Outage(err) {
-			writeInternalError(w, err)
-			return
+			return nil, &noCredits{err: err}
 		}
 		if !indexed {
-			writeJSONError(w, http.StatusServiceUnavailable, "ComicVine isn't answering just now.")
-			return
+			return nil, &noCredits{status: http.StatusServiceUnavailable, text: "ComicVine isn't answering just now."}
 		}
 	}
 	if !indexed {
-		writeJSONError(w, http.StatusServiceUnavailable, "creator index unavailable")
+		return nil, &noCredits{status: http.StatusServiceUnavailable, text: "creator index unavailable"}
+	}
+	return nil, &noCredits{status: http.StatusNotFound, text: "comicvine issue not found"}
+}
+
+func (s *Server) savedCredits(comicID string) []store.Creator {
+	e, err := s.Store.GetIssueEnrichment(comicID)
+	if err != nil {
+		return nil
+	}
+	return readCreators(e.Creators)
+}
+
+// HandleComicPeople tells who made a comic, a line for each job, to be typed over.
+// It asks no other server.
+func (s *Server) HandleComicPeople(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	typed, err := s.Store.TypedPeople(id)
+	if errors.Is(err, store.ErrNotFound) {
+		writeJSONError(w, http.StatusNotFound, "comic not found")
 		return
 	}
-	writeJSONError(w, http.StatusNotFound, "comicvine issue not found")
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	credits := s.savedCredits(id)
+	if len(credits) == 0 && s.creators() != nil {
+		if n, err := s.Store.IssueComicVineID(id); err == nil {
+			credits, _ = s.creators().IssueCredits(n) // none is no failure
+		}
+	}
+	info, err := s.readComicInfo(id)
+	if err != nil { // on a drive that's away, say
+		info = nil
+	}
+	writeJSON(w, writeback.PeopleOf(typed, credits, info))
 }
 
 // creators is the index of who made what, nil without a matching data file.

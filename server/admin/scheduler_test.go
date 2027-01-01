@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/rthaines211/gutter-server/config"
@@ -172,4 +173,99 @@ func TestSchedulerQuietHours(t *testing.T) {
 			t.Errorf("%s: due in %v", c.what, got)
 		}
 	}
+}
+
+func TestNextScan(t *testing.T) {
+	day := func(h, m int) time.Time { return time.Date(2026, 12, 31, h, m, 0, 0, time.Local) }
+	for _, c := range []struct {
+		interval, quiet string
+		now, last, want time.Time
+	}{
+		{"", "", day(12, 0), day(11, 0), time.Time{}},
+		{"6h0m0s", "", day(12, 0), day(11, 0), day(17, 0)},
+		{"6h0m0s", "", day(12, 0), day(2, 0), day(12, 0)},                              // due
+		{"6h0m0s", "16:00-20:00", day(12, 0), day(11, 0), day(20, 0)},                  // it falls into them
+		{"24h0m0s", "01:00-07:00", day(0, 30), day(0, 20), day(7, 0)},                  // one runs right after them
+		{"30m0s", "23:00-07:00", day(23, 30), day(22, 50), day(7, 0).AddDate(0, 0, 1)}, // in them
+		{"24h0m0s", "01:00-07:00", day(8, 0), day(7, 30), day(7, 0).AddDate(0, 0, 1)},  // before the day is over
+		{"6h0m0s", "01:00-07:00", day(12, 0), day(12, 0).AddDate(1, 0, 0), day(12, 0)}, // a wrong clock
+	} {
+		s := NewScheduler(func() {})
+		s.LastScan = func() time.Time { return c.last }
+		s.Quiet = func() config.QuietHours { return config.ParseQuietHours(c.quiet) }
+		s.interval, _ = time.ParseDuration(c.interval)
+		if got := s.next(c.now); !got.Equal(c.want) {
+			t.Errorf("%s %s at %s: %s, want %s", c.interval, c.quiet, c.now, got, c.want)
+		}
+	}
+}
+
+func TestSchedulerHoldsOff(t *testing.T) {
+	now := time.Now()
+	last := now.Add(-time.Hour)
+	battery, unchanged := false, false
+	s := NewScheduler(nil)
+	s.LastScan = func() time.Time { return last }
+	s.OnBattery = func() bool { return battery }
+	s.Unchanged = func() bool { return unchanged }
+	check := func(what string, scans bool) {
+		t.Helper()
+		if got := s.holdOff(now) == 0; got != scans {
+			t.Errorf("%s: scans %v", what, got)
+		}
+	}
+	check("plugged in", true)
+	battery = true
+	check("on battery", false)
+	battery = false
+	check("plugged in again", true)
+	unchanged = true
+	check("nothing changed", false)
+	last = now.Add(-25 * time.Hour)
+	check("nothing changed for a day", true)
+
+	// What Next says of it.
+	s.interval, s.running = 30*time.Minute, true
+	last = now.Add(-time.Hour)
+	check("nothing changed", false)
+	if got := s.next(now); !got.Equal(last.Round(0).Add(atLeast)) {
+		t.Errorf("next at %s", got)
+	}
+	battery = true
+	check("on battery", false)
+	if !s.WaitsForPower() {
+		t.Error("doesn't say that it waits for power")
+	}
+	battery, unchanged = false, false
+	check("plugged in", true)
+	if got := s.next(now); s.WaitsForPower() || !got.Equal(now) {
+		t.Errorf("next at %s", got)
+	}
+	unchanged = true
+	last = now.Add(-25 * time.Hour)
+	battery = true
+	check("a day later, on battery", false)
+}
+
+// A scan that came due on battery starts once there is power.
+func TestSchedulerCatchesUp(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var battery atomic.Bool
+		battery.Store(true)
+		scans := atomic.Int32{}
+		s := NewScheduler(func() { scans.Add(1) })
+		s.OnBattery = battery.Load
+		s.Start("30m")
+		time.Sleep(5 * time.Hour)
+		if scans.Load() != 0 {
+			t.Errorf("%d scans on battery", scans.Load())
+		}
+		battery.Store(false)
+		time.Sleep(lookEvery + time.Second)
+		if scans.Load() != 1 {
+			t.Errorf("%d scans after plugging in", scans.Load())
+		}
+		s.Stop()
+		time.Sleep(time.Minute)
+	})
 }

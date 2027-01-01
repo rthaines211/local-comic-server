@@ -20,8 +20,9 @@ import (
 var ownersOnly = []string{
 	"GET /library/{id}/recap",
 	"GET /series/{id}/details",
-	"GET /library/why", "GET /library/duplicates", "GET /library/storage", "GET /library/hidden",
+	"GET /library/why", "GET /library/arrived", "GET /library/duplicates", "GET /library/storage", "GET /library/hidden",
 	"GET /library/check",
+	"GET /library/missing", "GET /library/table", "GET /comics/{id}/people",
 	"GET /page-flags",
 	"GET /stats/summary",
 	"GET /stats/history",

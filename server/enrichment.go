@@ -115,23 +115,20 @@ func (s *Server) HandleEnrichmentMatch(w http.ResponseWriter, r *http.Request) {
 	// Note: the two writes below (ClearMatchDetails + SetEnrichmentStatus)
 	// are not atomic, but the partial state is self-healing — a series with
 	// cleared enrichment but no status update will simply reappear in review.
-	if body.VolumeID == 0 {
+	if err := s.Store.NoteMatch(id, false, false, func() error {
+		if body.VolumeID != 0 {
+			return s.Store.SetEnrichmentChosen(id, body.VolumeID)
+		}
 		if err := s.Store.ClearMatchDetails(id); err != nil {
-			writeInternalError(w, err)
-			return
+			return err
 		}
-		if err := s.Store.SetEnrichmentStatus(id, "skipped"); err != nil {
-			writeInternalError(w, err)
-			return
-		}
-	} else {
-		if err := s.Store.SetEnrichmentChosen(id, body.VolumeID); err != nil {
-			writeInternalError(w, err)
-			return
-		}
-		if s.Enrichment != nil {
-			s.Enrichment.Kick()
-		}
+		return s.Store.SetEnrichmentStatus(id, "skipped")
+	}); err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	if body.VolumeID != 0 && s.Enrichment != nil {
+		s.Enrichment.Kick()
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]bool{"ok": true})
@@ -151,11 +148,12 @@ func (s *Server) HandleEnrichmentRequeue(w http.ResponseWriter, r *http.Request)
 		writeInternalError(w, err)
 		return
 	}
-	if err := s.Store.ClearMatchDetails(id); err != nil {
-		writeInternalError(w, err)
-		return
-	}
-	if err := s.Store.RequeueEnrichment(id); err != nil {
+	if err := s.Store.NoteMatch(id, false, false, func() error {
+		if err := s.Store.ClearMatchDetails(id); err != nil {
+			return err
+		}
+		return s.Store.RequeueEnrichment(id)
+	}); err != nil {
 		writeInternalError(w, err)
 		return
 	}

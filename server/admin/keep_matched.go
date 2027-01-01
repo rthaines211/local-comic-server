@@ -259,7 +259,10 @@ func (a *Admin) matchThese(ctx context.Context, todo map[string]bool) error {
 	a.Events.Publish("match.started", map[string]any{})
 	// Not capped like a run someone starts: a first pass over a large library on a
 	// slow share takes its time, and would start anew each time it was cut off.
+	step := a.countMatching(todo)
+	defer a.matching.Store(nil)
 	res, err := a.matcher().RunSome(ctx, func(s *store.Series, m *store.SeriesMatch) bool {
+		step(s.ID)
 		theirs, err := a.guessIsTheirs(m)
 		return todo[s.ID] && !theirs && err == nil
 	})

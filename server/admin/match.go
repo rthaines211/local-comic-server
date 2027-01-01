@@ -203,7 +203,22 @@ func (a *Admin) startMatchRun() bool {
 	run := a.runMatch
 	if run == nil {
 		run = func(ctx context.Context) error {
-			res, err := a.matcher().Run(ctx)
+			all, err := a.Store.ListSeries()
+			if err != nil {
+				return err
+			}
+			todo := map[string]bool{}
+			for _, s := range all {
+				if !store.FolderOffline(s.FolderPath) {
+					todo[s.ID] = true
+				}
+			}
+			step := a.countMatching(todo)
+			defer a.matching.Store(nil)
+			res, err := a.matcher().RunSome(ctx, func(s *store.Series, _ *store.SeriesMatch) bool {
+				step(s.ID)
+				return true
+			})
 			a.queueWriteback(res.Filled)
 			return err
 		}
@@ -248,7 +263,7 @@ func (a *Admin) handleMatchConfirm(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "series_id required", http.StatusBadRequest)
 		return
 	}
-	if err := a.confirm(id); err != nil {
+	if err := a.noted(id, func() error { return a.confirm(id) }); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -300,7 +315,7 @@ func (a *Admin) confirmAll() (ConfirmAllResult, error) {
 	}
 	res := ConfirmAllResult{Total: len(matches)}
 	for _, m := range matches {
-		if err := a.confirm(m.SeriesID); err != nil {
+		if err := a.noted(m.SeriesID, func() error { return a.confirm(m.SeriesID) }); err != nil {
 			res.Failed++
 			if res.FirstError == "" {
 				res.FirstError = err.Error()
@@ -653,7 +668,7 @@ func (a *Admin) handleMatchDontMatch(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "series_id required", http.StatusBadRequest)
 		return
 	}
-	err := a.Store.SetDontMatch(id, true)
+	err := a.noted(id, func() error { return a.Store.SetDontMatch(id, true) })
 	if err == nil {
 		err = a.Store.TouchSeries(id)
 	}
@@ -675,7 +690,7 @@ func (a *Admin) handleMatchUnconfirm(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "series_id required", http.StatusBadRequest)
 		return
 	}
-	if err := a.unconfirm(id); err != nil {
+	if err := a.noted(id, func() error { return a.unconfirm(id) }); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}

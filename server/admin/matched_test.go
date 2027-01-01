@@ -89,9 +89,9 @@ func TestMatchedByItselfIsListed(t *testing.T) {
 		l[0].LocalCoverURL != "/library/nc/cover" || l[0].Match.Year != "2019" || l[0].Match.CoverURL != "https://img/12.jpg" {
 		t.Fatalf("listed: %+v", l)
 	}
-	asked := len(e.site.asked)
+	asked := e.site.quiet()
 	e.matched(t)
-	if len(e.site.asked) != asked {
+	if len(e.site.asked()) != asked {
 		t.Error("the list asked ComicVine")
 	}
 	// What a person chose isn't LCS's.

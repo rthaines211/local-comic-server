@@ -9,8 +9,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/rthaines211/gutter-server/comicvine"
 	"github.com/rthaines211/gutter-server/enrichment"
@@ -21,11 +24,34 @@ import (
 // Night Courier, and one called Paper Moons.
 type vineSite struct {
 	status int // != 0: every answer is this
-	asked  []string
+	mu     sync.Mutex
+	paths  []string
+}
+
+// asked is what it was asked for so far.
+func (v *vineSite) asked() []string {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return slices.Clone(v.paths)
+}
+
+// quiet waits until the worker has stopped asking, and returns how often it did.
+func (v *vineSite) quiet() int {
+	n := len(v.asked())
+	for {
+		time.Sleep(150 * time.Millisecond)
+		now := len(v.asked())
+		if now == n {
+			return n
+		}
+		n = now
+	}
 }
 
 func (v *vineSite) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	v.asked = append(v.asked, r.URL.Path)
+	v.mu.Lock()
+	v.paths = append(v.paths, r.URL.Path)
+	v.mu.Unlock()
 	if v.status != 0 {
 		w.WriteHeader(v.status)
 		return

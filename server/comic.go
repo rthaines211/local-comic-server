@@ -19,6 +19,7 @@ import (
 	"github.com/rthaines211/gutter-server/metadata"
 	"github.com/rthaines211/gutter-server/rename"
 	"github.com/rthaines211/gutter-server/store"
+	"github.com/rthaines211/gutter-server/writeback"
 )
 
 // staysInside reports whether a path from a request, already cleaned, stays in
@@ -200,6 +201,11 @@ func (s *Server) HandleComicInfo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	info = plainPeople(info)
+	if s.Store != nil {
+		if typed, err := s.Store.TypedPeople(id); err == nil && len(typed) > 0 {
+			writeback.TypeInto(info, typed)
+		}
+	}
 	out := struct {
 		*metadata.ComicInfo
 		Error string `json:"error,omitempty"`
@@ -350,6 +356,10 @@ func (s *Server) HandleDownloadComic(w http.ResponseWriter, r *http.Request) {
 		contentType = "application/epub+zip"
 	}
 
+	if err := bringHere(absPath); err != nil {
+		s.writeNotOpened(w, absPath, err)
+		return
+	}
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Content-Length", fmt.Sprintf("%d", info.Size()))
 	w.Header().Set("Content-Disposition", saveAs(filepath.Base(absPath)))
