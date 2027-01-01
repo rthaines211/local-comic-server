@@ -83,6 +83,7 @@ type PDFReader struct {
 }
 
 var pdfPool = sync.OnceValues(func() (pdfium.Pool, error) {
+	wazeroReady()
 	rc := wazero.NewRuntimeConfig()
 	if !pdfJITAllowed() {
 		log.Print("pdf: machine code not allowed here, drawing pages the slow way")

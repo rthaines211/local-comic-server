@@ -87,7 +87,7 @@ app starts it and sets these itself; set them only to run it by hand.
 
 | Variable | Meaning |
 |---|---|
-| `LCS_READING_URL` | Address of the LCS server to read, such as `http://homelab:8080`. |
+| `LCS_READING_URL` | Address of the LCS server to read, such as `http://192.168.1.20:8081`. |
 | `LCS_READING_PASSWORD` | That server's password. |
 | `LCS_CLAUDE_DIR` | Folder it shares with the LCS Mac app. Without it nothing can be changed. |
 

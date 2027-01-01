@@ -24,12 +24,13 @@ type UserError string
 func (e UserError) Error() string { return string(e) }
 
 const (
-	msgNotSet      = "Set your reading server in LCS Settings."
+	msgNotSet      = "Choose your comic server in LCS first: Settings, then Claude."
 	msgLoading     = "Your library is still loading. Try again in a minute."
-	msgKeychain    = "LCS can't read the saved password. Open LCS Settings and save the reading server again."
-	msgUnreachable = "Can't reach your reading server at {url}. Is the Mac on your home network or Tailscale?"
-	msgChanged     = "Your reading server changed in LCS. Quit Claude and open it again."
-	msgPassword    = "The reading server refused the password. Update it in LCS Settings."
+	msgKeychain    = "LCS can't read the saved password. In LCS, open Settings, then Claude, and save the comic server again."
+	msgUnreachable = "Can't reach your comic server at {url}. Check that it's on, and that this Mac is on the same network. Away from home you need a VPN, such as Tailscale."
+	msgClosed      = "LCS isn't running on this Mac, or its server is stopped. Open LCS, start the server, and ask again."
+	msgChanged     = "Your comic server's address or password changed in LCS. Quit Claude and open it again."
+	msgPassword    = "The comic server refused the password. In LCS, open Settings, then Claude, and save the new one."
 	msgNotComics   = "{url} answered, but it isn't a comic server."
 	msgNoSeries    = "No series with that id. Use an id from find_series."
 	msgQueuesOff   = `Turn on "Let Claude add to your queues" in LCS Settings, under Claude. Nothing was added.`
@@ -49,7 +50,7 @@ const (
 	msgMatchUnsure  = "Couldn't confirm it was saved. Check Review in the app before trying again."
 )
 
-// Client talks to a reading server. PutQueue and SaveMatch are its only calls
+// Client talks to the comic server the user chose for Claude. PutQueue and SaveMatch are its only calls
 // that change anything; every other one is a GET.
 type Client struct {
 	baseURL, password string
@@ -184,6 +185,14 @@ func (c *Client) SaveMatch(ctx context.Context, seriesID, source, volumeID strin
 	return UserError(msgMatchRefused)
 }
 
+// away says that nothing answers. LCS saves the server on this Mac as 127.0.0.1.
+func (c *Client) away() UserError {
+	if u, err := url.Parse(c.baseURL); err == nil && u.User == nil && u.Hostname() == "127.0.0.1" {
+		return UserError(msgClosed)
+	}
+	return c.msg(msgUnreachable)
+}
+
 // msg fills in the address. An address with a login, query or fragment in it
 // is not echoed, so a password typed there never reaches a message.
 func (c *Client) msg(m string) UserError {
@@ -216,7 +225,7 @@ func (c *Client) get(ctx context.Context, pathAndQuery string, out any) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		return c.msg(msgUnreachable)
+		return c.away()
 	}
 	defer resp.Body.Close()
 	switch {
