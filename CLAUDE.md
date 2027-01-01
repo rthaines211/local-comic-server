@@ -60,6 +60,7 @@ comics: someone's own LCS may run there.
 | `metadata/`, `match/`, `enrichment/`, `comicvine/`, `metron/` | Details from files and from online. |
 | `writeback/`, `moves/`, `rename/`, `organize/` | All that changes files on disk. |
 | `opds/`, `kosync/`, `mcpserver/` | Catalogs, KOReader's places, Claude. |
+| `internal/system/` | What Mac, Linux and Windows each do their own way: disk space, disks, locks. |
 | `docs/` | For people who run it. `docs/CONFIG.md` has every setting. |
 
 ## Never change
@@ -92,6 +93,8 @@ comics: someone's own LCS may run there.
   `defer caught(…)` so that one bad file can't end the server.
 - **Decode a page** only inside `archive.WithPicture`, which keeps memory in bounds. Never
   one inside another, and no `PageAt` in it.
+- **It has to build for Windows** (the `windows` job, `docs/WINDOWS.md`). A system call goes
+  in `internal/system`, and a path that is stored or sent has "/": `filepath.ToSlash`.
 - **A file can be hostile or cut off.** Sizes it names are checked before memory is set
   aside.
 - **`stopped because: `** starts the last line of a server that can't go on, and the Mac

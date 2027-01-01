@@ -4,6 +4,11 @@
 
 ### New
 
+- **A long series opens at once in other reader apps.** LCS keeps how many pages each
+  comic has, also before it has read the comic's details, so a second visit to a series
+  of 600 opens none of its files. Damaged comics aren't tried again at every visit.
+- **The server can be built for Windows,** as a first step. There is no LCS for Windows
+  to download. A library has the same ids there as on a Mac (docs/WINDOWS.md).
 - **Claude shows what LCS lets it do in plain words,** such as "Find series" and "Your
   queues", in its list of tools.
 - **Right to left is kept with the series.** Say once that a manga reads right to left,

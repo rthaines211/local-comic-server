@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
+
+	"github.com/rthaines211/gutter-server/internal/system"
 )
 
 // replaceFile gives the settings file new content in one step: whatever stops
@@ -88,10 +90,5 @@ func sameOwner(old, fresh string) bool {
 	if err != nil {
 		return false
 	}
-	a, ok := was.Sys().(*syscall.Stat_t)
-	b, ok2 := is.Sys().(*syscall.Stat_t)
-	if !ok || !ok2 || a.Uid == b.Uid && a.Gid == b.Gid {
-		return true
-	}
-	return os.Chown(fresh, int(a.Uid), int(a.Gid)) == nil || a.Uid == b.Uid // the group matters less: it can't read 0600
+	return system.SameOwner(was, is, fresh)
 }

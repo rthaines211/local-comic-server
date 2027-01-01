@@ -111,6 +111,32 @@ jobs:
       # The same library against a finished server, as LCS's release does it.
       - run: go build -trimpath -ldflags "-s -w" -o "$RUNNER_TEMP/gutter-server" . && scripts/check-server.sh "$RUNNER_TEMP/gutter-server"
 
+  # LCS isn't made for Windows yet, and this keeps the way open: the server builds
+  # there, its tests compile, a library has the ids it has on a Mac, and a comic opens.
+  # The other tests aren't run: some fail there (docs/WINDOWS.md).
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go build -o "$RUNNER_TEMP/lcs.exe" . && go vet ./...
+      - run: go test ./internal/system && go test ./server -run 'SameLibraryHas|LibraryMovesBetween|PathToIDTakes' -v
+      - run: |
+          D="$(cygpath -m "$RUNNER_TEMP")/library"; mkdir -p "$D/comics/Saga"
+          cp server/testdata/test.cbz "$D/comics/Saga/Saga 001.cbz"
+          printf 'port: 18081\ncomic_dirs: ["%s/comics"]\ndb_path: "%s/gutter.db"\n' "$D" "$D" > "$D/config.yaml"
+          GUTTER_PASSWORD=test "$RUNNER_TEMP/lcs.exe" -config "$D/config.yaml" > "$D/log" 2>&1 &
+          for i in $(seq 60); do curl -sf -u x:test localhost:18081/library | grep -q '"saga"' && break; sleep 1; done
+          # The id of "Saga/Saga 001.cbz", on every system.
+          curl -sf -u x:test -o "$D/page" localhost:18081/comics/U2FnYS9TYWdhIDAwMS5jYno/pages/0 || { cat "$D/log"; exit 1; }
+          test -s "$D/page"
+
   # Builds the image and tries it as people run it: real pages and covers of every
   # kind of comic, the password, the user it runs as, an update from the last release,
   # and the licenses. On both kinds of processor, and before a tag is published.

@@ -8,8 +8,8 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"syscall"
 
+	"github.com/rthaines211/gutter-server/internal/system"
 	"github.com/rthaines211/gutter-server/store"
 )
 
@@ -22,15 +22,8 @@ var errRootMoved = errors.New("folder doesn't hold the library it did, its drive
 // deviceOf returns the device id of the volume path is on; a var so a test
 // can move a folder to another device.
 var deviceOf = func(path string) (uint64, bool) {
-	fi, err := os.Stat(path)
-	if err != nil {
-		return 0, false
-	}
-	st, ok := fi.Sys().(*syscall.Stat_t)
-	if !ok {
-		return 0, false
-	}
-	return uint64(st.Dev), true // int32 on macOS, uint64 on Linux
+	disk, _, ok := system.Place(path)
+	return disk, ok
 }
 
 var (
@@ -40,15 +33,8 @@ var (
 
 // inodeOf returns the inode of a folder; a var so a test can swap the folder.
 var inodeOf = func(path string) (uint64, bool) {
-	fi, err := os.Stat(path)
-	if err != nil {
-		return 0, false
-	}
-	st, ok := fi.Sys().(*syscall.Stat_t)
-	if !ok {
-		return 0, false
-	}
-	return uint64(st.Ino), true
+	_, file, ok := system.Place(path)
+	return file, ok
 }
 
 // RecordRootDevices remembers which device each library root is on, at start.

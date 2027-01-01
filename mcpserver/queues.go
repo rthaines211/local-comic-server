@@ -9,10 +9,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/rthaines211/gutter-server/internal/system"
 	"github.com/rthaines211/gutter-server/server"
 )
 
@@ -103,7 +103,7 @@ func (t *tools) addToQueue(ctx context.Context, _ *mcp.CallToolRequest, in addIn
 		return nil, out, UserError(msgQueuesOff)
 	}
 	defer lock.Close() // also unlocks
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+	if err := system.Lock(lock); err != nil {
 		return nil, out, UserError(msgRefused)
 	}
 	queues, err := t.lib.c.Queues(ctx)

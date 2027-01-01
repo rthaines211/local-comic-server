@@ -5,7 +5,7 @@ import (
 	"os"
 	"sync"
 
-	"golang.org/x/sys/unix"
+	"github.com/rthaines211/gutter-server/internal/system"
 )
 
 // Stderr is standard error for everything that logs. The LCS app gives the
@@ -57,7 +57,7 @@ func (l *logFile) trim() {
 	}
 	// Written at a place of its own instead of at the end, it would go on where it
 	// was, after a hole.
-	if flags, err := unix.FcntlInt(os.Stderr.Fd(), unix.F_GETFL, 0); err != nil || flags&unix.O_APPEND == 0 {
+	if !system.Appends(os.Stderr) {
 		return
 	}
 	l.keepOld() // or not, on a full disk, which is no reason to let this grow

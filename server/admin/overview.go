@@ -5,9 +5,9 @@ import (
 	"net/http"
 	"os"
 	"runtime"
-	"syscall"
 	"time"
 
+	"github.com/rthaines211/gutter-server/internal/system"
 	"github.com/rthaines211/gutter-server/store"
 )
 
@@ -74,11 +74,9 @@ func (a *Admin) handleOverview(w http.ResponseWriter, r *http.Request) {
 		if _, err := os.Stat(dir); err == nil {
 			vi.Mounted = true
 		}
-		var stat syscall.Statfs_t
-		if err := syscall.Statfs(dir, &stat); err == nil {
-			vi.TotalGB = float64(stat.Blocks*uint64(stat.Bsize)) / (1 << 30)
-			freeBytes := stat.Bavail * uint64(stat.Bsize)
-			vi.UsedGB = vi.TotalGB - float64(freeBytes)/(1<<30)
+		if disk, ok := system.DiskSpace(dir); ok {
+			vi.TotalGB = float64(disk.Total) / (1 << 30)
+			vi.UsedGB = vi.TotalGB - float64(disk.Free)/(1<<30)
 			if vi.TotalGB > 0 {
 				vi.UsedPct = vi.UsedGB / vi.TotalGB * 100
 			}

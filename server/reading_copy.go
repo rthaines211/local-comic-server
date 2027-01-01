@@ -13,10 +13,10 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/rthaines211/gutter-server/archive"
+	"github.com/rthaines211/gutter-server/internal/system"
 )
 
 // A comic on a network drive or a USB disk is copied here while it is read, so
@@ -33,11 +33,8 @@ const (
 
 // freeSpace is how much room is left where dir is; a var for tests.
 var freeSpace = func(dir string) (int64, bool) {
-	var stat syscall.Statfs_t
-	if err := syscall.Statfs(dir, &stat); err != nil {
-		return 0, false
-	}
-	return int64(uint64(stat.Bavail) * uint64(stat.Bsize)), true
+	s, ok := system.DiskSpace(dir)
+	return s.Free, ok
 }
 
 // readingCopy is what is known of one copy, and its note on disk.

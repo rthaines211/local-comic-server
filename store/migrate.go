@@ -181,7 +181,7 @@ func migrateSeriesFolderTx(tx *sql.Tx, oldSeriesID, newSeriesID, newFolderPath, 
 		cover = filepath.Join(filepath.Dir(dir), filepath.Base(DiskFolder(newFolderPath)), filepath.Base(cover))
 	}
 	if _, err := tx.Exec(`UPDATE series SET id=?, name=?, folder_path=?, cover_path=? WHERE id=?`,
-		newSeriesID, newName, newFolderPath, cover, oldSeriesID); err != nil {
+		newSeriesID, newName, newFolderPath, filepath.ToSlash(cover), oldSeriesID); err != nil {
 		return err
 	}
 
@@ -311,7 +311,7 @@ func (s *Store) MoveSeries(moves []SeriesMove) error {
 			return err
 		}
 		if _, err := tx.Exec(`UPDATE series SET cover_path = ?, issue_count = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-			m.Cover, len(m.Issues), m.To); err != nil {
+			filepath.ToSlash(m.Cover), len(m.Issues), m.To); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(`UPDATE OR REPLACE pipeline_pending SET series_id = ? WHERE series_id = ?`, m.To, m.From); err != nil {

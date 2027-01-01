@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -32,6 +33,9 @@ var build = sync.OnceValues(func() (string, error) {
 		return "", err
 	}
 	program = filepath.Join(dir, "gutter-server")
+	if runtime.GOOS == "windows" {
+		program += ".exe"
+	}
 	// go test repeats an old result when nothing a test looked at has changed, and
 	// it doesn't know what the build looks at.
 	filepath.WalkDir("../..", func(path string, d fs.DirEntry, err error) error {
