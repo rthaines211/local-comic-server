@@ -9,7 +9,15 @@ read on iPad and iPhone with SpinRack, or in any OPDS reader.
   <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-2E7D32?style=for-the-badge"></a>
 </p>
 
-![SpinRack on iPad, showing the comic you are reading](docs/images/spinrack-reading.jpg)
+![LCS on a Mac: shelves of comics, then one opens and its pages turn](docs/images/lcs-moving.gif)
+
+*LCS on a Mac. Its shelves, a series, and a comic in two pages.*
+
+![SpinRack on an iPad: the comic you are reading fills one half, and the next ones wait below](docs/images/spinrack-ipad.png)
+
+*SpinRack on an iPad, with the same comics. It opens where you stopped.*
+
+<sub>The comics in these pictures are made up.</sub>
 
 A self-hosted comic library server (Go + SQLite) for the
 [SpinRack](https://github.com/rthaines211/gutter) iPad/iPhone reader. It was

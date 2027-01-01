@@ -7,6 +7,7 @@
 - **A welcome page instead of a password box.** Someone who opens LCS's address in a
   browser reads which app to get and how to connect it. It tells nothing of your library.
   Sign In on it goes to the page you know.
+- **New pictures on GitHub,** of LCS itself and of SpinRack as it looks today. One moves.
 - **The Docker image has a second name,** `ghcr.io/rthaines211/lcs`. The old one,
   `gutter-server`, stays and gets every version too, so you have nothing to change.
 - **LCS's web pages look like LCS:** the shop sign, paper by day and ink in the dark, on a
