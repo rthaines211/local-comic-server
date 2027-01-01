@@ -49,8 +49,9 @@ def tap(d, x, y=.5):
     w, h = d.execute_script('return [innerWidth, innerHeight]')
     touch = device in ('ipad', 'iphone', 'android')
     a = ActionBuilder(d, mouse=PointerInput('touch' if touch else 'mouse', 'finger'))
-    a.pointer_action.move_to_location(int(w * x), int(h * y)).pointer_down().pause(.05).pointer_up()
+    a.pointer_action.move_to_location(int(w * x), int(h * y)).pointer_down().pause(.05).pointer_up().pause(.05)
     a.perform()
+    if device in ('ipad', 'iphone'): a.clear_actions() # its finger stays down without this
 
 def say(*a): print('RESULT', device, *a, flush=True)
 
