@@ -67,6 +67,25 @@ page = "document.getElementById('page')"
 until(d, page + ".naturalWidth > 0 && " + page + ".alt", 'the first page')
 at = d.execute_script('return ' + count)
 say('opens at', at)
+if device in ('ipad', 'iphone'):
+    # The first tap can go to Safari's own tip on a new simulator: say what the page gets.
+    import subprocess
+    def shot():
+        subprocess.run(['xcrun', 'simctl', 'io', 'booted', 'screenshot', 't.png'], capture_output=True)
+        from PIL import Image
+        i = Image.open('t.png').convert('RGB'); i.thumbnail((500, 500)); b = io.BytesIO(); i.save(b, 'JPEG', quality=50)
+        print('SHOT', base64.b64encode(b.getvalue()).decode(), flush=True)
+    d.execute_script("window.seen = []; for (const t of ['pointerdown','pointerup','pointercancel','touchstart','touchend','click']) addEventListener(t, e => seen.push(t + ' ' + Math.round(e.clientX||0) + ',' + Math.round(e.clientY||0)), true)")
+    shot()
+    for n in range(4):
+        try: tap(d, .9)
+        except Exception as e: print('tap:', str(e)[:200])
+        time.sleep(3)
+        say('tap', n + 1, d.execute_script('return ' + count), d.execute_script('return seen.splice(0).join(" | ")'))
+    shot()
+    while d.execute_script('return ' + count)[:2] != '1 ':
+        was = d.execute_script('return ' + count); tap(d, .1); time.sleep(1)
+        if was == d.execute_script('return ' + count): break
 for n in range(8):
     was = d.execute_script('return ' + count)
     tap(d, .9)
