@@ -521,7 +521,7 @@ func migrate(db *sql.DB) error {
 		return err
 	}
 	if _, err := db.Exec(removedSchema + looksSchema + copiesSchema + leftOutSchema + aliasesSchema + matchBeforeSchema + pageChecksSchema + firstPagesSchema +
-		movedSchema + listsSchema + unreadSchema + syncClockSchema + kosyncSchema + vineIssuesSchema + issuePickSchema + changesSchema); err != nil {
+		movedSchema + listsSchema + unreadSchema + syncClockSchema + kosyncSchema + vineIssuesSchema + issuePickSchema + changesSchema + otherAppsSchema); err != nil {
 		return err
 	}
 	if err := migrateAnnounced(db); err != nil {
@@ -657,6 +657,8 @@ func migrate(db *sql.DB) error {
 		// The comic whose cover someone picked for the series, '' = the usual one.
 		"ALTER TABLE series ADD COLUMN chosen_cover TEXT NOT NULL DEFAULT ''",
 		"CREATE INDEX IF NOT EXISTS idx_series_chosen_cover ON series(chosen_cover) WHERE chosen_cover <> ''",
+		// When a place that is older than that was given to devices, in unix seconds.
+		"ALTER TABLE reading_progress ADD COLUMN sent_at INTEGER NOT NULL DEFAULT 0",
 	}
 	for _, stmt := range alters {
 		if err := addColumn(db, stmt, nil); err != nil {

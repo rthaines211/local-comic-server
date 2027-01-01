@@ -41,6 +41,7 @@ var comicIDTables = []struct{ table, col string }{
 	{"kosync_aliases", "comic_id"},
 	{"kosync_progress", "comic_id"},
 	{"kosync_held", "comic_id"},
+	{"place_import_items", "comic_id"},
 }
 
 // idPath is the path below the library folder that a comic id holds, "" for none.
