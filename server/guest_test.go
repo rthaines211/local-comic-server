@@ -36,6 +36,7 @@ var ownersOnly = []string{
 	"GET /remote/events",
 	"GET /devices/seen",
 	"GET /devices/code",
+	"GET /lending",
 	"GET /now",
 	"GET /kosync/healthcheck",
 	"GET /kosync/users/auth",

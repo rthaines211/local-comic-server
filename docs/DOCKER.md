@@ -31,6 +31,20 @@ the same number as the user. Take both out again and LCS runs as before.
 - With `cap_drop: [ALL]`, `PUID` needs `cap_add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE]`.
   `user:` needs none.
 
+## Another port
+
+To reach LCS on another port, change the first number in the compose file:
+`ports: ["9000:8081"]`. That is all most people need.
+
+With `network_mode: host` the server itself has to move: put `port: 9000` in
+`data/config.yaml` and restart. Docker's own health check follows it. In a compose
+file of your own, the same check is:
+
+```yaml
+healthcheck:
+  test: ["CMD", "gutter", "-config", "/data/config.yaml", "-health"]
+```
+
 ## Time zone
 
 Quiet hours and nightly copies go by the container's clock, which is UTC unless you

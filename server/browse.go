@@ -39,7 +39,11 @@ func isComicName(name string) bool {
 
 func (s *Server) HandleBrowse(w http.ResponseWriter, r *http.Request) {
 	if r.URL.RawQuery == "" && s.Store != nil {
-		s.browseLibrary(w)
+		s.browseLibrary(w, lentTo(r))
+		return
+	}
+	if lentTo(r) != nil {
+		writeJSONError(w, http.StatusForbidden, lentLooks) // folders show what else there is
 		return
 	}
 	relPath := r.URL.Query().Get("path")
@@ -107,7 +111,7 @@ func (s *Server) HandleBrowse(w http.ResponseWriter, r *http.Request) {
 // browseLibrary answers GET /browse from the library file, without a look at the
 // comics. Every SpinRack asks this twice a minute to know if LCS is there, and a
 // network drive that sleeps or hangs would say no for it.
-func (s *Server) browseLibrary(w http.ResponseWriter) {
+func (s *Server) browseLibrary(w http.ResponseWriter, l *lentSet) {
 	paths, err := s.Store.ComicPaths()
 	if err != nil {
 		writeInternalError(w, err)
@@ -116,6 +120,11 @@ func (s *Server) browseLibrary(w http.ResponseWriter) {
 	items := []BrowseItem{}
 	seen := map[string]bool{}
 	for _, p := range paths {
+		if l != nil {
+			if series, err := s.Store.SeriesIDForComic(pathToID(p)); err != nil || !l.shows(series) {
+				continue
+			}
+		}
 		name, _, inFolder := strings.Cut(p, "/")
 		if seen[name] {
 			continue

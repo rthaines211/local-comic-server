@@ -4,6 +4,10 @@
 
 ### New
 
+- **Lend one collection for a week.** Pick a collection and LCS makes a guest code for it.
+  A visitor scans it in the SpinRack they already have and sees those comics and nothing
+  else. After seven days it ends by itself, and you can end it sooner. What they read stays
+  on their own device, and your places don't show.
 - **Connect an iPad from LCS's own web page.** Sign in, press Show the code, and scan it
   in SpinRack: nothing to type. For Docker and NAS boxes, where there is no LCS window.
 - **No camera? Use six digits.** LCS shows them for five minutes. Type them on the other
@@ -661,6 +665,9 @@
 
 ### Fixed
 
+- **Docker no longer calls a working server broken** when it has another port than 8081
+  in `config.yaml`. Its health check now asks on the port the server really has.
+- **The Homebrew and CasaOS listings are at 0.2.0.** They were still at 0.1.0.
 - **Half-written copies of comics no longer stay behind** in your comics folders, hidden
   and taking space, when LCS was stopped while it wrote details into a comic. LCS
   deletes only a file it made itself, a day old, when every page in it is in the comic

@@ -91,7 +91,7 @@ func (s *Server) syncExtras(resp *SyncResponse, r *http.Request, with []string, 
 		}
 	}
 	if slices.Contains(with, "lists") {
-		lists, err := s.syncLists()
+		lists, err := s.syncLists(lentTo(r))
 		if err != nil {
 			return err
 		}
@@ -102,13 +102,16 @@ func (s *Server) syncExtras(resp *SyncResponse, r *http.Request, with []string, 
 	return nil
 }
 
-func (s *Server) syncLists() (*SyncLists, error) {
+func (s *Server) syncLists(l *lentSet) (*SyncLists, error) {
 	out := &SyncLists{SmartLists: []SyncSmartList{}}
 	var err error
-	if out.Collections, err = s.collectionResponses(); err != nil {
+	if out.Collections, err = s.collectionResponses(l); err != nil {
 		return nil, err
 	}
-	filters, err := s.Store.ListSmartFilters()
+	var filters []store.SmartFilter
+	if l == nil { // their rules name others' series
+		filters, err = s.Store.ListSmartFilters()
+	}
 	if err != nil {
 		return nil, err
 	}

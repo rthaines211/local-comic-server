@@ -1,6 +1,7 @@
 package server
 
 import (
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -33,18 +34,23 @@ func (s *Server) HandleSearch(w http.ResponseWriter, r *http.Request) {
 		Issues []searchIssue  `json:"issues"`
 	}{[]searchSeries{}, []searchIssue{}}
 	if q != "" {
+		l := lentTo(r)
 		all, err := s.Store.ListShownSeries()
 		if err != nil {
 			writeInternalError(w, err)
 			return
 		}
-		for _, sr := range opdsFilterSeries(all, q) {
+		for _, sr := range opdsFilterSeries(l.only(all), q) {
 			if len(out.Series) == limit {
 				break
 			}
 			out.Series = append(out.Series, searchSeries{sr.ID, sr.Name, sr.Publisher, sr.Year, "/library/" + sr.ID + "/cover"})
 		}
-		hits, err := s.Store.SearchIssues(q, limit)
+		most := limit
+		if l != nil {
+			most = math.MaxInt // before those that aren't lent are left out
+		}
+		hits, err := s.Store.SearchIssues(q, most)
 		if err != nil {
 			writeInternalError(w, err)
 			return
@@ -55,6 +61,12 @@ func (s *Server) HandleSearch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for _, h := range hits {
+			if !l.shows(h.SeriesID) {
+				continue
+			}
+			if len(out.Issues) == limit {
+				break
+			}
 			if p := parents[h.SeriesID]; p != "" {
 				h.SeriesID = p // where it opens; the name still says which annual
 			}

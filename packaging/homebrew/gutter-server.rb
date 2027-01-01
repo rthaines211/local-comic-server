@@ -1,10 +1,10 @@
 class GutterServer < Formula
   desc "LCS: Local Comic Server, a self-hosted server for the SpinRack reader"
-  homepage "https://github.com/rthaines211/gutter-server"
-  url "https://github.com/rthaines211/gutter-server/archive/refs/tags/v0.1.0.tar.gz"
-  sha256 "8683299b4bd9ed8cdaaa82458568a41348840b93d17b294395ccef08864f7d11"
+  homepage "https://github.com/rthaines211/local-comic-server"
+  url "https://github.com/rthaines211/local-comic-server/archive/refs/tags/v0.2.0.tar.gz"
+  sha256 "056e5e65270831406f5203b173efd616bf5a773018ae849c9999551bb78fd7ab"
   license "AGPL-3.0-only"
-  head "https://github.com/rthaines211/gutter-server.git", branch: "main"
+  head "https://github.com/rthaines211/local-comic-server.git", branch: "main"
 
   livecheck do
     url :stable

@@ -41,7 +41,7 @@ type CollectionResponse struct {
 }
 
 func (s *Server) HandleListCollections(w http.ResponseWriter, r *http.Request) {
-	result, err := s.collectionResponses()
+	result, err := s.collectionResponses(lentTo(r))
 	if err != nil {
 		writeInternalError(w, err)
 		return
@@ -50,13 +50,16 @@ func (s *Server) HandleListCollections(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(result)
 }
 
-func (s *Server) collectionResponses() ([]CollectionResponse, error) {
+func (s *Server) collectionResponses(l *lentSet) ([]CollectionResponse, error) {
 	collections, err := s.Store.ListCollections()
 	if err != nil {
 		return nil, err
 	}
 	result := make([]CollectionResponse, 0, len(collections))
 	for _, c := range collections {
+		if !l.showsCollection(c.ID) {
+			continue
+		}
 		ids, err := s.Store.ListCollectionSeriesIDs(c.ID)
 		if err != nil {
 			return nil, err

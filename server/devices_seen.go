@@ -96,10 +96,17 @@ func (s *Server) HandleSeenDevices(w http.ResponseWriter, r *http.Request) {
 	type device struct {
 		store.SeenDevice
 		KeyID string `json:"key_id,omitempty"`
+		// GuestOf is the collection that its guest code opens (lending.go).
+		GuestOf string `json:"guest_of,omitempty"`
 	}
 	keys, out := s.deviceKeys.of(), make([]device, len(ds))
+	guests, err := s.guestsOf()
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
 	for i, d := range ds {
-		out[i] = device{d, keys[d.ID]}
+		out[i] = device{d, keys[d.ID], guests[keys[d.ID]]}
 	}
 	writeJSON(w, map[string]any{"devices": out})
 }

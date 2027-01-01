@@ -1,0 +1,27 @@
+# Once a month GitHub proposes newer libraries, all in one pull request into
+# roadmap-next. The tests run on it like on any other; nothing is merged by itself.
+# GitHub reads this file on main only.
+#
+# Not here: Go itself and Alpine, which stand in both go.mod and the Dockerfile and move
+# together (docs/DOCKER.md, "For who builds the image"). holes.yml says when a known
+# hole makes either urgent.
+version: 2
+
+multi-ecosystem-groups:
+  monthly-updates:
+    schedule:
+      interval: monthly
+      time: "09:00"
+    target-branch: roadmap-next
+    commit-message:
+      prefix: Monthly updates
+
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    patterns: ["*"]
+    multi-ecosystem-group: monthly-updates
+  - package-ecosystem: github-actions
+    directory: /
+    patterns: ["*"]
+    multi-ecosystem-group: monthly-updates

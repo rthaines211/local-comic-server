@@ -18,11 +18,13 @@
   .connect { margin: 20px 0; padding: 20px 0; border: solid #2c2e38; border-width: 1px 0; }
   .connect h2 { margin: 0 0 8px; font-size: 15px; }
   .connect label { display: block; font-size: 13px; color: #a9abb8; }
-  .connect input { box-sizing: border-box; width: 100%; margin: 4px 0 10px; padding: 8px 10px; border: 1px solid #6b6e7e; border-radius: 6px; background: #101116; color: inherit; font: inherit; }
+  .connect select, .connect input { box-sizing: border-box; width: 100%; margin: 4px 0 10px; padding: 8px 10px; border: 1px solid #6b6e7e; border-radius: 6px; background: #101116; color: inherit; font: inherit; }
   .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
   button { padding: 8px 14px; border: 1px solid #9db4ff; border-radius: 8px; background: #9db4ff; color: #14151a; font: inherit; font-weight: 600; cursor: pointer; }
+  #lent button { flex: none; }
   button.plain { background: none; color: #9db4ff; }
   button:disabled { opacity: .5; }
+  #lent div { display: flex; gap: 10px; align-items: center; justify-content: space-between; margin-top: 8px; }
   #shown img { display: block; width: 260px; max-width: 100%; margin: 14px 0 6px; border-radius: 8px; }
   #shown .digits { margin: 14px 0 6px; font-size: 40px; font-weight: 700; letter-spacing: .15em; font-variant-numeric: tabular-nums; }
   .app { display: flex; gap: 16px; align-items: center; margin-top: 20px; padding-top: 20px; border-top: 1px solid #2c2e38; }
@@ -57,8 +59,13 @@
     <h2>Connect an iPad or iPhone</h2>
     <label for="address">The address it will use</label>
     <input id="address" type="url" value="{{.First}}" placeholder="http://10.0.0.5:{{.Port}}" autocapitalize="off" autocorrect="off" spellcheck="false">
-    <div class="buttons"><button id="show-code">Show Scan Code</button>{{if .Digits}}<button id="digits" class="plain">No camera? Use six digits</button>{{end}}</div>
+    {{if .Lend}}<label for="opens">What it opens</label>
+    <select id="opens"><option value="">Everything: for your own devices</option>
+      {{range .Lend}}<option value="{{.ID}}">Only “{{.Name}}”, for a week: to lend to a visitor</option>
+      {{end}}</select>
+    {{end}}<div class="buttons"><button id="show-code">Show Scan Code</button>{{if .Digits}}<button id="digits" class="plain">No camera? Use six digits</button>{{end}}</div>
     <div id="shown" aria-live="polite"></div>
+    <div id="lent"></div>
   </section>
   {{end}}<p class="muted">{{if .Match}}Matching: on{{else}}Matching: off{{end}}</p>
   <p class="muted">LCS is free software. <a href="{{.Source}}">{{if .Exact}}The code of this exact version{{else}}Its code{{end}}</a></p>
@@ -94,15 +101,37 @@
       try { await make(); } catch (e) { clear(line(e.message || "LCS didn't answer. Try again.")); }
       buttons.forEach(b => b.disabled = false);
     };
+    const day = at => new Date(at).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+    const lent = async () => {
+      if (!$('opens')) return;
+      let all;
+      try { all = (await (await fetch('/lending')).json()).lendings; } catch (e) { return; }
+      $('lent').replaceChildren(...all.map(l => {
+        const row = document.createElement('div'), end = document.createElement('button');
+        row.append(line('“' + l.collection + '” is lent ' + (l.device ? 'to ' + l.device + ' ' : '') + 'until ' + day(l.ends_at) + '.' + (l.used ? '' : ' Nobody has used the code yet.')), end);
+        end.className = 'plain';
+        end.textContent = 'End Now';
+        end.onclick = async () => { end.disabled = true; try { await fetch('/lending/' + l.id, { method: 'DELETE' }); } catch (e) {} lent(); };
+        return row;
+      }));
+    };
+    lent();
+    if ($('opens')) $('opens').onchange = () => { // six digits open everything
+      clear();
+      $('digits').hidden = !!$('opens').value;
+    };
     $("show-code").onclick = press(async () => {
-      const code = await post('/devices/scan-code', { url: $('address').value });
+      const lend = $('opens') ? +$('opens').value : 0;
+      const code = lend ? await post('/lending', { collection_id: lend, url: $('address').value })
+        : await post('/devices/scan-code', { url: $('address').value });
       $('address').value = code.address;
       const img = new Image();
       img.alt = 'Scan code for SpinRack';
       img.src = 'data:image/svg+xml,' + encodeURIComponent(code.svg);
       clear(img, line('In SpinRack, add a server, choose LCS, then Scan the code in LCS.'),
-        line(code.expires_at ? 'It lets one device in, so show it to nobody else. It hides after 2 minutes.' : 'This server has no password.'));
-      if (code.expires_at) hide = setTimeout(() => clear(line('The code is hidden. Show a new one for the next device.')), 120000);
+        line(lend ? 'It opens only “' + code.collection + '”, on one device, until ' + day(code.ends_at) + '. Comics they download stay on their device. This code hides after 2 minutes.' : code.expires_at ? 'It lets one device in, so show it to nobody else. It hides after 2 minutes.' : 'This server has no password.'));
+      lent();
+      if (code.expires_at || lend) hide = setTimeout(() => clear(line('The code is hidden. Show a new one for the next device.')), 120000);
     });
     if ($('digits')) $('digits').onclick = press(async () => {
       const code = await post('/devices/code', {});

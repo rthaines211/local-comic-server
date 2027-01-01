@@ -27,8 +27,9 @@ COPY --from=builder /out/LICENSES.txt /usr/share/licenses/gutter/LICENSES.txt
 COPY scripts/alpine-packages.sh /tmp/
 RUN sh /tmp/alpine-packages.sh >> /usr/share/licenses/gutter/LICENSES.txt && rm /tmp/alpine-packages.sh
 EXPOSE 8081
+# On the port the server really has, also when config.yaml names another.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=120s --retries=3 \
-  CMD wget -qO- http://127.0.0.1:8081/healthz >/dev/null || exit 1
+  CMD gutter -config /data/config.yaml -health || exit 1
 # It starts with full rights and goes on as the user of PUID and PGID, when those
 # are set: docs/DOCKER.md.
 ENTRYPOINT ["gutter", "-config", "/data/config.yaml"]
