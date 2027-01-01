@@ -117,9 +117,9 @@ func (w *Worker) saveIssues(seriesID, volumeName string, vines []comicvine.Issue
 			continue
 		}
 		title, summary, date, creators := vi.Title, vi.Summary, vi.CoverDate, ""
-		if was.VineID == vi.ID {
+		if was.VineID == vi.ID || was.VineID == 0 { // 0: Metron filled it in
 			title, summary, date = cmp.Or(title, was.Title), cmp.Or(summary, was.Summary), cmp.Or(date, was.CoverDate)
-			if title == was.Title && summary == was.Summary && date == was.CoverDate {
+			if was.VineID == vi.ID && title == was.Title && summary == was.Summary && date == was.CoverDate {
 				continue
 			}
 			creators = was.Creators

@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"log"
-	"os"
 	"path/filepath"
 	"sync"
 	"time"
@@ -22,11 +21,12 @@ import (
 
 // matchingData is the matching data file and all that reads it.
 type matchingData struct {
-	cfg  *config.Config
-	db   *store.Store
-	srv  *server.Server
-	vine *comicvine.Client
-	arcs *arcsync.CVRebuilder // works without the file too
+	cfg    *config.Config
+	db     *store.Store
+	srv    *server.Server
+	vine   *comicvine.Client
+	metron *metron.Client       // nil without an account
+	arcs   *arcsync.CVRebuilder // works without the file too
 
 	mu     sync.Mutex
 	cv     *localcv.DB
@@ -68,16 +68,8 @@ func (d *matchingData) open() (*match.Runner, error) {
 		log.Printf("match: enabled (%s), live fill off (no comicvine_api_key)", d.cfg.LocalCVDBPath)
 	}
 
-	if d.cfg.MetronUser != "" && d.cfg.MetronPass != "" {
-		metronCacheDir := filepath.Join(filepath.Dir(d.cfg.CoverDir), "metron_cache")
-		if err := os.MkdirAll(metronCacheDir, 0755); err != nil {
-			log.Printf("metron: disabled (cache dir: %v)", err)
-		} else {
-			runner.SetMetron(metron.New(d.cfg.MetronUser, d.cfg.MetronPass, metronCacheDir))
-			log.Printf("metron: fallback enabled (cache: %s)", metronCacheDir)
-		}
-	} else {
-		log.Printf("metron: disabled (no metron_user/metron_pass)")
+	if d.metron != nil {
+		runner.SetMetron(d.metron)
 	}
 
 	if d.cfg.GCDDBPath != "" {
@@ -132,4 +124,16 @@ func (d *matchingData) reopen() error {
 		}
 	}()
 	return nil
+}
+
+// metronFor is the one client of someone's Metron account, nil without an account: its
+// limits count for all that asks.
+func metronFor(cfg *config.Config) *metron.Client {
+	login := metron.Login{Token: cfg.MetronToken, User: cfg.MetronUser, Pass: cfg.MetronPass}
+	if !login.Set() {
+		return nil
+	}
+	dir := filepath.Join(filepath.Dir(cfg.CoverDir), "metron_cache")
+	log.Printf("metron: on (cache: %s)", dir)
+	return metron.New(login, dir)
 }

@@ -83,6 +83,8 @@ func (r *Runner) applyPrimary(seriesID string) error {
 	gcdSeen := map[string]bool{}
 	var gcdSrc *localcv.Issue // series fields for a GCD-matched folder
 	genreTally := map[string]int{}
+	newer := r.newerIssues(int(majorityVolumeID))
+	newerApplied := false
 
 	for _, im := range issueMatches {
 		if im.State == store.MatchStateCollection {
@@ -182,6 +184,16 @@ func (r *Runner) applyPrimary(seriesID string) error {
 			return err
 		}
 		if err != nil {
+			e, ok := newer(int(upstreamID))
+			if !ok {
+				continue
+			}
+			e.IssueID = im.IssueID
+			if err := r.st.UpsertIssueEnrichment(e); err != nil {
+				return err
+			}
+			newerApplied = true
+			applied++
 			continue
 		}
 
@@ -215,6 +227,12 @@ func (r *Runner) applyPrimary(seriesID string) error {
 				seriesID, len(issueMatches))
 		}
 		return nil
+	}
+
+	if seriesSrc == nil && newerApplied {
+		if seriesSrc, err = r.newerSeries(majorityVolumeID); err != nil {
+			return err
+		}
 	}
 
 	// A GCD-matched folder: series fields come from GCD, the ComicVine
@@ -348,7 +366,7 @@ func (r *Runner) mergeSecondaryEnrichment(seriesID string) error {
 	if err != nil {
 		return nil
 	}
-	secID := r.pinByName(folder, foreignEdition(series, comics), nil, secondary) // "" unless exact-unique
+	secID := r.pinByName(folder, editionOf(r.st, series, comics), nil, secondary) // "" unless exact-unique
 	if secID == "" {
 		return nil
 	}

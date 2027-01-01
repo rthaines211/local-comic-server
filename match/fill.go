@@ -178,12 +178,23 @@ func (r *Runner) fillAndApply(ctx context.Context, s store.Series) ([]string, er
 		return nil, err
 	}
 	filled := fr.Bound
+	m, err := r.st.GetSeriesMatch(s.ID)
+	if err != nil {
+		return nil, err
+	}
+	volume := 0
+	if m.Source == store.SourceComicVine {
+		volume, _ = strconv.Atoi(m.VolumeID)
+	}
+	newer := r.newerIssues(volume)
 	for id, upstream := range bare {
 		n, err := strconv.ParseInt(upstream, 10, 64)
 		if err != nil || slices.Contains(filled, id) {
 			continue
 		}
-		if _, err := r.cv.IssueByID(n); err == nil { // else there are none to give
+		if _, err := r.cv.IssueByID(n); err == nil {
+			filled = append(filled, id)
+		} else if _, ok := newer(int(n)); ok { // else there are none to give
 			filled = append(filled, id)
 		}
 	}

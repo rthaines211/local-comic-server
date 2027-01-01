@@ -88,7 +88,9 @@ Both are told on the status page and in `notices` of `GET
 | `GUTTER_API_KEY` | none | Optional bearer token for scripts. |
 | `GUTTER_AUTH` | unset | `off` disables authentication. Only for a trusted private network. |
 | `GUTTER_COMICVINE_KEY` | none | ComicVine API key. Looks series up on ComicVine; see [Metadata](#metadata). |
-| `GUTTER_METRON_USER`, `GUTTER_METRON_PASS` | none | Metron account. Adds a fallback metadata source. |
+| `GUTTER_READING_LANGUAGE` | none | The language you read in, whose editions come first: `de`, `es`, `fr`, `it`, `nl`, `pl`, `pt` or `sv`. See [Metadata](#metadata). |
+| `GUTTER_METRON_TOKEN` | none | A token of your own Metron account, which fills in what ComicVine doesn't have. See [Metadata](#metadata). |
+| `GUTTER_METRON_USER`, `GUTTER_METRON_PASS` | none | The older way to use a Metron account. Metron is ending it: make a token instead. |
 | `GUTTER_WRITEBACK` | off | `true` turns on writing metadata into your files (also needs a read-write mount). `true` or `false` overrides `writeback_disabled`. |
 | `GUTTER_SCAN_INTERVAL` | `30m` | How often to rescan. `off` means manual scans only. |
 | `GUTTER_SCAN_QUIET_HOURS` | none | When no scan starts by itself, such as `01:00-07:00`. See [Quiet hours](#quiet-hours). |
@@ -129,6 +131,8 @@ app starts it and sets these itself; set them only to run it by hand.
 | `localcv_db_path` | unset | Your ComicVine dump. See [Metadata](#metadata). |
 | `gcd_db_path` | unset | Optional Grand Comics Database dump. |
 | `comicvine_api_key` | unset | Same as `GUTTER_COMICVINE_KEY`. |
+| `reading_language` | unset | Same as `GUTTER_READING_LANGUAGE`. |
+| `metron_token` | unset | Same as `GUTTER_METRON_TOKEN`. |
 | `metron_user`, `metron_pass` | unset | Same as the `GUTTER_METRON_*` variables. |
 | `writeback_disabled` | `true` | `false` turns on metadata writeback (also needs a read-write mount). |
 | `writeback_originals` | `false` | `true` keeps each comic as it was before details are first written into it, in a hidden folder `.lcs-originals` in its library folder. It takes as much room as those comics. |
@@ -336,6 +340,24 @@ series is, LCS needs one of these:
   what each scan finds, and lists its guesses for you to decide. A file that is
   missing, damaged or something else is named in the log and at
   `/admin/match/data`; restart LCS once it's in its place.
+
+**A Metron account beside either of them** fills the gaps. Make a free account at
+[metron.cloud](https://metron.cloud), make a token there, and set it as
+`GUTTER_METRON_TOKEN`. When LCS has nothing else to do, it asks Metron about the
+issues of your matched series that ComicVine doesn't have or says nothing about:
+title, date, summary and who made them. It only fills in what is empty, and a match
+still comes from ComicVine or your dump, so the account does nothing by itself.
+Metron allows 20 requests a minute and 5,000 a day, so this takes a while. Comic data
+from Metron is licensed under
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+
+**Editions in your language.** With `reading_language` LCS puts editions in that
+language first, and takes them when it matches by itself. It knows an edition by its
+publisher, such as Cross Cult or Panini Verlag, because ComicVine doesn't say the
+language. A series without such an edition is matched with the original, and where
+either can be meant LCS asks you. A folder or file that names a language, such as
+`Saga (French)`, or comics whose details name their publisher, go by that. Series that
+are matched already stay as they are.
 
 You can change a match, take it off or undo it at any time. A match never
 renames, moves or changes a comic file unless you turned on writing (below),
