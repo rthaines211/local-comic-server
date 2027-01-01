@@ -144,6 +144,7 @@ type route struct {
 func (s *Server) routes() []route {
 	return []route{
 		{"GET /{$}", s.HandleStatusPage},
+		{"GET /read", s.HandleWebReader},
 		{"GET /healthz", s.HandleHealthz},
 		{"GET /sources", s.HandleSources},
 		{"GET /browse", s.HandleBrowse},

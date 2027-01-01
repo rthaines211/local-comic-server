@@ -1,0 +1,39 @@
+name: trials
+on:
+  push:
+    branches: [claude/project-thread-1ri9up]
+permissions:
+  contents: read
+jobs:
+  web:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {device: ipad, on: macos-15}
+          - {device: iphone, on: macos-15}
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 40
+    defaults: {run: {shell: bash}}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: {go-version-file: go.mod}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13"}
+      - run: pip install -q selenium pillow
+      - run: |
+          D="$(python -c 'import tempfile; print(tempfile.mkdtemp().replace(chr(92), "/"))')"
+          python scripts/web-trial/library.py "$D"
+          go build -o "$D/lcs.exe" .
+          (GUTTER_AUTH=off "$D/lcs.exe" -config "$D/config.yaml" > "$D/log" 2>&1 &)
+          for i in $(seq 60); do curl -sf localhost:18081/library | grep -q saga && break; sleep 1; done
+          if [ "${{ runner.os }}" = macOS ]; then sudo safaridriver --enable; fi
+          if [ "${{ matrix.device }}" = ipad ] || [ "${{ matrix.device }}" = iphone ]; then
+            xcrun simctl list devices available | grep -i "${{ matrix.device }}" | tail -5
+            U=$(xcrun simctl list devices available | grep -i "${{ matrix.device }}" | tail -1 | grep -oE '[0-9A-F-]{36}'); xcrun simctl boot $U; xcrun simctl bootstatus $U
+            # Safari's first start is slow: let it open the page once by itself.
+            xcrun simctl openurl $U http://localhost:18081/read || true; sleep 90; xcrun simctl io $U screenshot s.png || true; xcrun simctl terminate $U com.apple.mobilesafari || true
+            python -c "from PIL import Image; import base64,io; i=Image.open('s.png').convert('RGB'); i.thumbnail((500,500)); b=io.BytesIO(); i.save(b,'JPEG',quality=50); print('SHOT', base64.b64encode(b.getvalue()).decode())" || true
+          fi
+          python scripts/web-trial/drive.py ${{ matrix.device }} || { tail -20 "$D/log"; exit 1; }

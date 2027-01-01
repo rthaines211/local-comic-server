@@ -22,6 +22,7 @@ func isGuest(r *http.Request) bool { return r.Context().Value(guestKey{}) != nil
 // route has to be added here or to ownersOnly (guest_test.go).
 var guestReads = []string{
 	"GET /{$}",
+	"GET /read",
 	"GET /healthz",
 	"GET /connect",
 	"GET /sources",

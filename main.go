@@ -42,6 +42,12 @@ import (
 func main() {
 	// Tee the logger into a ring the admin API serves; before config.Load so
 	// startup lines are captured.
+	if os.Getenv("LCS_TRAY") != "" { // trial: the tray app holds the other end, and lets go to stop this
+		go func() {
+			io.Copy(io.Discard, os.Stdin)
+			appGone <- struct{}{}
+		}()
+	}
 	serverLog := admin.NewLineRing(1000)
 	log.SetOutput(io.MultiWriter(admin.Stderr, serverLog))
 
