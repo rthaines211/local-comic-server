@@ -4,6 +4,23 @@
 
 ### New
 
+- **Connect an iPad from LCS's own web page.** Sign in, press Show the code, and scan it
+  in SpinRack: nothing to type. For Docker and NAS boxes, where there is no LCS window.
+- **No camera? Use six digits.** LCS shows them for five minutes. Type them on the other
+  device's `/connect` page and it gets a key of its own. They work once.
+- **Nightly copies on another disk.** LCS copies your library each night, and now also to
+  a folder you choose: a second disk, a NAS or a cloud folder. When the disk isn't
+  there LCS says so, and everything else goes on.
+- **Less waiting on a slow network drive.** Once a page was slow, LCS gets the next four
+  ready before you turn to them. In a test with a slow drive a page came in 34 ms instead
+  of 128.
+- **KOReader's setup is written down step by step,** and tried with the real KOReader for
+  desktop: the catalog, downloads, page streaming, and your place going both ways
+  (docs/OPDS-KOREADER.md).
+- **Reading privately leaves no name in LCS's log.** The log said which comic each page
+  came from, also with Private reading on in SpinRack. Now it says only that a page was
+  asked for. Lines an older version wrote go when the log is full. All that is left, and
+  for how long: "What LCS keeps about reading" in docs/CONFIG.md.
 - **Claude can look at a comic page with you, if you let it.** Ask about the page that is
   open on your iPad, and Claude sees that page. It is off until you turn on "Let Claude
   see comic pages" in LCS, because each page you ask about is sent to Anthropic, the

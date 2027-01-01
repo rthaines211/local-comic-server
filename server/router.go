@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"io"
 	"net/http"
+	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -45,6 +46,7 @@ type Server struct {
 	ocrRunner    ocr.PageOCR
 	guesses      *guessGuard // wrong passwords, by device
 	deviceKeys   *deviceKeys // UseDeviceKeys
+	connectCode  connectCode // the six digits that work now
 	look         libraryLook
 	detectOnce   sync.Once
 	detectReg    *detectRegistry
@@ -76,6 +78,7 @@ type Server struct {
 	// servedComics maps comic ID -> unix-nano time last served (page or
 	// download), for the enrichment app's active-file check.
 	servedComics sync.Map
+	forgetting   atomic.Bool // forgetServed will run
 
 	// seenWrites throttles recordDevice; deviceGo runs the DB write (nil = go).
 	healthTold sync.Map // the folders HandleHealthz has logged as unreadable
@@ -205,6 +208,8 @@ func (s *Server) routes() []route {
 		{"GET /library/storage", s.HandleStorage},
 		{"PUT /library/storage", s.HandleSetStorage},
 		{"DELETE /library/storage", s.HandleClearStorage},
+		{"GET /library/copies", s.HandleCopies},
+		{"PUT /library/copies", s.HandleSetCopies},
 		{"GET /library/duplicates", s.HandleTwice},
 		{"POST /library/duplicates", s.HandleStartTwice},
 		{"DELETE /library/duplicates", s.HandleStopTwice},
@@ -262,6 +267,12 @@ func (s *Server) routes() []route {
 		{"GET /devices/seen", s.HandleSeenDevices},
 		{"POST /devices/keys", s.HandleMakeDeviceKey},
 		{"DELETE /devices/keys/{id}", s.HandleRemoveDeviceKey},
+		{"POST /devices/scan-code", s.HandleScanCode},
+		{"POST /devices/code", s.HandleMakeConnectCode},
+		{"GET /devices/code", s.HandleConnectCodeState},
+		{"DELETE /devices/code", s.HandleDropConnectCode},
+		{"GET " + connectPath, s.HandleConnectPage},
+		{"POST " + connectPath, s.HandleConnect},
 		{"GET /now", s.HandleNow},
 		{"POST /devices", s.HandleRegisterDevice},
 		{"DELETE /devices/{token}", s.HandleDeleteDevice},
@@ -319,9 +330,44 @@ func (s *Server) NewRouter() http.Handler {
 	}
 	handler = squeeze(protectPages(handler))
 	if s.Admin != nil && s.Admin.RequestLog != nil {
+		s.Admin.RequestLog.Named = func(r *http.Request) string { return withoutComic(r, mux) }
 		handler = s.Admin.RequestLog.Middleware(handler)
 	}
 	return handler
+}
+
+// withoutComic is a request's path as the log keeps it. SpinRack has private
+// reading, and LCS can't tell such a page from another, so the log never says
+// which comic or series was looked at, only what was asked about it. A change
+// keeps its whole path: it is in the library anyway.
+func withoutComic(r *http.Request, mux *http.ServeMux) string {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		return r.URL.Path
+	}
+	_, pattern := mux.Handler(r)
+	return namedBy(pattern, r)
+}
+
+func namedBy(pattern string, r *http.Request) string {
+	_, path, _ := strings.Cut(pattern, " ")
+	if path == "" || path == "/" {
+		if strings.Count(r.URL.Path, "/") < 2 {
+			return r.URL.Path
+		}
+		first, _, _ := strings.Cut(r.URL.Path[1:], "/") // no such address: it can still hold a comic's id
+		return "/" + first + "/…"
+	}
+	if !strings.Contains(path, "{") || strings.HasSuffix(path, "...}") {
+		return r.URL.Path
+	}
+	// A page's number without its comic says nothing, and helps when one is slow.
+	asked, parts := strings.Split(r.URL.Path, "/"), strings.Split(path, "/")
+	for i, p := range parts {
+		if i < len(asked) && (p == "{num}" || p == "{$}" || p == "{facet}") {
+			parts[i] = asked[i]
+		}
+	}
+	return strings.Join(parts, "/")
 }
 
 // protectPages keeps other websites from showing LCS inside a page of theirs,

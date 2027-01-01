@@ -50,7 +50,20 @@ Lost an iPad? Remove it in LCS: it is out at once, and the others notice nothing
 Changing the password doesn't touch devices with a key, and devices that were
 connected with the password go on working with that.
 
-With Docker, or the program itself:
+With Docker, or the program itself, open LCS's page (`http://<server>:8081`) and sign
+in. **Connect an iPad or iPhone** there has both ways:
+
+1. **Show the code**: scan it in SpinRack, under Add server. Check the address above the
+   button first: it has to be one the iPad can reach, so not `localhost`.
+2. **No camera? Use six digits**: on the iPad, open `http://<server>:8081/connect` in a
+   browser and type them. That page gives the address and a key to copy into SpinRack.
+
+The six digits aren't a password. They work once, for five minutes, and stop after five
+wrong tries, wherever those come from. Only someone who is signed in can make them, and
+LCS never writes them down. Without https the key crosses your network as readable as a
+password does, so do this at home.
+
+From a terminal:
 
 ```sh
 curl -u x:PASSWORD -X POST http://localhost:8081/devices/keys           # a key, for 15 minutes
@@ -63,6 +76,25 @@ Type the key in SpinRack where the password goes. It has to be used within 15 mi
 The keys are in `device_keys.json` beside the library, as hashes. They aren't in a
 backup of the library: going back to an older copy neither shuts a device out nor lets
 a removed one in. On a new computer each device needs a new code.
+
+## What LCS keeps about reading
+
+Your reading places, sessions and statistics are in the library file, and so in its
+nightly copies. Claude and KOReader sync see them too. They come only from what a device
+saves: with **Private reading** on, SpinRack asks for the pages and saves nothing, and
+LCS has nothing to show or to copy.
+
+To send a page LCS has to know which one, so for a while there is something left:
+
+| What | How long |
+|---|---|
+| The log | Names no comic or series that was opened, only what was asked, such as `/comics/{id}/pages/3`. Versions before this one did write the ids; those lines go when the log is full. |
+| The comics sent a moment ago, in memory | 5 minutes, so that no other program changes a comic while someone reads it. |
+| A copy of a comic on a slow drive, in `reading/` | 2 hours after its last page. Its name is in there. `reading_copies_max_gb: 0` turns it off. |
+| Unpacked pages and small pictures of pages | Until the space is needed or you clear it. The names say nothing, but the pictures are there. See [Disk space](#disk-space). |
+| That a device was there, and when | A month. Not what it read. |
+| A comic that can't be opened | Its name is in the log and under "Why a comic isn't in the library", opened or not. |
+| A download from the catalog (OPDS) | The file's checksum, which LCS makes of every comic in time, so that KOReader's places find it. |
 
 ## Damaged files
 
@@ -94,6 +126,7 @@ Both are told on the status page and in `notices` of `GET
 | `GUTTER_WRITEBACK` | off | `true` turns on writing metadata into your files (also needs a read-write mount). `true` or `false` overrides `writeback_disabled`. |
 | `GUTTER_SCAN_INTERVAL` | `30m` | How often to rescan. `off` means manual scans only. |
 | `GUTTER_SCAN_QUIET_HOURS` | none | When no scan starts by itself, such as `01:00-07:00`. See [Quiet hours](#quiet-hours). |
+| `GUTTER_BACKUP_DIR` | none | A folder on another disk that gets the nightly copies too. See [Copies on another disk](#copies-on-another-disk). |
 | `PUID`, `PGID` | unset | Docker: the user and group LCS runs as. See [LCS in Docker](DOCKER.md#run-as-your-own-user). |
 | `TZ` | UTC | Docker: your time zone, such as `Europe/Amsterdam`. |
 
@@ -134,6 +167,7 @@ many comics that is.
 | `cache_max_items` | `500` | Page cache size. |
 | `db_path` | `gutter.db` | SQLite database (`/data/gutter.db` in the container). |
 | `cover_dir` | `covers/` next to the DB | Covers and page thumbnails. LCS removes those of comics that left the library, and makes any that are missing again. |
+| `backup_dir` | unset | Same as `GUTTER_BACKUP_DIR`. |
 | `scan_interval` | `30m` | Same as `GUTTER_SCAN_INTERVAL`. |
 | `scan_quiet_hours` | unset | Same as `GUTTER_SCAN_QUIET_HOURS`. |
 | `reading_copies_max_gb` | `4` | A comic on a network drive or USB disk is copied to this disk while it is read, so it goes on when the drive drops. This is the most space the copies take; `0` turns it off. A copy goes two hours after its last page, and 5 GB always stay free. |
@@ -257,6 +291,10 @@ A comic with the wrong ending, such as a RAR called `.cbz`, opens all the same:
 LCS looks at what the file really is.
 
 ## Pages
+
+On a slow network drive LCS reads the next four pages before you turn to them, and keeps
+them in memory (64 MB at most, of all comics together). It does so only once a page took
+longer than 40 ms, so a fast disk isn't asked for more than you read.
 
 Pages can be JPEG, PNG, GIF, WebP, AVIF, JPEG XL, BMP, TIFF or HEIC pictures. LCS
 sends the last four as JPEG. HEIC needs LCS on a Mac, which has a reader for it,
@@ -467,8 +505,27 @@ it runs, to `db-backups/gutter-nightly-<date>.db` beside `gutter.db`. Each copy
 is checked, and the last seven are kept. An empty or damaged library makes no
 copy, so it can't push the good ones out. To go back to one, restore it
 as below.
-They are on the same disk as the library: for a disk that breaks, make a backup
-somewhere else too.
+They are on the same disk as the library, and go with it when it breaks.
+
+### Copies on another disk
+
+Name a folder on another disk, and each nightly copy goes there too: `backup_dir`, or
+**Copies on another disk** in the console (`/_admin/`, Config). LCS makes a folder
+`LCS copies <id>` in it, checks each copy there, and keeps the last seven.
+
+- **The disk isn't connected?** LCS says so on its status page and tries again each
+  hour. Everything else goes on. It never makes the folder you named, so a disk that is
+  away can't fill this one.
+- **Docker:** add the folder to the container first, such as
+  `- /mnt/otherdisk/lcs:/backup`, and name `/backup`.
+- **A cloud folder** (iCloud Drive, Dropbox) works too. What you read goes to that
+  company then. Passwords and keys aren't in a copy.
+- To go back to one: stop LCS, and `-restore` it as below.
+
+Other apps: `GET /library/copies` says `dir`, `last` and, when tonight's copy isn't
+there, `problem`. `PUT` with `dir` changes it, and answers once the first copy is made.
+
+### Back up by hand
 
 To make one, also while LCS runs:
 

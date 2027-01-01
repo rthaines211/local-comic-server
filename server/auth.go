@@ -28,7 +28,8 @@ func refuseCrossSite(next http.Handler) http.Handler {
 	})
 }
 
-// RequireAuth gates every request except GET /healthz. It accepts
+// RequireAuth gates every request except GET /healthz and /connect, where six
+// digits are typed (connect_code.go). It accepts
 // HTTP Basic (any username, password must match) or, when apiKey is set,
 // "Authorization: Bearer <apiKey>". /kosync/ paths use kosyncAuth instead. A
 // device that keeps guessing is made to wait (guessGuard).
@@ -46,6 +47,10 @@ func requireAuth(next http.Handler, password, apiKey, guestPassword string, guar
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet && r.URL.Path == "/healthz" {
 			next.ServeHTTP(w, r)
+			return
+		}
+		if r.URL.Path == connectPath {
+			guarded.ServeHTTP(w, r) // for a device that has no password yet
 			return
 		}
 		if strings.HasPrefix(r.URL.Path, kosyncPrefix) {

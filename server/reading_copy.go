@@ -4,7 +4,9 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
@@ -191,7 +193,8 @@ func (c *ReadingCopies) make(rc *readingCopy) {
 		return
 	}
 	if err := c.copy(rc); err != nil {
-		log.Printf("reading copies: %s: %v", filepath.Base(rc.From), err)
+		// Not which comic: this is only about one that is being read, maybe privately.
+		log.Printf("reading copies: %v", withoutPath(err))
 		c.mu.Lock()
 		if c.copies[rc.ID] == rc && !errors.Is(err, errNoRoom) {
 			delete(c.copies, rc.ID)
@@ -200,6 +203,15 @@ func (c *ReadingCopies) make(rc *readingCopy) {
 		return
 	}
 	letGo(rc.From) // so that its drive can be ejected
+}
+
+// withoutPath is an error without the file it is about.
+func withoutPath(err error) error {
+	var p *fs.PathError
+	if errors.As(err, &p) {
+		return fmt.Errorf("%s: %w", p.Op, p.Err)
+	}
+	return err
 }
 
 var errNoRoom = errors.New("not copied while it is read: too large, or the disk is too full")

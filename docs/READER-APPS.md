@@ -30,6 +30,10 @@ Authorization: Basic base64("anyname:the password")
 - The password can be a key for one device, which starts with `lcs-`. LCS's scan code
   holds one. Nothing is different for your app, but that a **401** can also mean that
   the owner removed this device: ask for a new code or the password.
+- `connect_code` among the `capabilities` below means that the owner can show six digits
+  instead. `POST /connect` with `{"code": "123456"}` and no password gives
+  `{"key": "lcs-…"}`, once: keep that as the password. **403** says why not, and how
+  many tries are left.
 - Send `X-Device-ID` (one you make up once and keep) and `X-Device-Name`. The owner
   then sees which device it is. A key works for the first device that uses it.
 - The password isn't encrypted on `http://`. Don't try `http://` by yourself when

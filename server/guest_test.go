@@ -20,7 +20,7 @@ import (
 var ownersOnly = []string{
 	"GET /library/{id}/recap",
 	"GET /series/{id}/details",
-	"GET /library/why", "GET /library/arrived", "GET /library/duplicates", "GET /library/storage", "GET /library/hidden",
+	"GET /library/why", "GET /library/arrived", "GET /library/duplicates", "GET /library/storage", "GET /library/copies", "GET /library/hidden",
 	"GET /library/check",
 	"GET /library/missing", "GET /library/table", "GET /stats/table", "GET /comics/{id}/people",
 	"GET /page-flags",
@@ -34,6 +34,7 @@ var ownersOnly = []string{
 	"GET /integration/file-state",
 	"GET /remote/events",
 	"GET /devices/seen",
+	"GET /devices/code",
 	"GET /now",
 	"GET /kosync/healthcheck",
 	"GET /kosync/users/auth",
@@ -114,7 +115,7 @@ func TestGuestsReadAndChangeNothing(t *testing.T) {
 	// Every change there is, the admin site's and API's too.
 	changes := 0
 	for _, ri := range RouteRegistry {
-		if ri.Method == "GET" || strings.HasPrefix(ri.Path, kosyncPrefix) {
+		if ri.Method == "GET" || strings.HasPrefix(ri.Path, kosyncPrefix) || ri.Path == connectPath { // these look at no password here
 			continue
 		}
 		changes++
