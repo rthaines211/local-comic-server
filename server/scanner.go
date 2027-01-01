@@ -1181,8 +1181,8 @@ func linkAnnuals(st *store.Store, note func(string)) error {
 		// Only where annuals are shown; the scan itself is done.
 		log.Printf("scanner: putting annuals in their series: %v", err)
 	}
-	if in, err := st.AnnualParents(); err == nil && len(in) > 0 {
-		note(fmt.Sprintf("folders of annuals shown inside other series, which the library doesn't count: %d", len(in)))
+	if n, err := st.TuckedAnnuals(); err == nil && n > 0 {
+		note(fmt.Sprintf("folders of annuals shown inside other series, which the library doesn't count: %d", n))
 	}
 	return nil
 }

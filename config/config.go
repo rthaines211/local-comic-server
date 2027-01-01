@@ -33,8 +33,14 @@ type Config struct {
 	ListAllPDFs     bool   `yaml:"list_all_pdfs,omitempty"`
 	ScanFileDelayMs int    `yaml:"scan_file_delay_ms,omitempty"`
 	MylarURL        string `yaml:"mylar_url,omitempty"`
-	MetronUser      string `yaml:"metron_user,omitempty"`
-	MetronPass      string `yaml:"metron_pass,omitempty"`
+	// ReadingLanguage is the language whose editions come first when LCS looks a series
+	// up, a code such as "de". Unset is for the originals.
+	ReadingLanguage string `yaml:"reading_language,omitempty"`
+	// MetronToken is for someone's own account at metron.cloud. MetronUser and
+	// MetronPass are the older way in, which Metron is ending.
+	MetronToken string `yaml:"metron_token,omitempty"`
+	MetronUser  string `yaml:"metron_user,omitempty"`
+	MetronPass  string `yaml:"metron_pass,omitempty"`
 
 	TaggerEnabled       bool   `yaml:"tagger_enabled,omitempty"`
 	TaggerQuietHours    string `yaml:"tagger_quiet_hours,omitempty"`
@@ -157,6 +163,8 @@ func Load(path string) (*Config, error) {
 		"GUTTER_GUEST_PASSWORD":       func(c *Config) *string { return &c.GuestPassword },
 		"GUTTER_API_KEY":              func(c *Config) *string { return &c.APIKey },
 		"GUTTER_COMICVINE_KEY":        func(c *Config) *string { return &c.ComicVineAPIKey },
+		"GUTTER_READING_LANGUAGE":     func(c *Config) *string { return &c.ReadingLanguage },
+		"GUTTER_METRON_TOKEN":         func(c *Config) *string { return &c.MetronToken },
 		"GUTTER_METRON_USER":          func(c *Config) *string { return &c.MetronUser },
 		"GUTTER_METRON_PASS":          func(c *Config) *string { return &c.MetronPass },
 		"GUTTER_SCAN_INTERVAL":        func(c *Config) *string { return &c.ScanInterval },
@@ -306,6 +314,15 @@ func (c *Config) SetScanQuietHours(hours string) error {
 	c.mu.Lock()
 	c.ScanQuietHours = hours
 	delete(c.fileVals, "GUTTER_SCAN_QUIET_HOURS") // as SetScanInterval
+	c.mu.Unlock()
+	return c.Save()
+}
+
+// SetReadingLanguage saves the language whose editions come first; "" for the originals.
+func (c *Config) SetReadingLanguage(code string) error {
+	c.mu.Lock()
+	c.ReadingLanguage = code
+	delete(c.fileVals, "GUTTER_READING_LANGUAGE") // as SetScanInterval
 	c.mu.Unlock()
 	return c.Save()
 }

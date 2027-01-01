@@ -495,7 +495,7 @@ func TestDropsOffMidSession(t *testing.T) {
 	if s != nil {
 		t.Fatal("answered from old data")
 	}
-	wantMsg(t, err, msgUnreachable, f.srv.URL)
+	wantMsg(t, err, msgClosed, f.srv.URL)
 }
 
 func TestHistoryFailure(t *testing.T) {

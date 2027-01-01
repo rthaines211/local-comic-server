@@ -30,6 +30,9 @@ type Wanted struct {
 	// Mixed says the folder holds two series of one name (see mixed), so no volume is
 	// right for all of it.
 	Mixed bool
+	// Language is the one whose editions are looked for first (see EditionOf), "" for
+	// the originals. It stays last: see knownOf.
+	Language string
 }
 
 // WantedFor is what's known of a series in the library.
@@ -57,17 +60,22 @@ func WantedFor(st *store.Store, s *store.Series) (Wanted, error) {
 	}
 	_, mixed := clashOf(s, issues, years)
 	return Wanted{Mixed: mixed, Name: name, Year: year, YearNamed: named, Issues: max(s.IssueCount-c.extra, 0),
-		Collected: c.collected, Publisher: s.Publisher, Foreign: c.foreign}, nil
+		Collected: c.collected, Publisher: s.Publisher, Foreign: c.foreign, Language: EditionOf(st, s, issues)}, nil
 }
 
 // foreign is whether the series is an edition in another language.
-func (w Wanted) foreign() bool { return w.Foreign || metadata.ReprintPublisher(w.Publisher) }
+func (w Wanted) foreign() bool {
+	return w.Foreign || w.Language != "" || metadata.ReprintPublisher(w.Publisher)
+}
 
 // onlyForeign is whether v is no rival of first because it's the same comic in
 // another language: Saga by Urban Comics, for a series nothing says is French.
 // One that began in the very year the folder's name gives, when first didn't,
 // stays a rival. So does any when the comics name another publisher than first's.
 func (w Wanted) onlyForeign(first, v Facts) bool {
+	if w.Language != "" { // and then the original is the one that isn't meant
+		return w.own(first.Publisher) && !w.own(v.Publisher) && (!w.YearNamed || first.Year == w.Year)
+	}
 	if w.foreign() || !metadata.ReprintPublisher(v.Publisher) || metadata.ReprintPublisher(first.Publisher) || first.Publisher == "" {
 		return false
 	}
@@ -136,8 +144,11 @@ const (
 	fitClear     = fitExactYear - fitNearYear
 	// Only enough to decide between two that are otherwise alike.
 	fitOtherwise = 100 // taken off for a The one has and the other hasn't
-	fitForeign   = 150 // taken off for an edition in another language
-	fitBooks     = 120 // taken off for books when the files are single issues
+	// Given to an edition in the language someone reads in: it comes before the original
+	// also when that has the very year and the edition is of the year after.
+	fitOwn     = fitClear + 100
+	fitForeign = 150 // taken off for an edition in another language
+	fitBooks   = 120 // taken off for books when the files are single issues
 	// Taken off for having the name only among its others: one that is really called
 	// that comes first when its year is near.
 	fitAlias = 2500
@@ -156,7 +167,10 @@ func (w Wanted) Fit(v Facts) int {
 	if v.aliased(w.Name) {
 		p = 100*scoreExactName - fitAlias
 	}
-	if !w.foreign() && metadata.ReprintPublisher(v.Publisher) {
+	switch {
+	case w.own(v.Publisher):
+		p += fitOwn
+	case (w.Language != "" || !w.foreign()) && metadata.ReprintPublisher(v.Publisher):
 		p -= fitForeign
 	}
 	if w.Singles && v.Books {
@@ -189,7 +203,11 @@ func Clear(w Wanted, list []Facts) bool {
 	if len(list) == 0 || w.Mixed {
 		return false
 	}
+	w = w.settled(list)
 	v := list[0]
+	if w.Language != "" && !w.own(v.Publisher) {
+		return false
+	}
 	other := v.aliased(w.Name)
 	if !other && nameScore(w.Name, v.Name) != scoreExactName || v.Issues*2 < w.Issues {
 		return false
@@ -215,11 +233,14 @@ func NearlySure(w Wanted, list []Facts) bool {
 	if !Clear(w, list) || NormalizeName(w.Name) == "" {
 		return false
 	}
+	w = w.settled(list)
 	v := list[0]
 	switch {
+	case w.Language != "" && !w.own(v.Publisher):
+		return false
 	case w.Collected && !parse.ParseFile(v.Name).IsCollection, !w.Collected && v.Books:
 		return false
-	case w.foreign() != metadata.ReprintPublisher(v.Publisher):
+	case w.Language == "" && w.foreign() != metadata.ReprintPublisher(v.Publisher):
 		return false
 	case w.Publisher != "" && v.Publisher != "" && !samePublisher(w.Publisher, v.Publisher):
 		return false

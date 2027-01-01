@@ -1,12 +1,14 @@
 package server
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"log"
 	"net/http"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -268,8 +270,12 @@ func LinkAnnuals(st *store.Store) error {
 		return err
 	}
 	was := map[string]store.AnnualLink{}
+	joined := map[string]string{} // series -> the one it is shown as part of
 	for _, l := range old {
 		was[l.AnnualID] = l
+		if l.Joined {
+			joined[l.AnnualID] = l.ParentID
+		}
 	}
 	type annual struct {
 		store.Series
@@ -318,6 +324,7 @@ func LinkAnnuals(st *store.Store) error {
 			}
 		}
 		if len(runs) > 0 {
+			runs = oneRun(runs, joined)
 			link.ParentID, link.SuggestID = pickRun(annualDate(st, a.Series, a.year), a.year, runs)
 			// A drive that is away or an issue that left can make a sure
 			// answer unsure; that is no reason to pull the series apart.
@@ -328,6 +335,9 @@ func LinkAnnuals(st *store.Store) error {
 					}
 				}
 			}
+		}
+		if before := was[a.ID]; link.ParentID != "" && link.ParentID == before.ParentID {
+			link.ThroughID = before.ThroughID // it goes back with that one
 		}
 		links = append(links, link)
 	}
@@ -348,6 +358,31 @@ func LinkAnnuals(st *store.Store) error {
 		}
 	}
 	return nil
+}
+
+// oneRun puts the runs of series that the user joined together.
+func oneRun(runs []run, joined map[string]string) []run {
+	var out []run
+	for _, r := range runs {
+		if into := joined[r.id]; into != "" {
+			r.id = into
+		}
+		at := slices.IndexFunc(out, func(o run) bool { return o.id == r.id })
+		if at < 0 {
+			out = append(out, r)
+			continue
+		}
+		o := &out[at]
+		o.holds = o.holds || r.holds
+		if r.start == "" || o.start != "" && r.start < o.start {
+			o.start = r.start
+		}
+		if r.first != "" && (o.first == "" || r.first < o.first) {
+			o.first = r.first
+		}
+		o.last = max(o.last, r.last)
+	}
+	return out
 }
 
 // dateIssues reads the dates missing from a series that has annuals in it.
@@ -472,6 +507,9 @@ type annualFields struct {
 	IsAnnual bool `json:"is_annual,omitempty"`
 	// The series it likely belongs to, when LinkAnnuals wasn't sure.
 	AnnualSuggestion *AnnualSeries `json:"annual_suggestion,omitempty"`
+	// The series the user made one with this one, each of which can be taken out
+	// again (DELETE /library/{id}/joined-to).
+	Joined []AnnualSeries `json:"joined,omitempty"`
 }
 
 func (s *Server) annualFieldsFor(sr *store.Series, links []store.AnnualLink) annualFields {
@@ -485,7 +523,11 @@ func (s *Server) annualFieldsFor(sr *store.Series, links []store.AnnualLink) ann
 		}
 		if l.ParentID == sr.ID {
 			if a, err := s.Store.GetSeries(l.AnnualID); err == nil {
-				f.AnnualSeries = append(f.AnnualSeries, AnnualSeries{a.ID, a.Name})
+				if l.Joined {
+					f.Joined = append(f.Joined, AnnualSeries{a.ID, a.Name})
+				} else {
+					f.AnnualSeries = append(f.AnnualSeries, AnnualSeries{a.ID, a.Name})
+				}
 			}
 		}
 	}
@@ -497,14 +539,27 @@ type issueGroup struct {
 	series store.Series
 	issues []IssueResponse
 	annual bool // shown as annuals
-	own    bool // annuals in the series' own folder
+	own    bool // annuals in the folder of a series shown here
 }
 
 // issueGroups lists what a series shows: its regular issues, then its
 // annuals by when they came out. Annuals of one folder stay together, in
 // their own order.
 func (s *Server) issueGroups(series *store.Series) []issueGroup {
+	children, err := s.Store.AnnualsOf(series.ID)
+	if err != nil {
+		children = nil
+	}
+	joined, children := s.splitJoined(series.ID, children)
 	rows := s.issueRows(series)
+	for _, j := range joined {
+		more := s.issueRows(&j)
+		for i := range more {
+			more[i].JoinedSeriesID = j.ID
+			more[i].LibraryFolder = cmp.Or(more[i].LibraryFolder, store.DiskFolder(j.FolderPath))
+		}
+		rows = joinRuns(rows, more)
+	}
 	var regular, own []IssueResponse
 	for _, r := range rows {
 		if r.isAnnual {
@@ -512,10 +567,6 @@ func (s *Server) issueGroups(series *store.Series) []issueGroup {
 		} else {
 			regular = append(regular, r)
 		}
-	}
-	children, err := s.Store.AnnualsOf(series.ID)
-	if err != nil {
-		children = nil
 	}
 	if len(regular) == 0 && len(children) == 0 { // a series of annuals, shown by itself
 		return []issueGroup{{series: *series, issues: rows}}

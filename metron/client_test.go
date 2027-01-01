@@ -1,18 +1,21 @@
 package metron
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"testing"
+	"time"
 )
 
 func newTestClient(t *testing.T, handler http.Handler) *Client {
 	t.Helper()
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
-	c := New("user", "pass", t.TempDir())
+	c := New(Login{User: "user", Pass: "pass"}, t.TempDir())
+	c.NoPause()
 	c.BaseURL = srv.URL
 	return c
 }
@@ -124,12 +127,14 @@ func TestDiskCache(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	dir := t.TempDir()
-	c := New("user", "pass", dir)
+	c := New(Login{User: "user", Pass: "pass"}, dir)
+	c.NoPause()
 	c.BaseURL = srv.URL
 	if _, err := c.GetSeries(123); err != nil {
 		t.Fatal(err)
 	}
-	c2 := New("user", "pass", dir)
+	c2 := New(Login{User: "user", Pass: "pass"}, dir)
+	c2.NoPause()
 	c2.BaseURL = srv.URL
 	if _, err := c2.GetSeries(123); err != nil {
 		t.Fatal(err)
@@ -145,11 +150,11 @@ func TestDiskCache(t *testing.T) {
 // loudly. Run once during implementation: the recorded files document the
 // real shapes.
 func TestRecordLiveFixtures(t *testing.T) {
-	user, pass := os.Getenv("GUTTER_METRON_USER"), os.Getenv("GUTTER_METRON_PASS")
-	if user == "" || pass == "" {
-		t.Skip("GUTTER_METRON_USER/GUTTER_METRON_PASS not set")
+	token := os.Getenv("GUTTER_METRON_TOKEN")
+	if token == "" {
+		t.Skip("GUTTER_METRON_TOKEN not set")
 	}
-	c := New(user, pass, "testdata/livecache")
+	c := New(Login{Token: token}, "testdata/livecache")
 	s, err := c.SeriesByCVID(49019) // Saga (2012)
 	if err != nil {
 		t.Fatalf("SeriesByCVID: %v", err)
@@ -167,5 +172,131 @@ func TestRecordLiveFixtures(t *testing.T) {
 	}
 	if iss.Number == "" || iss.CoverDate == "" || len(iss.Credits) == 0 || iss.CVID == 0 {
 		t.Errorf("issue fields empty — fix json tags to match testdata/livecache/*.json: %+v", iss)
+	}
+}
+
+func TestTokenIsSentAsBearer(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Header.Get("Authorization"); got != "Bearer abc" {
+			t.Errorf("Authorization = %q", got)
+		}
+		fmt.Fprint(w, seriesDetailJSON)
+	}))
+	t.Cleanup(srv.Close)
+	c := New(Login{Token: "abc", User: "u", Pass: "p"}, t.TempDir())
+	c.BaseURL = srv.URL
+	if _, err := c.GetSeries(123); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// clocked is a client with a clock of its own, which a pause moves on.
+func clocked(t *testing.T, h http.HandlerFunc) (c *Client, slept *time.Duration, now *time.Time) {
+	c = newTestClient(t, h)
+	at, sum := time.Unix(1_800_000_000, 0), time.Duration(0)
+	c.pace.every = every
+	c.pace.now = func() time.Time { return at }
+	c.pace.sleep = func(d time.Duration) { at, sum = at.Add(d), sum+d }
+	return c, &sum, &at
+}
+
+func TestStaysUnderMetronsMinute(t *testing.T) {
+	c, slept, _ := clocked(t, func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, seriesDetailJSON) })
+	for i := range 21 {
+		if _, err := c.GetSeries(i + 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if *slept < time.Minute {
+		t.Errorf("21 requests took %v, Metron allows 20 a minute", *slept)
+	}
+}
+
+func TestPausesWhenMetronSaysSo(t *testing.T) {
+	asked := 0
+	answer := func(http.ResponseWriter) {}
+	c, slept, now := clocked(t, func(w http.ResponseWriter, r *http.Request) {
+		asked++
+		answer(w)
+	})
+	ok := func(w http.ResponseWriter) { fmt.Fprint(w, seriesDetailJSON) }
+
+	answer = func(w http.ResponseWriter) {
+		w.Header().Set("X-RateLimit-Burst-Remaining", "0")
+		w.Header().Set("X-RateLimit-Burst-Reset", fmt.Sprint(now.Add(40*time.Second).Unix()))
+		ok(w)
+	}
+	if _, err := c.GetSeries(1); err != nil {
+		t.Fatal(err)
+	}
+	answer = ok
+	if _, err := c.GetSeries(2); err != nil || *slept < 40*time.Second {
+		t.Fatalf("waited %v, %v; the minute was used up for 40s more", *slept, err)
+	}
+
+	answer = func(w http.ResponseWriter) {
+		w.Header().Set("Retry-After", "7200")
+		w.WriteHeader(http.StatusTooManyRequests)
+	}
+	if _, err := c.GetSeries(3); !errors.Is(err, ErrLimit) {
+		t.Fatalf("err = %v", err)
+	}
+	was := asked
+	answer = ok
+	if _, err := c.GetSeries(4); !errors.Is(err, ErrLimit) || asked != was {
+		t.Fatalf("err = %v, %d more requests during the pause", err, asked-was)
+	}
+	*now = now.Add(3 * time.Hour)
+	if _, err := c.GetSeries(4); err != nil {
+		t.Fatalf("after the pause: %v", err)
+	}
+}
+
+// An answer grows old, and an old one is better than none.
+func TestSavedAnswersAge(t *testing.T) {
+	asked, down := 0, false
+	c, _, now := clocked(t, func(w http.ResponseWriter, r *http.Request) {
+		asked++
+		if down {
+			http.Error(w, "away", http.StatusBadGateway)
+			return
+		}
+		fmt.Fprint(w, seriesDetailJSON)
+	})
+	*now = time.Now()
+	get := func(want int) {
+		t.Helper()
+		if _, err := c.GetSeries(1); err != nil || asked != want {
+			t.Fatalf("asked %d times, %v; want %d", asked, err, want)
+		}
+	}
+	get(1)
+	get(1)
+	*now = now.Add(detailAge + time.Hour)
+	down = true
+	get(2)
+	if _, err := c.GetSeries(2); !errors.Is(err, ErrDown) || !Outage(err) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestRefusedAccount(t *testing.T) {
+	c := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusUnauthorized) }))
+	if _, err := c.GetSeries(1); !errors.Is(err, ErrKey) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// A filter Metron doesn't know it ignores, and then lists everything.
+func TestSeriesOfAnotherVolumeIsntTaken(t *testing.T) {
+	c := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/series/" {
+			fmt.Fprint(w, `{"count":1,"next":null,"results":[{"id":123}]}`)
+			return
+		}
+		fmt.Fprint(w, seriesDetailJSON)
+	}))
+	if _, err := c.SeriesByCVID(5); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("err = %v", err)
 	}
 }

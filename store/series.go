@@ -34,6 +34,9 @@ type Series struct {
 	// Cover is the picture kept in its folder to be its cover, below FolderPath,
 	// and CoverStamp tells one from another. Both are "" without one.
 	Cover, CoverStamp string `json:"-"`
+	// ChosenCover is the comic whose cover someone picked for the series, "" for
+	// the usual one. That comic can be gone.
+	ChosenCover string `json:"-"`
 }
 
 // typedColumn is whether someone typed a column of series_enrichment (as se),
@@ -59,13 +62,13 @@ var (
 var seriesSelect = `
 		SELECT s.id, s.name, s.folder_path, s.issue_count, s.cover_path, s.writer, s.penciller,
 		       ` + shownPublisher + `, ` + shownYear + `, s.created_at, s.updated_at,
-		       ` + shownDescription + `, COALESCE(s.publisher, ''), s.folder_name, s.cover_file, s.cover_stamp
+		       ` + shownDescription + `, COALESCE(s.publisher, ''), s.folder_name, s.cover_file, s.cover_stamp, s.chosen_cover
 		FROM series s LEFT JOIN series_enrichment se ON se.series_id = s.id`
 
 func scanSeriesRow(row interface{ Scan(...any) error }) (Series, error) {
 	var s Series
 	err := row.Scan(&s.ID, &s.Name, &s.FolderPath, &s.IssueCount, &s.CoverPath, &s.Writer, &s.Penciller,
-		&s.Publisher, &s.Year, &s.CreatedAt, &s.UpdatedAt, &s.Description, &s.TaggedPublisher, &s.FolderName, &s.Cover, &s.CoverStamp)
+		&s.Publisher, &s.Year, &s.CreatedAt, &s.UpdatedAt, &s.Description, &s.TaggedPublisher, &s.FolderName, &s.Cover, &s.CoverStamp, &s.ChosenCover)
 	s.Writer, s.Penciller = PlainNames(s.Writer), PlainNames(s.Penciller)
 	return s, err
 }
@@ -124,6 +127,27 @@ func (s *Store) UpsertSeries(series Series) error {
 func typedBlank(col string) string {
 	return `(COALESCE(series.` + col + `, '') = '' AND EXISTS (SELECT 1 FROM series_enrichment se WHERE se.series_id = series.id
 		AND (se.manual_fields LIKE '%"` + col + `"%' OR se.manual_fields LIKE '%"creators"%')))`
+}
+
+// SetChosenCover gives a series the cover of one of the comics shown in it, or
+// with "" its usual one, and returns what it had. The caller makes the cover.
+func (s *Store) SetChosenCover(seriesID, comicID string) (was string, err error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	err = tx.QueryRow(`SELECT chosen_cover FROM series WHERE id = ?`, seriesID).Scan(&was)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	if err != nil {
+		return "", err
+	}
+	if _, err := tx.Exec(`UPDATE series SET chosen_cover = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, comicID, seriesID); err != nil {
+		return "", err
+	}
+	return was, tx.Commit()
 }
 
 func (s *Store) GetSeries(id string) (*Series, error) {

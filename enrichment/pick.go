@@ -40,7 +40,7 @@ func Typed(query string, known *Wanted) []Wanted {
 	}
 	w := Wanted{Name: m[1], Year: year}
 	if known != nil {
-		w.Issues = known.Issues
+		w.Issues, w.Language = known.Issues, known.Language
 	}
 	if m[2] != "" { // in brackets it's never part of the name
 		return []Wanted{w}

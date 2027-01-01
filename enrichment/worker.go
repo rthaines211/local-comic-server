@@ -70,6 +70,10 @@ type Worker struct {
 	// is called when ComicVine said that comics are part of some.
 	FromFile func() bool
 	Stories  func()
+	// Metron, when set, fills in the issues that ComicVine says nothing about. Set it
+	// before Start.
+	Metron   MetronClient
+	gaps     gaps
 	inside   map[int]bool // the volumes lookInside asked about
 	writes   sync.Mutex   // one match is saved at a time: the worker's or a person's
 	problem  atomic.Pointer[error]
@@ -218,6 +222,9 @@ func (w *Worker) processOne() (bool, error) {
 			return did, err
 		}
 		if did, err := w.refreshOne(now); did || err != nil {
+			return did, err
+		}
+		if did, err := w.askMetron(time.UnixMilli(now)); did || err != nil {
 			return did, err
 		}
 		if did, err := w.lookInside(); did || err != nil {
@@ -427,7 +434,12 @@ func (w *Worker) areSingles(s *store.Series, want Wanted, found []comicvine.Volu
 // Inbox is looked up once more.
 const rules = 4
 
-func knownOf(w Wanted) string { return fmt.Sprintf("%d %+v", rules, w) }
+func knownOf(w Wanted) string {
+	known := fmt.Sprintf("%d %+v", rules, w)
+	// Without a language it's what older versions wrote, so that an update doesn't look
+	// up every series once more.
+	return strings.Replace(known, " Language:}", "}", 1)
+}
 
 // lookAgain looks up a series that waits in the Inbox when something is known of
 // it that wasn't at the last look: more comics, a year, a publisher. It stays in

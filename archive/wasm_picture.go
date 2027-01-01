@@ -43,7 +43,13 @@ func newWasmDecoder(name string, gz []byte) *wasmDecoder {
 	}
 }
 
+// wazeroReady has wazero look up its own version, which it writes down at the
+// first use without a lock. Every engine calls this first, or two that start at
+// once write it together. No folder can have this name, so nothing is made.
+var wazeroReady = sync.OnceFunc(func() { _, _ = wazero.NewCompilationCacheWithDir("\x00") })
+
 func startWasm(name string, gz []byte) (*wasmEngine, error) {
+	wazeroReady()
 	ctx := context.Background()
 	rc := wazero.NewRuntimeConfig()
 	if !pdfJITAllowed() {
