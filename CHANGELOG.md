@@ -660,6 +660,9 @@
 
 ### Fixed
 
+- **Docker no longer calls a working server broken** when it has another port than 8081
+  in `config.yaml`. Its health check now asks on the port the server really has.
+- **The Homebrew and CasaOS listings are at 0.2.0.** They were still at 0.1.0.
 - **Half-written copies of comics no longer stay behind** in your comics folders, hidden
   and taking space, when LCS was stopped while it wrote details into a comic. LCS
   deletes only a file it made itself, a day old, when every page in it is in the comic
