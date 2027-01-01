@@ -63,7 +63,9 @@ func TestPageTurnsOnASlowDrive(t *testing.T) {
 	t.Logf("the first page %v; a page a second: half within %v, the slowest %v; fast: half within %v, the slowest %v",
 		first.Round(time.Millisecond), calm[len(calm)/2].Round(time.Millisecond), calm[len(calm)-1].Round(time.Millisecond),
 		fast[len(fast)/2].Round(time.Millisecond), fast[len(fast)-1].Round(time.Millisecond))
-	if os.Getenv("LCS_SERVER") == "" && calm[len(calm)/2] > first/3 {
+	// A page read from the drive takes about as long as the first. Half leaves room for a busy
+	// machine: with a third, GitHub's once failed at 92 ms against 264.
+	if os.Getenv("LCS_SERVER") == "" && calm[len(calm)/2] > first/2 {
 		t.Errorf("the next page isn't ready: %v, the first took %v", calm[len(calm)/2], first)
 	}
 }
