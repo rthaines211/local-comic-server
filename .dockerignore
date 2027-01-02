@@ -24,3 +24,5 @@ localcv.db
 localcv.db-shm
 localcv.db-wal
 testdata/
+
+trial/library/

@@ -1,0 +1,19 @@
+# A library anyone may look at and nobody can change. See README.md here.
+services:
+  lcs:
+    # Built from this folder's code until LCS 0.3.0 is out. Then take out "build"
+    # and name the image: ghcr.io/rthaines211/gutter-server:0.3.0
+    build:
+      context: ..
+      args:
+        VERSION: trial
+    restart: unless-stopped
+    ports: ["${LCS_TRIAL_PORT:-8082}:8081"]
+    environment:
+      GUTTER_LOOK_ONLY: "true"
+      GUTTER_PASSWORD: ${LCS_TRIAL_PASSWORD:-free-old-comics}
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+    volumes:
+      - ./library/data:/data
+      - ./library/comics:/comics:ro
