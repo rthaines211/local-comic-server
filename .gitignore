@@ -37,3 +37,6 @@ config.test.yaml
 
 # Claude Code local state (worktrees, session, settings)
 .claude/
+
+# The trial server's comics and library
+/trial/library/

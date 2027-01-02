@@ -6,6 +6,8 @@
 
 - **Look only** (`GUTTER_LOOK_ONLY=true`): show a library to strangers. Everyone can read
   and download, and nobody can change anything, not even with the full password.
+- **A trial library to start with one command** (`trial/start.sh`): ten newspaper comics from
+  1897 to 1929, free to read, that nobody can change (trial/README.md).
 - **A guide for Intel Macs.** LCS, the app, needs Apple silicon; its server runs on older
   Macs too, and starts by itself when you log in (docs/INTEL-MAC.md).
 - **Find Chapters works in LCS, the Mac app.** It reads the pages with the Mac's own text

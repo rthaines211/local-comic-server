@@ -57,6 +57,7 @@ you can add comics to the folder.
 - With `GUTTER_AUTH=off` nobody has to sign in.
 - Give it a folder of its own with comics that anyone may have. Everyone who gets in can
   download all of them.
+- [The trial server](../trial/README.md) is set up like this.
 
 ### Lend one collection for a week
 
