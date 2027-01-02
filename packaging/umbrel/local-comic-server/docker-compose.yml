@@ -10,9 +10,9 @@ services:
       PROXY_AUTH_ADD: "false"
 
   server:
-    # TODO: the fingerprint of this version, for both kinds of processor:
+    # The fingerprint is this version's, for both kinds of processor. For another version:
     # docker buildx imagetools inspect ghcr.io/rthaines211/gutter-server:0.2.0
-    image: ghcr.io/rthaines211/gutter-server:0.2.0@sha256:0000000000000000000000000000000000000000000000000000000000000000
+    image: ghcr.io/rthaines211/gutter-server:0.2.0@sha256:9e5a079272f59043f6a2a8ff01c4bb392dc30eb2cd8b960abcf018848e9d6167
     user: "1000:1000"
     restart: on-failure
     stop_grace_period: 1m

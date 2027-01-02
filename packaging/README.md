@@ -7,7 +7,7 @@ Listings for the self-hosting app catalogs. Nothing here changes the server.
 | Unraid Community Applications | `ca_profile.xml` and `templates/gutter-server.xml` at the repo root | Ready to submit |
 | CasaOS / ZimaOS app store | `packaging/casaos/GutterServer/` | Submitted: IceWhaleTech/CasaOS-AppStore PR 1183 |
 | Homebrew | `packaging/homebrew/gutter-server.rb` | In the tap `rthaines211/homebrew-tap` |
-| Umbrel App Store | `packaging/umbrel/local-comic-server/` | A draft. Not checked by the store's own tool, never tried on an Umbrel, not sent |
+| Umbrel App Store | `packaging/umbrel/local-comic-server/` | A draft. Passes umbrel-cli 0.6.4, never tried on an Umbrel, not sent |
 
 ## After each release
 
@@ -85,8 +85,10 @@ Before it can be sent:
 
 1. Put the newest version in both files, and its fingerprint in `docker-compose.yml`
    (the command is there). The store takes no image without one.
-2. Run the store's checker in a copy of `getumbrel/umbrel-apps`, with the folder in it. It
-   also says whether port 8581 is taken by another app: then pick another.
+2. Run the checker, `npx umbrel-cli@0.6.4 lint local-comic-server`, in a copy of
+   `getumbrel/umbrel-apps` with the folder in it. On January 2, 2027 the folder passed by
+   itself (version 0.2.0). Look in that copy whether another app has port 8581: the folder
+   alone can't tell. Then pick another.
 3. Try it on an Umbrel, or its own test computer:
    - the status page opens, and the password Umbrel shows works there and in SpinRack;
    - the folder `comics` in Downloads is there, and you can put comics in it. Docker makes a
