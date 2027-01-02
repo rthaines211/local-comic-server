@@ -6,6 +6,8 @@
 
 - **Look only** (`GUTTER_LOOK_ONLY=true`): show a library to strangers. Everyone can read
   and download, and nobody can change anything, not even with the full password.
+- **A guide for Intel Macs.** LCS, the app, needs Apple silicon; its server runs on older
+  Macs too, and starts by itself when you log in (docs/INTEL-MAC.md).
 - **Find Chapters works in LCS, the Mac app.** It reads the pages with the Mac's own text
   reader, so there is nothing to install. It also finds headings such as "Chapter Two" and
   "Part 3", and not only a series' name with a number.
