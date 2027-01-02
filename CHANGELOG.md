@@ -702,6 +702,8 @@
 
 ### Fixed
 
+- **When LCS may not write in its own folder, it says so,** and which folder. In Docker it
+  said only to restart the computer.
 - **A folder called "New" goes by its comics, also when they change.** When its
   comics got their series' name at the very moment LCS was asking ComicVine, LCS
   could still match the folder to a series called "New".

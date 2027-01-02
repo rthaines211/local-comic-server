@@ -58,8 +58,6 @@ you can add comics to the folder.
 - Give it a folder of its own with comics that anyone may have. Everyone who gets in can
   download all of them.
 
-[The trial server](../trial/README.md) is set up like this.
-
 ### Lend one collection for a week
 
 A guest code opens one collection and nothing else: not in the lists, in search, on a

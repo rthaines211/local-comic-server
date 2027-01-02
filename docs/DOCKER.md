@@ -3,6 +3,24 @@
 [Quick start](../README.md#quick-start) has the first steps. Every setting is in
 [CONFIG.md](CONFIG.md).
 
+## When something is wrong
+
+`docker compose logs --tail 20` shows what LCS said last. A start that failed ends with
+`stopped because:` and the reason.
+
+| What you see | What to do |
+|---|---|
+| `address already in use`, or `port is already allocated` | Another program has port 8081. Change the **first** number: `ports: ["9000:8081"]`, and use 9000 in the address. |
+| The page opens on the server and not on the iPad | `localhost` is only that computer. Use its address on your network: `http://192.168.1.20:8081`. |
+| `Restarting` again and again, "The server has no password yet" | Put a word of your own in `GUTTER_PASSWORD`, not `change-me`. |
+| No series at all, and no error | The first half of the comics line names a folder that isn't there, so Docker made an empty one. Capitals count. `docker compose exec gutter ls /comics` shows what LCS sees. |
+| "LCS isn't allowed to read /comics" | `PUID` and `PGID` name someone who may not open it. Run `id` as the owner of the comics and [use those numbers](#run-as-your-own-user). |
+| "LCS isn't allowed to change its own files" | The `data` folder belongs to another user. Use `PUID` and `PGID` instead of `user:`, or `sudo chown -R 1000:1000 data` with your numbers. |
+| After an update LCS is new and empty | It was started from another folder, and made a new `data` there. Go to the folder with your old `data` and start it there. |
+| The comics are on a USB drive or NAS, and after a restart none open | Docker started before the drive was there. Connect the drive, then `docker compose restart`. |
+
+After a change in `compose.yaml`: `docker compose up -d`.
+
 ## Run as your own user
 
 LCS starts with full rights in its container. Name a user and it gives those up
@@ -68,7 +86,8 @@ disk](CONFIG.md#copies-on-another-disk). [Backups](CONFIG.md#backups) says what 
 docker compose pull && docker compose up -d
 ```
 
-Your library, places and settings stay. The library from before is kept in
+Do it in the folder with your `compose.yaml`: your library is in `data` beside it. Your
+library, places and settings stay. The library from before is kept in
 `data/db-backups`; [Going back](GOING-BACK.md) says how to use it.
 
 ## Two names, one image

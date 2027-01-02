@@ -33,6 +33,25 @@ func TestKnownReason(t *testing.T) {
 	}
 }
 
+func TestNoRightsInTheLibrarysFolder(t *testing.T) {
+	plain := sqlite3.Error{Code: sqlite3.ErrCantOpen}
+	dir := t.TempDir()
+	if got := orNoRights(dir, plain); got != error(plain) {
+		t.Errorf("in a folder that can be written in: %v", got)
+	}
+	if left, _ := os.ReadDir(dir); len(left) != 0 {
+		t.Errorf("left behind: %v", left)
+	}
+	if os.Getuid() == 0 {
+		t.Skip("root may write everywhere")
+	}
+	os.Chmod(dir, 0o555)
+	defer os.Chmod(dir, 0o755)
+	if got := knownReason(orNoRights(dir, plain)); !strings.Contains(got, "isn't allowed") || !strings.Contains(got, "("+dir+")") {
+		t.Error(got)
+	}
+}
+
 // The real program ends with the reason on its last line.
 func TestStopReasonIsTheLastLine(t *testing.T) {
 	if testing.Short() {

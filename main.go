@@ -179,7 +179,7 @@ func main() {
 
 	db, err := openLibrary(cfg, time.Now())
 	if err != nil {
-		stop(reasonLibrary, "failed to open database", err)
+		stop(reasonLibrary, "failed to open database", orNoRights(filepath.Dir(cfg.DBPath), err))
 	}
 	defer db.Close()
 	db.KeepCopiesIn(cfg.BackupDir)

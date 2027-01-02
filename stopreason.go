@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"log"
 	"os"
+	"path/filepath"
 	"strings"
 	"syscall"
 
@@ -53,6 +54,25 @@ func knownReason(err error) string {
 		return "Another program is using LCS's library file. Quit it, or restart this computer."
 	}
 	return ""
+}
+
+// orNoRights is err, or that nothing can be written in the library's folder.
+// SQLite says no more than "unable to open database file" then: a data folder of
+// another user in Docker, for one.
+func orNoRights(folder string, err error) error {
+	if full, bad := filepath.Abs(folder); bad == nil {
+		folder = full
+	}
+	f, no := os.CreateTemp(folder, ".lcs-may-write-*")
+	if no == nil {
+		f.Close()
+		os.Remove(f.Name())
+		return err
+	}
+	if !errors.Is(no, fs.ErrPermission) && !errors.Is(no, syscall.EROFS) {
+		return err
+	}
+	return fmt.Errorf("%w (%v)", &fs.PathError{Op: "write in", Path: folder, Err: no}, err)
 }
 
 // newerVersion names it, when it said.
