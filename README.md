@@ -33,7 +33,7 @@ progress. Libraries laid out for Komga or Kavita work as they are; see
 LCS is also an app for the Mac, with this server inside and nothing to set up:
 its code is in [rthaines211/spinrack](https://github.com/rthaines211/spinrack)
 (`macos/`), and problems with it are welcome [there](https://github.com/rthaines211/spinrack/issues).
-It needs a Mac with Apple silicon.
+It needs a Mac with Apple silicon; for an older Mac there is [the server by itself](docs/INTEL-MAC.md).
 
 ## How folders become series
 

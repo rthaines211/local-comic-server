@@ -198,6 +198,7 @@ func TestAVisitorNeverSeesTheRest(t *testing.T) {
 	l := lendingServer(t)
 	_, key := l.lend(l.lent)
 	word := regexp.MustCompile(`(?i)zz`)
+	own := regexp.MustCompile(`-of-lcs-\w+`) // the visitor's own device, whose name can have any letters
 	look := func(path string, mayBe200 bool) {
 		t.Helper()
 		if strings.Contains(path, "events") {
@@ -206,6 +207,7 @@ func TestAVisitorNeverSeesTheRest(t *testing.T) {
 		w := l.get(key, path)
 		body := w.Body.String()
 		if !strings.HasPrefix(w.Header().Get("Content-Type"), "image/") {
+			body := own.ReplaceAllString(body, "")
 			if m := word.FindStringIndex(body); m != nil {
 				t.Errorf("GET %s tells of it: …%.200s", path, body[max(0, m[0]-60):])
 			}
