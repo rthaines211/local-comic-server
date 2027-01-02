@@ -41,6 +41,10 @@ var comicIDTables = []struct{ table, col string }{
 	{"kosync_aliases", "comic_id"},
 	{"kosync_progress", "comic_id"},
 	{"kosync_held", "comic_id"},
+	{"place_import_items", "comic_id"},
+	{"comic_covers", "comic_id"},
+	{"ratings", "comic_id"},
+	{"typed_at", "id"},
 }
 
 // idPath is the path below the library folder that a comic id holds, "" for none.
@@ -70,6 +74,11 @@ func migrateComicIDTx(tx *sql.Tx, oldID, newID string) error {
 				return err
 			}
 		}
+		if n > 0 && m.table == "ratings" {
+			if _, err := tx.Exec(`UPDATE ratings SET changed_at = ? WHERE comic_id = ?`, time.Now().UnixMilli(), newID); err != nil {
+				return err
+			}
+		}
 		if n > 0 && m.table == "story_arc_issues" {
 			// A client only re-reads a list whose updated_at moved.
 			if _, err := tx.Exec(`UPDATE story_arcs SET updated_at = CURRENT_TIMESTAMP
@@ -78,8 +87,15 @@ func migrateComicIDTx(tx *sql.Tx, oldID, newID string) error {
 			}
 		}
 	}
+	if _, err := tx.Exec(moveChosenCover, newID, oldID); err != nil {
+		return err
+	}
 	return noteMovedTx(tx, movedComic, oldID, newID)
 }
+
+// moveChosenCover keeps a series' picked cover when its comic gets another id. It
+// isn't in comicIDTables, whose rows can go with a comic: this one is a series.
+const moveChosenCover = `UPDATE series SET chosen_cover = ? WHERE chosen_cover = ? AND chosen_cover <> ''`
 
 // MigrateComicIDFull remaps a comic's path-derived ID everywhere,
 // including the issues row itself (id + filename). Runs in one transaction.
@@ -165,7 +181,7 @@ func migrateSeriesFolderTx(tx *sql.Tx, oldSeriesID, newSeriesID, newFolderPath, 
 		cover = filepath.Join(filepath.Dir(dir), filepath.Base(DiskFolder(newFolderPath)), filepath.Base(cover))
 	}
 	if _, err := tx.Exec(`UPDATE series SET id=?, name=?, folder_path=?, cover_path=? WHERE id=?`,
-		newSeriesID, newName, newFolderPath, cover, oldSeriesID); err != nil {
+		newSeriesID, newName, newFolderPath, filepath.ToSlash(cover), oldSeriesID); err != nil {
 		return err
 	}
 
@@ -179,6 +195,7 @@ func migrateSeriesFolderTx(tx *sql.Tx, oldSeriesID, newSeriesID, newFolderPath, 
 			`UPDATE series SET updated_at = CURRENT_TIMESTAMP WHERE id = ?1 AND ?2 = ?2`,
 			`UPDATE queues SET updated_at = CURRENT_TIMESTAMP WHERE ?1 = ?1 AND id IN (SELECT queue_id FROM queue_series WHERE series_id = ?2)`,
 			`UPDATE collections SET updated_at = CURRENT_TIMESTAMP WHERE ?1 = ?1 AND id IN (SELECT collection_id FROM collection_series WHERE series_id = ?2)`,
+			`UPDATE series_reader SET changed_at = CAST(strftime('%s', 'now') AS INTEGER) * 1000 + 999 WHERE ?1 = ?1 AND series_id = ?2`,
 		} {
 			if _, err := tx.Exec(q, newSeriesID, oldSeriesID); err != nil {
 				return err
@@ -198,15 +215,20 @@ func migrateSeriesFolderTx(tx *sql.Tx, oldSeriesID, newSeriesID, newFolderPath, 
 		{"queue_series", "series_id"},
 		{"reading_sessions", "series_id"},
 		{"series_match", "series_id"},
+		{"series_covers", "series_id"},
+		{"series_reader", "series_id"},
+		{"typed_at", "id"},
 		{"series_match_before", "series_id"},
 		{"name_offers", "series_id"},
 		{"changes", "series_id"},
 		{"series_annuals", "annual_id"},
 		{"series_annuals", "parent_id"},
 		{"series_annuals", "suggest_id"},
+		{"series_annuals", "through_id"},
 		{"removed_issues", "series_id"},
 		{"removed_annuals", "annual_id"}, // choices waiting for the other series
 		{"removed_annuals", "parent_id"},
+		{"removed_annuals", "through_id"},
 	} {
 		if _, err := tx.Exec(`UPDATE OR REPLACE `+tbl.table+` SET `+tbl.col+`=? WHERE `+tbl.col+`=?`,
 			newSeriesID, oldSeriesID); err != nil {
@@ -289,7 +311,7 @@ func (s *Store) MoveSeries(moves []SeriesMove) error {
 			return err
 		}
 		if _, err := tx.Exec(`UPDATE series SET cover_path = ?, issue_count = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-			m.Cover, len(m.Issues), m.To); err != nil {
+			filepath.ToSlash(m.Cover), len(m.Issues), m.To); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(`UPDATE OR REPLACE pipeline_pending SET series_id = ? WHERE series_id = ?`, m.To, m.From); err != nil {

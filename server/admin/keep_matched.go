@@ -20,16 +20,22 @@ import (
 type DataFile struct {
 	Path string `json:"path"` // "" when none is chosen
 	// Problem is why it can't be used: "missing", "no_access", "not_data" (another
-	// kind of file), "damaged" or "unreadable"; "" when it's in use.
+	// kind of file), "damaged", "unreadable" or "key_first"; "" when it's in use.
 	Problem string `json:"problem,omitempty"`
 	stamp   string // changes when the file does
 }
+
+// ErrKeyFirst is for the Grand Comics Database beside a ComicVine key: the key's answers say
+// more, and a series has one source.
+var ErrKeyFirst = errors.New("the ComicVine key is used instead of the Grand Comics Database")
 
 // DataFileFrom is the file at path, and why it couldn't be opened if err says so.
 func DataFileFrom(path string, err error) DataFile {
 	d := DataFile{Path: path}
 	switch {
 	case path == "" || err == nil:
+	case errors.Is(err, ErrKeyFirst):
+		d.Problem = "key_first"
 	case errors.Is(err, localcv.ErrMissing):
 		d.Problem = "missing"
 	case errors.Is(err, localcv.ErrNotData):
@@ -63,6 +69,8 @@ func (d DataFile) sentence() string {
 		return fmt.Sprintf("LCS isn't allowed to read the matching data file %q. Choose it again.", name)
 	case "not_data":
 		return fmt.Sprintf("%q isn't a matching data file. Choose another file.", name)
+	case "key_first":
+		return fmt.Sprintf("LCS looks your comics up with your ComicVine key, so it doesn't use %q. To match with the file instead, remove the key.", name)
 	case "damaged":
 		return fmt.Sprintf("The matching data file %q is damaged. Choose another copy.", name)
 	}
@@ -211,14 +219,22 @@ func (a *Admin) keepMatched(ctx context.Context) (err error) {
 	if err := a.Store.SetMatchedWith(file.stamp, until); err != nil {
 		return err
 	}
-	return a.applyOnceMore()
+	if err := a.applyOnceMore("whole series from the data file", nil); err != nil {
+		return err
+	}
+	if a.Vine == nil { // a key can still come
+		return nil
+	}
+	return a.applyOnceMore("issues newer than the data file", func(seriesID string) (bool, error) {
+		bare, err := a.Store.MatchedWithoutDetails(seriesID)
+		return len(bare) > 0, err
+	})
 }
 
 // applyOnceMore gives series matched by an older version what it didn't take from
-// the data file: everyone who made them, and the text about the series itself. It
-// writes to no comic.
-func (a *Admin) applyOnceMore() error {
-	const job = "whole series from the data file"
+// the data file or from ComicVine: job is what, and only, unless it's nil, which
+// series lack it. It writes to no comic.
+func (a *Admin) applyOnceMore(job string, only func(seriesID string) (bool, error)) error {
 	if done, err := a.Store.Done(job); err != nil || done {
 		return err
 	}
@@ -240,6 +256,13 @@ func (a *Admin) applyOnceMore() error {
 		}
 		if m.State != store.MatchStateConfirmed || m.DontMatch || m.VolumeID == "" || m.Source != store.SourceComicVine {
 			continue
+		}
+		if only != nil {
+			if lacks, err := only(s.ID); err != nil {
+				return err
+			} else if !lacks {
+				continue
+			}
 		}
 		if err := a.matcher().Apply(s.ID); err != nil {
 			return err

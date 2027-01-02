@@ -25,6 +25,7 @@ type SyncSeriesResponse struct {
 	FolderPath       string          `json:"folder_path"`
 	IssueCount       int             `json:"issue_count"`
 	CoverURL         string          `json:"cover_url"`
+	OwnCover         bool            `json:"own_cover,omitempty"` // a picture someone gave it
 	Writer           string          `json:"writer"`
 	Penciller        string          `json:"penciller"`
 	Publisher        string          `json:"publisher"`
@@ -61,6 +62,9 @@ type SyncResponse struct {
 	Moved     *SyncMoved                `json:"moved,omitempty"`
 	Bookmarks map[string][]SyncBookmark `json:"bookmarks,omitzero"`
 	Lists     *SyncLists                `json:"lists,omitempty"`
+
+	SeriesReading []store.SeriesReader `json:"series_reading,omitzero"`
+	Ratings       []store.Rating       `json:"ratings,omitzero"`
 
 	// In place of the four lists of ids, for who asks with ids=digest.
 	Digests *SyncDigests `json:"id_digests,omitempty"`
@@ -100,6 +104,7 @@ type ArcResponse struct {
 	StartYear     int      `json:"start_year"`
 	EndYear       int      `json:"end_year"`
 	Description   string   `json:"description"`
+	Position      int      `json:"position,omitempty"` // of a user-made one
 }
 
 // HandleSync returns all series/progress changed since the given watermark
@@ -150,6 +155,10 @@ func (s *Server) HandleSync(w http.ResponseWriter, r *http.Request) {
 		// read or put in a list since that copy is only there, so that stays.
 		seriesSince = 0
 	}
+	lent := lentTo(r)
+	if lent != nil {
+		seriesSince = 0 // see lentSync
+	}
 	s.giveSyncTime(serverTime)
 
 	changed, err := s.Store.ListShownSeriesUpdatedSince(seriesSince)
@@ -157,6 +166,7 @@ func (s *Server) HandleSync(w http.ResponseWriter, r *http.Request) {
 		writeInternalError(w, err)
 		return
 	}
+	changed = lent.only(changed)
 	extras := s.enrichmentExtras()
 	seriesIDsForGenres := make([]string, len(changed))
 	for i := range changed {
@@ -168,6 +178,11 @@ func (s *Server) HandleSync(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	annualLinks, err := s.Store.ListAnnualLinks()
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	ownCovers, err := s.Store.SeriesWithOwnCover()
 	if err != nil {
 		writeInternalError(w, err)
 		return
@@ -189,6 +204,7 @@ func (s *Server) HandleSync(w http.ResponseWriter, r *http.Request) {
 			FolderPath: store.DiskFolder(series.FolderPath),
 			IssueCount: series.IssueCount,
 			CoverURL:   coverURL,
+			OwnCover:   ownCovers[series.ID] > 0,
 			Writer:     series.Writer,
 			Penciller:  series.Penciller,
 			Publisher:  series.Publisher,
@@ -305,7 +321,7 @@ func (s *Server) HandleSync(w http.ResponseWriter, r *http.Request) {
 			ID: a.ID, Name: a.Name, ImageURL: a.ImageURL,
 			SelfContained: a.SelfContained, Total: a.TotalIssues, IssueIDs: issueIDs,
 			Source: a.Source, Publisher: a.Publisher, StartYear: a.StartYear, EndYear: a.EndYear,
-			Description: a.Description,
+			Description: a.Description, Position: a.Position,
 		})
 	}
 	arcIDs, err := s.Store.ListArcIDs()
@@ -352,13 +368,14 @@ func (s *Server) HandleSync(w http.ResponseWriter, r *http.Request) {
 		Arcs:        arcsOut,
 		ArcIDs:      arcIDs,
 	}
-	if r.URL.Query().Get("ids") == "digest" {
-		resp.Digests = &SyncDigests{idDigest(seriesIDs), idDigest(progressIDs), idDigest(queueIDs), idDigest(arcIDs)}
-		resp.SeriesIDs, resp.ProgressIDs, resp.QueueIDs, resp.ArcIDs = nil, nil, nil, nil
-	}
 	if err := s.syncExtras(&resp, r, with, sinceMs); err != nil {
 		writeInternalError(w, err)
 		return
+	}
+	lentSync(&resp, lent)
+	if r.URL.Query().Get("ids") == "digest" {
+		resp.Digests = &SyncDigests{idDigest(resp.SeriesIDs), idDigest(resp.ProgressIDs), idDigest(resp.QueueIDs), idDigest(resp.ArcIDs)}
+		resp.SeriesIDs, resp.ProgressIDs, resp.QueueIDs, resp.ArcIDs = nil, nil, nil, nil
 	}
 	if !isGuest(r) { // whose changes are refused
 		s.noteSentLists(r, sinceMs, &resp)

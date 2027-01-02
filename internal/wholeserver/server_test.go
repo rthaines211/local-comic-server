@@ -4,7 +4,6 @@
 package wholeserver
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -16,7 +15,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -32,6 +33,9 @@ var build = sync.OnceValues(func() (string, error) {
 		return "", err
 	}
 	program = filepath.Join(dir, "gutter-server")
+	if runtime.GOOS == "windows" {
+		program += ".exe"
+	}
 	// go test repeats an old result when nothing a test looked at has changed, and
 	// it doesn't know what the build looks at.
 	filepath.WalkDir("../..", func(path string, d fs.DirEntry, err error) error {
@@ -63,8 +67,33 @@ type server struct {
 	url  string
 	data string
 	cmd  *exec.Cmd
-	log  *bytes.Buffer
+	log  *output
 }
+
+// output is what a server said: all of it, or the end when it is a lot.
+type output struct {
+	mu    sync.Mutex
+	said  []byte
+	total atomic.Int64
+}
+
+func (o *output) Write(b []byte) (int, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.total.Add(int64(len(b)))
+	if o.said = append(o.said, b...); len(o.said) > 32<<20 {
+		o.said = append([]byte(nil), o.said[len(o.said)-1<<20:]...)
+	}
+	return len(b), nil
+}
+
+func (o *output) Bytes() []byte {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return append([]byte(nil), o.said...)
+}
+
+func (o *output) String() string { return string(o.Bytes()) }
 
 // start runs the server on these comics folders, with its library in data.
 func start(t *testing.T, data string, folders ...string) *server {
@@ -98,7 +127,7 @@ func run(t *testing.T, path, data string, more map[string]any, folders ...string
 	if err := os.WriteFile(configPath, config, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	s := &server{url: fmt.Sprintf("http://127.0.0.1:%d", port), data: data, log: &bytes.Buffer{}}
+	s := &server{url: fmt.Sprintf("http://127.0.0.1:%d", port), data: data, log: &output{}}
 	s.cmd = exec.Command(path, "-config", configPath)
 	s.cmd.Dir = data
 	s.cmd.Env = append(os.Environ(), "GUTTER_AUTH=off")

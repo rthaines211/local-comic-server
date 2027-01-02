@@ -101,6 +101,14 @@
       <p id="st-note" style="font-size:12.5px;color:var(--text-secondary);margin-bottom:10px">LCS makes these pictures again when they are needed.</p>
       <button type="button" class="btn btn-sm" id="st-clear" disabled>Clear</button>
     </div>
+
+    <form class="card-sm" id="ce-form">
+      <div class="stat-label">Copies on another disk</div>
+      <p style="font-size:12.5px;color:var(--text-secondary);margin:10px 0">LCS copies your library each night, on its own disk. Name a folder on another disk, and each copy goes there too. It holds what you read, not your comics.</p>
+      <input class="config-input" id="ce-dir" placeholder="/backup" aria-label="Folder on another disk" disabled>
+      <p id="ce-note" role="status" style="font-size:12.5px;color:var(--text-secondary);margin:10px 0"></p>
+      <button class="btn btn-sm" id="ce-save" disabled>Save</button>
+    </form>
   </div>
 </div>
 <script>
@@ -126,6 +134,29 @@
   }
   at('clear').onclick = () => ask('DELETE');
   at('limit').onchange = () => ask('PUT', { limit_gb: Number(at('limit').value) });
+  ask('GET');
+})();
+(() => {
+  const at = (id) => document.getElementById('ce-' + id);
+  async function ask(method, body) {
+    at('save').disabled = at('dir').disabled = true;
+    if (body) at('note').textContent = body.dir ? 'Copying…' : '';
+    try {
+      const res = await fetch('/library/copies', { method, body: body && JSON.stringify(body) });
+      const r = await res.json();
+      if (!res.ok) at('note').textContent = r.error;
+      else {
+        at('dir').value = r.dir;
+        at('note').textContent = !r.dir ? 'Off.' : r.problem ? r.problem
+          : r.last ? 'The last copy got there on ' + new Date(r.last).toLocaleString() + ', in ' + r.folder + '.'
+          : 'The first copy is on its way.';
+      }
+    } catch (e) {
+      at('note').textContent = 'LCS could not answer. Try again.';
+    }
+    at('save').disabled = at('dir').disabled = false;
+  }
+  at('form').onsubmit = (e) => { e.preventDefault(); ask('PUT', { dir: at('dir').value.trim() }); };
   ask('GET');
 })();
 </script>

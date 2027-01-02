@@ -88,7 +88,7 @@ func TestStatusTellsFailureAndNotices(t *testing.T) {
 	}
 	w = httptest.NewRecorder()
 	srv.HandleStatusPage(w, httptest.NewRequest("GET", "/", nil))
-	for _, want := range []string{"The last scan failed.", "/Volumes/Comics.", "Library &lt;damaged&gt;"} {
+	for _, want := range []string{"finish looking through your comics", "/Volumes/Comics.", "Library &lt;damaged&gt;"} {
 		if !strings.Contains(w.Body.String(), want) {
 			t.Errorf("the status page doesn't say %q", want)
 		}

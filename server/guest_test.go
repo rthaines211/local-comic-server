@@ -18,14 +18,16 @@ import (
 // ownersOnly are the routes without a change that a guest doesn't get: about
 // the owner's reading and devices, the Mac's disks, and running LCS.
 var ownersOnly = []string{
+	"GET /settings/starting",
 	"GET /library/{id}/recap",
 	"GET /series/{id}/details",
-	"GET /library/why", "GET /library/arrived", "GET /library/duplicates", "GET /library/storage", "GET /library/hidden",
+	"GET /library/why", "GET /library/arrived", "GET /library/duplicates", "GET /library/storage", "GET /library/copies", "GET /library/hidden",
 	"GET /library/check",
-	"GET /library/missing", "GET /library/table", "GET /comics/{id}/people",
+	"GET /library/missing", "GET /library/table", "GET /stats/table", "GET /imports/places", "GET /comics/{id}/people",
 	"GET /page-flags",
 	"GET /stats/summary",
 	"GET /stats/history",
+	"GET /stats/year",
 	"GET /rename-templates",
 	"GET /renames/last",
 	"GET /enrichment/status",
@@ -33,6 +35,8 @@ var ownersOnly = []string{
 	"GET /integration/file-state",
 	"GET /remote/events",
 	"GET /devices/seen",
+	"GET /devices/code",
+	"GET /lending",
 	"GET /now",
 	"GET /kosync/healthcheck",
 	"GET /kosync/users/auth",
@@ -113,7 +117,7 @@ func TestGuestsReadAndChangeNothing(t *testing.T) {
 	// Every change there is, the admin site's and API's too.
 	changes := 0
 	for _, ri := range RouteRegistry {
-		if ri.Method == "GET" || strings.HasPrefix(ri.Path, kosyncPrefix) {
+		if ri.Method == "GET" || strings.HasPrefix(ri.Path, kosyncPrefix) || ri.Path == connectPath { // these look at no password here
 			continue
 		}
 		changes++

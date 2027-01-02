@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http"
+	"slices"
 
 	"github.com/rthaines211/gutter-server/store"
 )
@@ -49,13 +50,17 @@ func (s *Server) libraryRows() ([]libraryRow, error) {
 	return out, nil
 }
 
-// libraryRowsFor is libraryRows without the owner's places for a guest.
+// libraryRowsFor is libraryRows without the owner's places for a guest, and only
+// what was lent to one with a guest code.
 func (s *Server) libraryRowsFor(r *http.Request) ([]libraryRow, error) {
 	rows, err := s.libraryRows()
 	if isGuest(r) {
 		for i := range rows {
 			rows[i].reading = store.SeriesReading{}
 		}
+	}
+	if l := lentTo(r); l != nil {
+		rows = slices.DeleteFunc(rows, func(row libraryRow) bool { return !l.shows(row.ID) })
 	}
 	return rows, err
 }

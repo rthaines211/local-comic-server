@@ -516,67 +516,6 @@ func TestProcessPreservesFileFieldsWhenDBEmpty(t *testing.T) {
 	}
 }
 
-// A container restart mid-rewrite orphans the temp file; the worker sweeps
-// stale ones on start but leaves fresh ones (a concurrent writer's) alone.
-func TestSweepTempsRemovesOnlyStaleTempFiles(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, "Saga (2012)")
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		t.Fatal(err)
-	}
-	old := time.Now().Add(-2 * time.Hour)
-	files := map[string]bool{ // name -> should survive
-		".rewrite-1.cbz": false,
-		".convert-2.cbz": false,
-		".rewrite-3.cbz": true, // fresh
-		"Saga #001.cbz":  true,
-	}
-	for n, survive := range files {
-		p := filepath.Join(dir, n)
-		if err := os.WriteFile(p, nil, 0644); err != nil {
-			t.Fatal(err)
-		}
-		if !survive || n == "Saga #001.cbz" {
-			os.Chtimes(p, old, old)
-		}
-	}
-
-	w := New(nil, []string{root}, "", time.Millisecond, nil)
-	w.sweepTemps()
-
-	for n, survive := range files {
-		_, err := os.Stat(filepath.Join(dir, n))
-		if exists := err == nil; exists != survive {
-			t.Errorf("%s: exists=%v, want %v", n, exists, survive)
-		}
-	}
-}
-
-func TestSweepTempsLooksInPublisherFolders(t *testing.T) {
-	st, libRoot := setupTestStore(t)
-	store.SetLibraryRoots([]string{libRoot})
-	defer store.SetLibraryRoots(nil)
-	dir := filepath.Join(libRoot, "Image", "Saga [2012]")
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		t.Fatal(err)
-	}
-	writeTestCbz(t, filepath.Join(dir, "issue.cbz"))
-	seedIssue(t, st, libRoot, filepath.Join("Image", "Saga [2012]"), "issue.cbz", store.IssueMetadataPatch{})
-	tmp := filepath.Join(dir, ".rewrite-1.cbz")
-	if err := os.WriteFile(tmp, nil, 0644); err != nil {
-		t.Fatal(err)
-	}
-	old := time.Now().Add(-2 * time.Hour)
-	os.Chtimes(tmp, old, old)
-	New(st, []string{libRoot}, "", time.Millisecond, nil).sweepTemps()
-	if _, err := os.Stat(tmp); err == nil {
-		t.Error("still there")
-	}
-	if _, err := os.Stat(filepath.Join(dir, "issue.cbz")); err != nil {
-		t.Error(err)
-	}
-}
-
 // Enrichment stores ComicVine's HTML verbatim; the file must get plain text,
 // matching what every read path serves.
 func TestProcessWritesPlainTextSummary(t *testing.T) {

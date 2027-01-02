@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<!-- Safari on an iPhone or iPad: a bar with one button, the App Store's or SpinRack itself. -->
+<meta name="apple-itunes-app" content="app-id=6831270255">
+<title>LCS: Local Comic Server</title>
+<style>/*page style*/</style>
+</head>
+<body>
+<header><!--mark--><div><strong>LCS</strong><span>Local Comic Server</span></div></header>
+<main>
+  <section class="sign">
+    <h1>Read these comics in SpinRack</h1>
+    <p>This is a comic library for the iPad and iPhone. You read it in an app, not in the browser.</p>
+  </section>
+  <div class="two">
+  <section class="card">
+    <h2>On your iPad or iPhone</h2>
+    <ol class="steps">
+      <li><b>Get SpinRack</b>It’s free, <a href="https://apps.apple.com/app/id6831270255?pt=129074378&amp;ct=lcs-server&amp;mt=8">in the App Store</a>.</li>
+      <li><b>Add a server and pick LCS</b></li>
+      <li><b>Scan the code in LCS, or type the address</b>{{with .}}<code>{{.}}</code>{{else}}Sign in below to see it.{{end}}</li>
+    </ol>
+    <p>Type an address, and SpinRack asks for the password. Whoever runs this server has it.</p>
+    <p>You have six digits? <a href="/connect">Type them here</a>.</p>
+  </section>
+  <section class="card app">
+    <h2>Get the app</h2>
+    <p>Point your iPad’s camera here.</p>
+    <!--store code-->
+  </section>
+  </div>
+  <section class="card">
+    <h2>Is this your server?</h2>
+    <p>Sign in to see its scans, and to connect a device with a code.</p>
+    <a class="button" href="/?sign-in">Sign In</a>
+  </section>
+</main>
+</body>
+</html>

@@ -2,8 +2,8 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log"
-	"os"
 	"path/filepath"
 	"sync"
 	"time"
@@ -17,19 +17,22 @@ import (
 	"github.com/rthaines211/gutter-server/match/localcv"
 	"github.com/rthaines211/gutter-server/metron"
 	"github.com/rthaines211/gutter-server/server"
+	"github.com/rthaines211/gutter-server/server/admin"
 	"github.com/rthaines211/gutter-server/store"
 )
 
 // matchingData is the matching data file and all that reads it.
 type matchingData struct {
-	cfg  *config.Config
-	db   *store.Store
-	srv  *server.Server
-	vine *comicvine.Client
-	arcs *arcsync.CVRebuilder // works without the file too
+	cfg    *config.Config
+	db     *store.Store
+	srv    *server.Server
+	vine   *comicvine.Client
+	metron *metron.Client       // nil without an account
+	arcs   *arcsync.CVRebuilder // works without the file too
 
 	mu     sync.Mutex
 	cv     *localcv.DB
+	gcd    *gcd.DB // only when it is all there is
 	index  *creators.Index
 	closed []func() // what to do at the end, the last first
 }
@@ -42,11 +45,25 @@ func (d *matchingData) close() {
 	}
 }
 
+// path is the file to match with, "" when none is chosen: a ComicVine file, or the Grand
+// Comics Database's, in either setting.
+func (d *matchingData) path() string {
+	if d.cfg.LocalCVDBPath != "" {
+		return d.cfg.LocalCVDBPath
+	}
+	return d.cfg.GCDDBPath
+}
+
 // open opens the file and starts what works with it.
 func (d *matchingData) open() (*match.Runner, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	cvDB, err := localcv.Open(d.cfg.LocalCVDBPath)
+	cvDB, err := localcv.Open(d.path())
+	if errors.Is(err, localcv.ErrNotData) {
+		if r, gerr := d.openGCDAlone(); !errors.Is(gerr, localcv.ErrNotData) {
+			return r, gerr
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -68,16 +85,8 @@ func (d *matchingData) open() (*match.Runner, error) {
 		log.Printf("match: enabled (%s), live fill off (no comicvine_api_key)", d.cfg.LocalCVDBPath)
 	}
 
-	if d.cfg.MetronUser != "" && d.cfg.MetronPass != "" {
-		metronCacheDir := filepath.Join(filepath.Dir(d.cfg.CoverDir), "metron_cache")
-		if err := os.MkdirAll(metronCacheDir, 0755); err != nil {
-			log.Printf("metron: disabled (cache dir: %v)", err)
-		} else {
-			runner.SetMetron(metron.New(d.cfg.MetronUser, d.cfg.MetronPass, metronCacheDir))
-			log.Printf("metron: fallback enabled (cache: %s)", metronCacheDir)
-		}
-	} else {
-		log.Printf("metron: disabled (no metron_user/metron_pass)")
+	if d.metron != nil {
+		runner.SetMetron(d.metron)
 	}
 
 	if d.cfg.GCDDBPath != "" {
@@ -92,6 +101,33 @@ func (d *matchingData) open() (*match.Runner, error) {
 	} else {
 		log.Printf("gcd: disabled (gcd_db_path not set)")
 	}
+	return runner, nil
+}
+
+// openGCDAlone matches with the Grand Comics Database and nothing else: by name, year and
+// number. The caller has mu.
+func (d *matchingData) openGCDAlone() (*match.Runner, error) {
+	g, err := gcd.Open(d.path())
+	if err != nil {
+		return nil, err
+	}
+	if d.vine != nil {
+		g.Close()
+		return nil, admin.ErrKeyFirst
+	}
+	none, err := localcv.Empty()
+	if err != nil {
+		g.Close()
+		return nil, err
+	}
+	d.gcd = g
+	d.closed = append(d.closed, func() { g.Close(); none.Close() })
+	runner := match.NewRunner(d.db, none, d.cfg.Snapshot().ComicDirs, func() int64 { return time.Now().UnixMilli() })
+	runner.SetGCD(g)
+	if d.metron != nil {
+		runner.SetMetron(d.metron)
+	}
+	log.Printf("match: enabled with the Grand Comics Database alone (%s)", d.path())
 	return runner, nil
 }
 
@@ -118,6 +154,9 @@ func (d *matchingData) openIndex() {
 func (d *matchingData) reopen() error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.gcd != nil {
+		return d.gcd.Reopen()
+	}
 	if err := d.cv.Reopen(); err != nil {
 		return err
 	}
@@ -132,4 +171,16 @@ func (d *matchingData) reopen() error {
 		}
 	}()
 	return nil
+}
+
+// metronFor is the one client of someone's Metron account, nil without an account: its
+// limits count for all that asks.
+func metronFor(cfg *config.Config) *metron.Client {
+	login := metron.Login{Token: cfg.MetronToken, User: cfg.MetronUser, Pass: cfg.MetronPass}
+	if !login.Set() {
+		return nil
+	}
+	dir := filepath.Join(filepath.Dir(cfg.CoverDir), "metron_cache")
+	log.Printf("metron: on (cache: %s)", dir)
+	return metron.New(login, dir)
 }

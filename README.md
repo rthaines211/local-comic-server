@@ -9,7 +9,15 @@ read on iPad and iPhone with SpinRack, or in any OPDS reader.
   <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-2E7D32?style=for-the-badge"></a>
 </p>
 
-![SpinRack on iPad, showing the comic you are reading](docs/images/spinrack-reading.jpg)
+![LCS on a Mac: shelves of comics, then one opens and its pages turn](docs/images/lcs-moving.gif)
+
+*LCS on a Mac. Its shelves, a series, and a comic in two pages.*
+
+![SpinRack on an iPad: the comic you are reading fills one half, and the next ones wait below](docs/images/spinrack-ipad.png)
+
+*SpinRack on an iPad, with the same comics. It opens where you stopped.*
+
+<sub>The comics in these pictures are made up.</sub>
 
 A self-hosted comic library server (Go + SQLite) for the
 [SpinRack](https://github.com/rthaines211/gutter) iPad/iPhone reader. It was
@@ -140,6 +148,21 @@ Specials named after a series do the same: `Giant-Size X-Men (1975)` and
 `Amazing Spider-Man King-Size Special`, `Batman 80-Page Giant (1998)`, and
 `Superman Special (1983)`.
 
+### One series in two folders
+
+A series that lies in two folders, such as `Saga` and `Saga 31-60`, is two series to LCS.
+Join them in LCS for Mac: open one, then choose Join With Another Series. Only what is
+shown changes: no file moves, each folder keeps its match, and taking them apart gives back
+what was there. Other apps do it with `PUT /library/{id}/joined-to`
+(`{"series_id": "..."}`) and undo it with `DELETE`.
+
+### The cover of a series
+
+LCS picks the cover by itself: the picture in the folder, or the first comic's. To choose
+another, open a comic's menu in LCS for Mac and pick Use as Series Cover, or send
+`PUT /library/{id}/cover` with `{"comic_id": "..."}`. `DELETE` goes back to LCS's own
+choice.
+
 ### Books, and two series in one folder
 
 With a ComicVine key, a folder of separate books, such as Watchmen beside The
@@ -193,7 +216,7 @@ Setup for each is in [OPDS and KOReader sync](docs/OPDS-KOREADER.md).
    docker compose up -d
    ```
 
-4. Open `http://<host>:8081`. Sign in with any username and your password. The
+4. Open `http://<host>:8081` and press **Sign In**: any username, and your password. The
    first scan of an empty library starts on its own, and this page shows its
    progress. The admin console is at `/_admin/`.
 5. In SpinRack, add the server address (`http://<host>:8081`) and enter the
@@ -209,6 +232,7 @@ Your library is mounted read-only, so LCS never changes your files.
 - [OPDS and KOReader sync](docs/OPDS-KOREADER.md)
 - [For makers of reader apps](docs/READER-APPS.md)
 - [Changelog and upgrade notes](CHANGELOG.md)
+- [Report a security hole, privately](SECURITY.md)
 
 ## License
 

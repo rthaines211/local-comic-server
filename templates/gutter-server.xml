@@ -2,27 +2,27 @@
 <Container version="2">
   <Name>gutter-server</Name>
   <Repository>ghcr.io/rthaines211/gutter-server:latest</Repository>
-  <Registry>https://github.com/rthaines211/gutter-server/pkgs/container/gutter-server</Registry>
+  <Registry>https://github.com/rthaines211/local-comic-server/pkgs/container/gutter-server</Registry>
   <Network>bridge</Network>
   <Shell>sh</Shell>
   <Privileged>false</Privileged>
-  <Icon>https://raw.githubusercontent.com/rthaines211/gutter-server/main/packaging/icon.png</Icon>
+  <Icon>https://raw.githubusercontent.com/rthaines211/local-comic-server/main/packaging/icon.png</Icon>
   <WebUI>http://[IP]:[PORT:8081]</WebUI>
   <Overview>LCS: Local Comic Server. A self-hosted comic library server for the SpinRack comic reader on iPad and iPhone.&#xD;
 &#xD;
-Point it at a folder of CBZ, CBR, PDF and ePUB comics laid out as one folder per series. It scans them, serves pages and covers, and syncs reading progress between your devices. It also serves an OPDS catalog and KOReader sync.&#xD;
+Point it at a folder of comics laid out as one folder per series: CBZ, CBR, CB7, CBT, PDF and comic ePUB files. It scans them, serves pages and covers, and syncs reading progress between your devices. It also serves an OPDS catalog and KOReader sync. The same server comes as a free Mac app, LCS for Mac.&#xD;
 &#xD;
-Set a password before the first start. Your library is mounted read-only by default, so LCS never changes your files. Open the WebUI to watch the first scan, then add http://[your server]:8081 in the SpinRack app.</Overview>
-  <Support>https://github.com/rthaines211/gutter-server/issues</Support>
-  <Project>https://github.com/rthaines211/gutter-server</Project>
-  <TemplateURL>https://raw.githubusercontent.com/rthaines211/gutter-server/main/templates/gutter-server.xml</TemplateURL>
-  <ReadMe>https://raw.githubusercontent.com/rthaines211/gutter-server/main/README.md</ReadMe>
+Set a password before the first start. Your library is mounted read-only by default, so LCS never changes your files. Open the WebUI and sign in to watch the first scan, then add http://[your server]:8081 in the SpinRack app.</Overview>
+  <Support>https://github.com/rthaines211/local-comic-server/issues</Support>
+  <Project>https://github.com/rthaines211/local-comic-server</Project>
+  <TemplateURL>https://raw.githubusercontent.com/rthaines211/local-comic-server/main/templates/gutter-server.xml</TemplateURL>
+  <ReadMe>https://raw.githubusercontent.com/rthaines211/local-comic-server/main/README.md</ReadMe>
   <Category>MediaServer:Books Network:Web</Category>
-  <ExtraSearchTerms>comics comic cbz cbr reader ipad opds koreader gutter spinrack lcs local comic server</ExtraSearchTerms>
-  <Changes>First Community Applications release.</Changes>
+  <ExtraSearchTerms>comics comic manga cbz cbr cb7 pdf epub reader ipad opds koreader gutter spinrack lcs local comic server</ExtraSearchTerms>
+  <Changes>0.2.0: An OPDS catalog, KOReader sync and reading orders of your own.</Changes>
   <License>AGPL-3.0</License>
   <Config Name="WebUI" Target="8081" Default="8081" Mode="tcp" Description="Web status page, admin console and the API the SpinRack app talks to." Type="Port" Display="always" Required="true" Mask="false">8081</Config>
-  <Config Name="Comics" Target="/comics" Default="/mnt/user/comics" Mode="ro" Description="Your comics: one folder per series, CBZ, CBR, PDF or comic ePUB files inside. Read-only by default. Change to read/write only if you turn on writeback." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/comics</Config>
+  <Config Name="Comics" Target="/comics" Default="/mnt/user/comics" Mode="ro" Description="Your comics: one folder per series, CBZ, CBR, CB7, CBT, PDF or comic ePUB files inside. Read-only by default. Change to read/write only if you turn on writeback." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/comics</Config>
   <Config Name="AppData" Target="/data" Default="/mnt/user/appdata/gutter-server" Mode="rw" Description="Database, covers, cache and the optional config.yaml." Type="Path" Display="advanced" Required="true" Mask="false">/mnt/user/appdata/gutter-server</Config>
   <Config Name="Password" Target="GUTTER_PASSWORD" Default="" Mode="" Description="Required. Sign in with any username and this password, in the WebUI and in the SpinRack app." Type="Variable" Display="always" Required="true" Mask="true"></Config>
   <Config Name="API key" Target="GUTTER_API_KEY" Default="" Mode="" Description="Optional bearer token for scripts (Authorization: Bearer)." Type="Variable" Display="advanced" Required="false" Mask="true"></Config>

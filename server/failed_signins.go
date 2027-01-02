@@ -63,7 +63,9 @@ func shortLine(s string, most int) string {
 }
 
 //go:embed signin_help.html
-var signInHelp []byte
+var signInHelpHTML string
+
+var signInHelp = []byte(webPage(signInHelpHTML))
 
 // refuse answers a request without the right password. A person who closes the
 // browser's password box sees what is sent with it, so a browser gets a page

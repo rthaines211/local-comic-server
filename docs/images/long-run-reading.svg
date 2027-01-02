@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 588" width="760" height="588" font-family="system-ui,-apple-system,Segoe UI,Helvetica,Arial,sans-serif" role="img">
+<rect width="760" height="588" rx="8" fill="#fcfcfb"/>
+<text x="12" y="42" font-size="14" font-weight="600" fill="#0b0b0b">Memory in use, MB</text>
+<line x1="52" x2="674" y1="170.0" y2="170.0" stroke="#c3c2b7"/><text x="44" y="174.0" font-size="11" text-anchor="end" fill="#898781">0</text>
+<line x1="52" x2="674" y1="141.0" y2="141.0" stroke="#e1e0d9"/><text x="44" y="145.0" font-size="11" text-anchor="end" fill="#898781">20</text>
+<line x1="52" x2="674" y1="112.0" y2="112.0" stroke="#e1e0d9"/><text x="44" y="116.0" font-size="11" text-anchor="end" fill="#898781">40</text>
+<line x1="52" x2="674" y1="83.0" y2="83.0" stroke="#e1e0d9"/><text x="44" y="87.0" font-size="11" text-anchor="end" fill="#898781">60</text>
+<line x1="52" x2="674" y1="54.0" y2="54.0" stroke="#e1e0d9"/><text x="44" y="58.0" font-size="11" text-anchor="end" fill="#898781">80</text>
+<path fill="none" stroke="#2a78d6" stroke-width="2" stroke-linejoin="round" d="M58.9,68.5 L65.8,80.1 L72.7,72.8 L79.6,74.3 L86.6,75.8 L93.5,81.6 L100.4,75.8 L107.3,74.3 L114.2,75.8 L121.1,83.0 L128.0,72.8 L134.9,78.7 L141.8,69.9 L148.8,72.8 L155.7,72.8 L162.6,74.3 L169.5,75.8 L176.4,68.5 L183.3,56.9 L190.2,75.8 L197.1,74.3 L204.0,72.8 L211.0,75.8 L217.9,80.1 L224.8,75.8 L231.7,69.9 L238.6,71.4 L245.5,71.4 L252.4,71.4 L259.3,74.3 L266.2,72.8 L273.2,67.1 L280.1,74.3 L287.0,69.9 L293.9,77.2 L300.8,72.8 L307.7,67.1 L314.6,69.9 L321.5,75.8 L328.4,74.3 L335.4,77.2 L342.3,81.6 L349.2,78.7 L356.1,80.1 L363.0,74.3 L369.9,80.1 L376.8,75.8 L383.8,74.3 L390.6,75.8 L397.6,81.6 L404.5,77.2 L411.4,75.8 L418.3,77.2 L425.2,78.7 L432.1,81.6 L439.0,77.2 L445.9,77.2 L452.8,77.2 L459.8,77.2 L466.7,80.1 L473.6,78.7 L480.5,77.2 L487.4,75.8 L494.3,75.8 L501.2,81.6 L508.1,74.3 L515.0,80.1 L522.0,75.8 L528.9,80.1 L535.8,75.8 L542.7,78.7 L549.6,72.8 L556.5,78.7 L563.4,77.2 L570.4,77.2 L577.2,80.1 L584.2,78.7 L591.1,80.1 L598.0,80.1 L604.9,71.4 L611.8,80.1 L618.7,80.1 L625.6,75.8 L632.5,75.8 L639.4,78.7 L646.4,72.8 L653.3,77.2 L660.2,77.2 L667.1,78.7 L674.0,87.3"/>
+<circle cx="674.0" cy="87.3" r="4" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"/><text x="683.0" y="91.3" font-size="12" fill="#0b0b0b">57 MB</text>
+<text x="52.0" y="186" font-size="11" text-anchor="middle" fill="#898781">0 hours</text>
+<text x="155.7" y="186" font-size="11" text-anchor="middle" fill="#898781">0.5</text>
+<text x="259.3" y="186" font-size="11" text-anchor="middle" fill="#898781">1</text>
+<text x="363.0" y="186" font-size="11" text-anchor="middle" fill="#898781">1.5</text>
+<text x="466.7" y="186" font-size="11" text-anchor="middle" fill="#898781">2</text>
+<text x="570.3" y="186" font-size="11" text-anchor="middle" fill="#898781">2.5</text>
+<text x="674.0" y="186" font-size="11" text-anchor="middle" fill="#898781">3</text>
+<text x="12" y="226" font-size="14" font-weight="600" fill="#0b0b0b">Open files</text>
+<line x1="52" x2="674" y1="354.0" y2="354.0" stroke="#c3c2b7"/><text x="44" y="358.0" font-size="11" text-anchor="end" fill="#898781">0</text>
+<line x1="52" x2="674" y1="325.0" y2="325.0" stroke="#e1e0d9"/><text x="44" y="329.0" font-size="11" text-anchor="end" fill="#898781">10</text>
+<line x1="52" x2="674" y1="296.0" y2="296.0" stroke="#e1e0d9"/><text x="44" y="300.0" font-size="11" text-anchor="end" fill="#898781">20</text>
+<line x1="52" x2="674" y1="267.0" y2="267.0" stroke="#e1e0d9"/><text x="44" y="271.0" font-size="11" text-anchor="end" fill="#898781">30</text>
+<line x1="52" x2="674" y1="238.0" y2="238.0" stroke="#e1e0d9"/><text x="44" y="242.0" font-size="11" text-anchor="end" fill="#898781">40</text>
+<path fill="none" stroke="#2a78d6" stroke-width="2" stroke-linejoin="round" d="M58.9,267.0 L65.8,269.9 L72.7,269.9 L79.6,267.0 L86.6,267.0 L93.5,261.2 L100.4,267.0 L107.3,264.1 L114.2,267.0 L121.1,261.2 L128.0,267.0 L134.9,267.0 L141.8,267.0 L148.8,267.0 L155.7,267.0 L162.6,264.1 L169.5,267.0 L176.4,267.0 L183.3,267.0 L190.2,267.0 L197.1,267.0 L204.0,267.0 L211.0,267.0 L217.9,267.0 L224.8,267.0 L231.7,261.2 L238.6,264.1 L245.5,267.0 L252.4,267.0 L259.3,264.1 L266.2,267.0 L273.2,267.0 L280.1,267.0 L287.0,264.1 L293.9,267.0 L300.8,267.0 L307.7,267.0 L314.6,267.0 L321.5,267.0 L328.4,267.0 L335.4,267.0 L342.3,269.9 L349.2,267.0 L356.1,267.0 L363.0,267.0 L369.9,267.0 L376.8,269.9 L383.8,261.2 L390.6,267.0 L397.6,267.0 L404.5,267.0 L411.4,267.0 L418.3,267.0 L425.2,264.1 L432.1,267.0 L439.0,267.0 L445.9,267.0 L452.8,267.0 L459.8,267.0 L466.7,267.0 L473.6,264.1 L480.5,264.1 L487.4,267.0 L494.3,267.0 L501.2,267.0 L508.1,267.0 L515.0,261.2 L522.0,267.0 L528.9,267.0 L535.8,261.2 L542.7,264.1 L549.6,267.0 L556.5,264.1 L563.4,267.0 L570.4,267.0 L577.2,267.0 L584.2,267.0 L591.1,267.0 L598.0,258.3 L604.9,264.1 L611.8,267.0 L618.7,267.0 L625.6,264.1 L632.5,267.0 L639.4,267.0 L646.4,267.0 L653.3,267.0 L660.2,267.0 L667.1,267.0 L674.0,272.8"/>
+<circle cx="674.0" cy="272.8" r="4" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"/><text x="683.0" y="276.8" font-size="12" fill="#0b0b0b">28</text>
+<text x="52.0" y="370" font-size="11" text-anchor="middle" fill="#898781">0 hours</text>
+<text x="155.7" y="370" font-size="11" text-anchor="middle" fill="#898781">0.5</text>
+<text x="259.3" y="370" font-size="11" text-anchor="middle" fill="#898781">1</text>
+<text x="363.0" y="370" font-size="11" text-anchor="middle" fill="#898781">1.5</text>
+<text x="466.7" y="370" font-size="11" text-anchor="middle" fill="#898781">2</text>
+<text x="570.3" y="370" font-size="11" text-anchor="middle" fill="#898781">2.5</text>
+<text x="674.0" y="370" font-size="11" text-anchor="middle" fill="#898781">3</text>
+<text x="12" y="410" font-size="14" font-weight="600" fill="#0b0b0b">Everything beside the library, MB</text>
+<line x1="52" x2="674" y1="538.0" y2="538.0" stroke="#c3c2b7"/><text x="44" y="542.0" font-size="11" text-anchor="end" fill="#898781">0</text>
+<line x1="52" x2="674" y1="514.8" y2="514.8" stroke="#e1e0d9"/><text x="44" y="518.8" font-size="11" text-anchor="end" fill="#898781">20</text>
+<line x1="52" x2="674" y1="491.6" y2="491.6" stroke="#e1e0d9"/><text x="44" y="495.6" font-size="11" text-anchor="end" fill="#898781">40</text>
+<line x1="52" x2="674" y1="468.4" y2="468.4" stroke="#e1e0d9"/><text x="44" y="472.4" font-size="11" text-anchor="end" fill="#898781">60</text>
+<line x1="52" x2="674" y1="445.2" y2="445.2" stroke="#e1e0d9"/><text x="44" y="449.2" font-size="11" text-anchor="end" fill="#898781">80</text>
+<line x1="52" x2="674" y1="422.0" y2="422.0" stroke="#e1e0d9"/><text x="44" y="426.0" font-size="11" text-anchor="end" fill="#898781">100</text>
+<path fill="none" stroke="#2a78d6" stroke-width="2" stroke-linejoin="round" d="M58.9,499.0 L65.8,475.7 L72.7,461.9 L79.6,450.4 L86.6,446.8 L93.5,446.4 L100.4,446.2 L107.3,446.2 L114.2,446.2 L121.1,446.2 L128.0,446.2 L134.9,446.2 L141.8,446.2 L148.8,446.2 L155.7,446.2 L162.6,446.2 L169.5,446.2 L176.4,446.2 L183.3,446.2 L190.2,446.2 L197.1,446.2 L204.0,446.2 L211.0,446.2 L217.9,446.2 L224.8,446.2 L231.7,446.2 L238.6,446.2 L245.5,446.2 L252.4,446.2 L259.3,445.5 L266.2,445.5 L273.2,445.5 L280.1,445.5 L287.0,445.5 L293.9,445.5 L300.8,445.5 L307.7,445.5 L314.6,445.5 L321.5,445.5 L328.4,445.5 L335.4,445.5 L342.3,445.5 L349.2,445.5 L356.1,445.5 L363.0,445.5 L369.9,445.5 L376.8,445.5 L383.8,445.5 L390.6,445.5 L397.6,445.5 L404.5,445.5 L411.4,445.5 L418.3,445.5 L425.2,445.5 L432.1,445.5 L439.0,445.5 L445.9,445.5 L452.8,445.5 L459.8,445.5 L466.7,445.5 L473.6,445.5 L480.5,445.5 L487.4,445.5 L494.3,445.5 L501.2,445.5 L508.1,445.5 L515.0,445.5 L522.0,445.5 L528.9,445.5 L535.8,445.5 L542.7,445.5 L549.6,445.5 L556.5,445.5 L563.4,445.5 L570.4,445.5 L577.2,445.5 L584.2,445.5 L591.1,445.5 L598.0,445.5 L604.9,445.5 L611.8,445.5 L618.7,445.5 L625.6,445.5 L632.5,445.5 L639.4,445.5 L646.4,445.5 L653.3,445.5 L660.2,445.5 L667.1,445.5 L674.0,445.5"/>
+<circle cx="674.0" cy="445.5" r="4" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"/><text x="683.0" y="449.5" font-size="12" fill="#0b0b0b">80 MB</text>
+<text x="52.0" y="554" font-size="11" text-anchor="middle" fill="#898781">0 hours</text>
+<text x="155.7" y="554" font-size="11" text-anchor="middle" fill="#898781">0.5</text>
+<text x="259.3" y="554" font-size="11" text-anchor="middle" fill="#898781">1</text>
+<text x="363.0" y="554" font-size="11" text-anchor="middle" fill="#898781">1.5</text>
+<text x="466.7" y="554" font-size="11" text-anchor="middle" fill="#898781">2</text>
+<text x="570.3" y="554" font-size="11" text-anchor="middle" fill="#898781">2.5</text>
+<text x="674.0" y="554" font-size="11" text-anchor="middle" fill="#898781">3</text>
+</svg>

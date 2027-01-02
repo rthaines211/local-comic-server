@@ -71,8 +71,34 @@ jobs:
       - run: server/testdata/opds/fetch.sh "$RUNNER_TEMP/readers"
       - run: OPDS_READERS="$RUNNER_TEMP/readers" go test ./server -run OPDSInOtherReaders -v
 
-  # What only a Mac does: HEIC pages, through macOS's own reader, and Finder
-  # aliases. And the awkward library, on a Mac's own disk.
+  # The app's own code, as it is in spinrack's roadmap-next, asks this server what it
+  # asks most, by name: a changed answer fails the test of that request.
+  # tools/real_server_tests.sh in that repo runs the same by hand.
+  the-app:
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      FLUTTER_VERSION: 3.41.9
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: lcs-server
+      - uses: actions/checkout@v4
+        with:
+          repository: rthaines211/spinrack
+          ref: roadmap-next
+          path: spinrack
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: lcs-server/go.mod
+          cache-dependency-path: lcs-server/go.sum
+      - uses: ./spinrack/.github/actions/flutter
+        with:
+          app: spinrack
+      - run: spinrack/tools/real_server_tests.sh "$GITHUB_WORKSPACE/lcs-server"
+
+  # Everything on a Mac too: HEIC pages, through macOS's own reader, Finder aliases,
+  # and the awkward library, on a Mac's own disk.
   # On an Intel Mac, because GitHub's others can take too long to be free.
   mac:
     runs-on: macos-15-intel
@@ -81,12 +107,35 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - run: go test ./archive ./writeback ./macbridge ./incloud
-      - run: go test . -run "Parent|Unpack|Reopen"
-      - run: go test ./server -run Alias
-      - run: go test ./internal/wholeserver
+      - run: go test -timeout 30m ./...
       # The same library against a finished server, as LCS's release does it.
       - run: go build -trimpath -ldflags "-s -w" -o "$RUNNER_TEMP/gutter-server" . && scripts/check-server.sh "$RUNNER_TEMP/gutter-server"
+
+  # LCS isn't made for Windows yet, and this keeps the way open: the server builds
+  # there, its tests compile, a library has the ids it has on a Mac, and a comic opens.
+  # The other tests aren't run: some fail there (docs/WINDOWS.md).
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go build -o "$RUNNER_TEMP/lcs.exe" . && go vet ./...
+      - run: go test ./internal/system && go test ./server -run 'SameLibraryHas|LibraryMovesBetween|PathToIDTakes' -v
+      - run: |
+          D="$(cygpath -m "$RUNNER_TEMP")/library"; mkdir -p "$D/comics/Saga"
+          cp server/testdata/test.cbz "$D/comics/Saga/Saga 001.cbz"
+          printf 'port: 18081\ncomic_dirs: ["%s/comics"]\ndb_path: "%s/gutter.db"\n' "$D" "$D" > "$D/config.yaml"
+          GUTTER_PASSWORD=test "$RUNNER_TEMP/lcs.exe" -config "$D/config.yaml" > "$D/log" 2>&1 &
+          for i in $(seq 60); do curl -sf -u x:test localhost:18081/library | grep -q '"saga"' && break; sleep 1; done
+          # The id of "Saga/Saga 001.cbz", on every system.
+          curl -sf -u x:test -o "$D/page" localhost:18081/comics/U2FnYS9TYWdhIDAwMS5jYno/pages/0 || { cat "$D/log"; exit 1; }
+          test -s "$D/page"
 
   # Builds the image and tries it as people run it: real pages and covers of every
   # kind of comic, the password, the user it runs as, an update from the last release,
@@ -151,3 +200,12 @@ jobs:
           build-args: |
             VERSION=${{ steps.meta.outputs.version }}
             COMMIT=${{ github.sha }}
+      # The same image under the name people look for. After the old name, which every
+      # setup out there uses, so that trouble here never keeps a release from them.
+      - name: The same image as ghcr.io/rthaines211/lcs
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          for tag in $TAGS; do
+            docker buildx imagetools create --tag "ghcr.io/rthaines211/lcs:${tag##*:}" "$tag"
+          done

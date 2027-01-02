@@ -34,6 +34,7 @@ func everyoneAGuest(next http.Handler) http.Handler {
 var guestReads = []string{
 	"GET /{$}",
 	"GET /healthz",
+	"GET /connect",
 	"GET /sources",
 	"GET /browse",
 	"GET /search",
@@ -50,6 +51,7 @@ var guestReads = []string{
 	"GET /sync",
 	"GET /settings",
 	"GET /facets/{facet}",
+	"GET /library/events",
 	"GET /library/{id}/cover",
 	"GET /library/refresh/status",
 	"GET /library/{id}",

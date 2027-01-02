@@ -31,6 +31,20 @@ the same number as the user. Take both out again and LCS runs as before.
 - With `cap_drop: [ALL]`, `PUID` needs `cap_add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE]`.
   `user:` needs none.
 
+## Another port
+
+To reach LCS on another port, change the first number in the compose file:
+`ports: ["9000:8081"]`. That is all most people need.
+
+With `network_mode: host` the server itself has to move: put `port: 9000` in
+`data/config.yaml` and restart. Docker's own health check follows it. In a compose
+file of your own, the same check is:
+
+```yaml
+healthcheck:
+  test: ["CMD", "gutter", "-config", "/data/config.yaml", "-health"]
+```
+
 ## Time zone
 
 Quiet hours and nightly copies go by the container's clock, which is UTC unless you
@@ -45,7 +59,8 @@ docker compose exec gutter gutter -config /data/config.yaml -backup /data/my-lib
 ```
 
 It also works during a scan. Copy `my-library.db` from the data folder to another
-disk. [Backups](CONFIG.md#backups) says what is in it and how to go back to it.
+disk, or have LCS do that each night: [Copies on another
+disk](CONFIG.md#copies-on-another-disk). [Backups](CONFIG.md#backups) says what is in it and how to go back to it.
 
 ## Update
 
@@ -55,6 +70,12 @@ docker compose pull && docker compose up -d
 
 Your library, places and settings stay. The library from before is kept in
 `data/db-backups`; [Going back](GOING-BACK.md) says how to use it.
+
+## Two names, one image
+
+`ghcr.io/rthaines211/gutter-server` and `ghcr.io/rthaines211/lcs` are the same image.
+Either works, and both get every version after 0.2.0. Have you got the first one? Leave it:
+it stays. If you change it, your library stays too, because that is in your data folder.
 
 ## Licenses
 

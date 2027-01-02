@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"io"
 	"net/http"
+	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -21,11 +22,14 @@ type Server struct {
 	Store      *store.Store
 	Cache      *cache.LRU
 	CoverDir   string
+	plan       placePlan    // what an import would bring
 	Covers     *CoverKeeper // nil in tests: a saved cover stays as it is
 	BubblesDir string       // bubble-zoom sidecars written by hostjob/bubbles; "" disables
 	Admin      *admin.Admin
 	// RescanSeries starts a scan of one series; false when one is running.
 	RescanSeries func(id string) bool
+	// RescanFolder does so for one comics folder.
+	RescanFolder func(folder string) bool
 	Rescan       func()         // scan + pipeline; HandleRefreshLibrary uses it when set
 	Reading      *ReadingCopies // nil: comics being read aren't copied
 	Changes      *ChangeWatch   // nil: nobody tells of changes in the comics folders
@@ -42,6 +46,9 @@ type Server struct {
 	lateCreators atomic.Pointer[creators.Index] // SetCreators
 	ocrRunner    ocr.PageOCR
 	guesses      *guessGuard // wrong passwords, by device
+	deviceKeys   *deviceKeys // UseDeviceKeys
+	connectCode  connectCode // the six digits that work now
+	look         libraryLook
 	detectOnce   sync.Once
 	detectReg    *detectRegistry
 	remoteOnce   sync.Once
@@ -64,14 +71,17 @@ type Server struct {
 	// lastPageServed is the unix-nano time the reader last served a comic page;
 	// the tagger worker yields while this is recent.
 	lastPageServed atomic.Int64
-	previews       previewGrowth
-	swaps          sync.Map // the comics that noticeSwap is busy with
-	pageCheck      pageCheck
-	twice          twiceCheck
+	// lastPageAway is the same for pages that went to another device than this computer.
+	lastPageAway atomic.Int64
+	previews     previewGrowth
+	swaps        sync.Map // the comics that noticeSwap is busy with
+	pageCheck    pageCheck
+	twice        twiceCheck
 
 	// servedComics maps comic ID -> unix-nano time last served (page or
 	// download), for the enrichment app's active-file check.
 	servedComics sync.Map
+	forgetting   atomic.Bool // forgetServed will run
 
 	// seenWrites throttles recordDevice; deviceGo runs the DB write (nil = go).
 	healthTold sync.Map // the folders HandleHealthz has logged as unreadable
@@ -101,7 +111,7 @@ func NewServer(comicDirs []string, store *store.Store, lru *cache.LRU) *Server {
 		Cache:     lru,
 		guesses:   newGuessGuard(),
 		ocrRunner: func(_ int, img io.Reader) (string, error) {
-			return ocr.RunTesseract(img)
+			return ocr.ReadPage(img)
 		},
 	}
 	s.guesses.note = s.noteWrong
@@ -168,23 +178,43 @@ func (s *Server) routes() []route {
 		{"GET /sync", s.HandleSync},
 		{"GET /settings", s.HandleGetSettings},
 		{"PUT /settings", s.HandlePutSettings},
+		{"GET /settings/starting", s.HandleGetStartingSettings},
+		{"PUT /settings/starting", s.HandlePutStartingSettings},
 		{"GET /facets/{facet}", s.HandleListFacets},
 		{"GET /library/{id}/cover", s.minding(s.firstOfSeries, s.HandleSeriesCover)},
 		{"GET /library/{id}/recap", s.HandleLibraryRecap},
 		{"GET /library/refresh/status", s.HandleScanStatus},
 		{"PUT /library/{id}/annual-of", s.HandlePutAnnualOf},
 		{"DELETE /library/{id}/annual-of", s.HandleDeleteAnnualOf},
+		{"PUT /library/{id}/joined-to", s.HandlePutJoinedTo},
+		{"DELETE /library/{id}/joined-to", s.HandleDeleteJoinedTo},
+		{"PUT /library/{id}/cover", s.minding(s.firstOfSeries, s.HandlePutSeriesCover)},
+		{"DELETE /library/{id}/cover", s.minding(s.firstOfSeries, s.HandleDeleteSeriesCover)},
+		{"PUT /library/{id}/cover/picture", s.HandlePutSeriesPicture},
+		{"DELETE /library/{id}/cover/picture", s.HandleDeleteSeriesPicture},
+		{"PUT /comics/{id}/cover", s.HandlePutComicPicture},
+		{"DELETE /comics/{id}/cover", s.HandleDeleteComicPicture},
 		{"GET /library/why", s.HandleWhyNotListed},
 		{"GET /library/arrived", s.HandleArrived},
+		{"GET /library/events", s.HandleLibraryEvents},
 		{"GET /library/hidden", s.HandleListHidden},
 		{"GET /library/missing", s.HandleMissingDetails},
 		{"GET /library/table", s.HandleLibraryTable},
+		{"GET /stats/table", s.HandleHistoryTable},
+		{"GET /imports/places", s.HandleImports},
+		{"POST /imports/places", s.HandleImportPreview},
+		{"POST /imports/places/{id}", s.HandleImport},
+		{"DELETE /imports/places/{id}", s.HandleUndoImport},
+		{"POST /lists/read", s.HandleReadingList},
 		{"POST /series/metadata", s.HandlePatchManySeries},
 		{"GET /comics/{id}/people", s.HandleComicPeople},
 		{"PUT /library/hidden", s.HandleSetHidden},
+		{"PUT /library/{id}/reading", s.HandlePutSeriesReading},
+		{"PUT /ratings/{id}", s.HandlePutRating},
 		{"GET /library/{id}", s.HandleGetSeries},
 		{"GET /library", s.HandleListLibrary},
 		{"POST /library/refresh", s.HandleRefreshLibrary},
+		{"DELETE /library/refresh", s.HandleStopScan},
 		{"POST /library/changed", s.HandleLibraryChanged},
 		{"PUT /library/folders", s.HandleFolders},
 		{"POST /library/{id}/refresh", s.HandleRescanSeries},
@@ -194,6 +224,8 @@ func (s *Server) routes() []route {
 		{"GET /library/storage", s.HandleStorage},
 		{"PUT /library/storage", s.HandleSetStorage},
 		{"DELETE /library/storage", s.HandleClearStorage},
+		{"GET /library/copies", s.HandleCopies},
+		{"PUT /library/copies", s.HandleSetCopies},
 		{"GET /library/duplicates", s.HandleTwice},
 		{"POST /library/duplicates", s.HandleStartTwice},
 		{"DELETE /library/duplicates", s.HandleStopTwice},
@@ -227,6 +259,7 @@ func (s *Server) routes() []route {
 		{"POST /reading/sessions", s.HandleCreateSession},
 		{"GET /stats/summary", s.HandleStatsSummary},
 		{"GET /stats/history", s.HandleStatsHistory},
+		{"GET /stats/year", s.HandleStatsYear},
 		// Rename templates
 		{"GET /rename-templates", s.HandleGetRenameTemplates},
 		{"PUT /rename-templates", s.HandlePutRenameTemplates},
@@ -248,6 +281,17 @@ func (s *Server) routes() []route {
 		{"POST /remote/state", s.HandleRemoteState},
 		// Push notifications (iOS app device tokens)
 		{"GET /devices/seen", s.HandleSeenDevices},
+		{"POST /devices/keys", s.HandleMakeDeviceKey},
+		{"DELETE /devices/keys/{id}", s.HandleRemoveDeviceKey},
+		{"GET /lending", s.HandleLendings},
+		{"POST /lending", s.HandleLend},
+		{"DELETE /lending/{id}", s.HandleEndLending},
+		{"POST /devices/scan-code", s.HandleScanCode},
+		{"POST /devices/code", s.HandleMakeConnectCode},
+		{"GET /devices/code", s.HandleConnectCodeState},
+		{"DELETE /devices/code", s.HandleDropConnectCode},
+		{"GET " + connectPath, s.HandleConnectPage},
+		{"POST " + connectPath, s.HandleConnect},
 		{"GET /now", s.HandleNow},
 		{"POST /devices", s.HandleRegisterDevice},
 		{"DELETE /devices/{token}", s.HandleDeleteDevice},
@@ -290,7 +334,7 @@ func (s *Server) routes() []route {
 func (s *Server) NewRouter() http.Handler {
 	mux := http.NewServeMux()
 	for _, rt := range s.routes() {
-		mux.HandleFunc(rt.pattern, rt.handler)
+		mux.HandleFunc(rt.pattern, s.lentGate(rt.pattern, rt.handler))
 	}
 	if s.Admin != nil {
 		s.Admin.Register(mux)
@@ -298,7 +342,7 @@ func (s *Server) NewRouter() http.Handler {
 	}
 	var handler http.Handler = s.recordDevice(s.onlyReads(mux))
 	if !s.AuthOff {
-		handler = requireAuth(handler, s.Password, s.APIKey, s.GuestPassword, s.guesses)
+		handler = requireAuth(handler, s.Password, s.APIKey, s.GuestPassword, s.guesses, s.deviceKeys)
 	} else {
 		// With no password it's the only thing between a web page and the library.
 		handler = refuseCrossSite(handler)
@@ -308,9 +352,44 @@ func (s *Server) NewRouter() http.Handler {
 	}
 	handler = squeeze(protectPages(handler))
 	if s.Admin != nil && s.Admin.RequestLog != nil {
+		s.Admin.RequestLog.Named = func(r *http.Request) string { return withoutComic(r, mux) }
 		handler = s.Admin.RequestLog.Middleware(handler)
 	}
 	return handler
+}
+
+// withoutComic is a request's path as the log keeps it. SpinRack has private
+// reading, and LCS can't tell such a page from another, so the log never says
+// which comic or series was looked at, only what was asked about it. A change
+// keeps its whole path: it is in the library anyway.
+func withoutComic(r *http.Request, mux *http.ServeMux) string {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		return r.URL.Path
+	}
+	_, pattern := mux.Handler(r)
+	return namedBy(pattern, r)
+}
+
+func namedBy(pattern string, r *http.Request) string {
+	_, path, _ := strings.Cut(pattern, " ")
+	if path == "" || path == "/" {
+		if strings.Count(r.URL.Path, "/") < 2 {
+			return r.URL.Path
+		}
+		first, _, _ := strings.Cut(r.URL.Path[1:], "/") // no such address: it can still hold a comic's id
+		return "/" + first + "/…"
+	}
+	if !strings.Contains(path, "{") || strings.HasSuffix(path, "...}") {
+		return r.URL.Path
+	}
+	// A page's number without its comic says nothing, and helps when one is slow.
+	asked, parts := strings.Split(r.URL.Path, "/"), strings.Split(path, "/")
+	for i, p := range parts {
+		if i < len(asked) && (p == "{num}" || p == "{$}" || p == "{facet}") {
+			parts[i] = asked[i]
+		}
+	}
+	return strings.Join(parts, "/")
 }
 
 // protectPages keeps other websites from showing LCS inside a page of theirs,

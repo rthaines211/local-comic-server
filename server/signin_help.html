@@ -4,25 +4,22 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LCS needs its password</title>
-<style>
-  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #14151a; color: #e8e8ec; font: 16px/1.5 -apple-system, system-ui, sans-serif; }
-  main { width: min(92vw, 480px); box-sizing: border-box; background: #1c1d24; border: 1px solid #2c2e38; border-radius: 12px; padding: 28px; }
-  h1 { margin: 0 0 12px; font-size: 20px; }
-  h2 { margin: 20px 0 4px; font-size: 15px; }
-  p { margin: 4px 0; }
-  code { background: #101116; padding: 2px 6px; border-radius: 4px; }
-  a.button { display: inline-block; margin-top: 24px; padding: 10px 18px; border-radius: 8px; background: #9db4ff; color: #14151a; font-weight: 600; text-decoration: none; }
-</style>
+<style>/*page style*/</style>
 </head>
 <body>
-<main>
+<header><!--mark--><div><strong>LCS</strong><span>Local Comic Server</span></div></header>
+<main class="narrow">
+  <section class="card">
   <h1>LCS needs its password</h1>
   <p>Any username works. Only the password has to be right.</p>
   <h2>LCS on a Mac</h2>
   <p>Open LCS on that Mac and choose Server. The password is under “Read on your iPad”: press Show.</p>
   <h2>LCS in Docker, or started by hand</h2>
   <p>It is what you set as <code>GUTTER_PASSWORD</code>.</p>
+  <h2>You have six digits from LCS</h2>
+  <p><a href="/connect">Type them here</a> instead of the password.</p>
   <a class="button" href="">Try Again</a>
+  </section>
 </main>
 </body>
 </html>

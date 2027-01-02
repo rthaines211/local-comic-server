@@ -1,0 +1,24 @@
+version: "3.7"
+
+services:
+  app_proxy:
+    environment:
+      APP_HOST: local-comic-server_server_1
+      APP_PORT: 8081
+      # LCS has a password of its own. Umbrel's sign-in page in front of it would
+      # stop SpinRack, which can't fill that in.
+      PROXY_AUTH_ADD: "false"
+
+  server:
+    # TODO: the fingerprint of this version, for both kinds of processor:
+    # docker buildx imagetools inspect ghcr.io/rthaines211/gutter-server:0.2.0
+    image: ghcr.io/rthaines211/gutter-server:0.2.0@sha256:0000000000000000000000000000000000000000000000000000000000000000
+    user: "1000:1000"
+    restart: on-failure
+    stop_grace_period: 1m
+    volumes:
+      - ${APP_DATA_DIR}/data:/data
+      - ${UMBREL_ROOT}/data/storage/downloads/comics:/comics:ro
+    environment:
+      GUTTER_PASSWORD: ${APP_PASSWORD}
+      GUTTER_SCAN_INTERVAL: 30m

@@ -1,0 +1,47 @@
+manifestVersion: 1
+id: local-comic-server
+category: media
+name: "LCS: Local Comic Server"
+version: "0.2.0"
+tagline: Read your own comics on your iPad and iPhone
+description: >-
+  LCS serves your comics to your iPad and iPhone. Put them in the folder "comics" in Downloads,
+  one folder for each series, and open them in SpinRack, a free app from the App Store. KOReader
+  and other apps that read OPDS work too.
+
+
+  To sign in, use the password that Umbrel shows here. In SpinRack, add a server, choose LCS,
+  and type this app's address and that password. Any username works.
+
+
+  • Opens CBZ, CBR and PDF files, and comic ePUBs
+
+  • Keeps your place, the same on every device
+
+  • Sorts your comics into series, and looks up titles and credits if you give it a free ComicVine key
+
+  • Your comics are read only: LCS can't change or delete them
+
+  • No account, and nothing is uploaded
+
+
+  SpinRack is free to read with. Downloads and a few extras in it are one purchase.
+releaseNotes: ""
+developer: Ryan Haines
+website: https://getspinrack.app
+dependencies: []
+repo: https://github.com/rthaines211/local-comic-server
+support: https://github.com/rthaines211/local-comic-server/issues
+port: 8581
+gallery: []
+path: ""
+defaultUsername: "spinrack"
+defaultPassword: ""
+deterministicPassword: true
+permissions:
+  - STORAGE_DOWNLOADS
+backupIgnore:
+  - data/cbr_cache/*
+  - data/covers/*
+submitter: Ryan Haines
+submission: https://github.com/getumbrel/umbrel-apps

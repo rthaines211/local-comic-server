@@ -119,8 +119,29 @@ const unreadFile = `(f.issue_id IS NULL OR f.size < 0 OR f.problem IS NULL OR f.
 // counted yet, changed since, or something is wrong with it.
 func (s *Store) FilePages(issueID string) (pages int) {
 	s.db.QueryRow(`SELECT f.pages FROM issue_file_dates f JOIN issues i ON i.id = f.issue_id
-		WHERE i.id = ? AND f.pages > 0 AND f.problem = '' AND f.size > 0 AND f.size = i.size AND f.mtime = i.mtime`, issueID).Scan(&pages)
+		WHERE i.id = ? AND f.pages > 0 AND COALESCE(f.problem, '') = '' AND f.size > 0 AND f.size = i.size AND f.mtime = i.mtime`, issueID).Scan(&pages)
 	return pages
+}
+
+// FileProblem is what is wrong with a comic's file as it is now ("damaged"), ""
+// when nothing is or that has to be asked again. pages is how many it has all the
+// same, 0 when it doesn't open or they weren't counted.
+func (s *Store) FileProblem(issueID string) (problem string, pages int) {
+	s.db.QueryRow(`SELECT f.problem, COALESCE(f.pages, 0) FROM issue_file_dates f JOIN issues i ON i.id = f.issue_id
+		WHERE i.id = ? AND f.problem NOT IN ('', 'slow', 'no_access', 'in_cloud') AND f.size > 0 AND f.size = i.size AND f.mtime = i.mtime`, issueID).
+		Scan(&problem, &pages)
+	return problem, pages
+}
+
+// NotePages keeps how many pages a comic has, for one whose details weren't read
+// yet: they still will be. stamp is the file that was counted, and one that the
+// last scan didn't see isn't noted.
+func (s *Store) NotePages(issueID string, pages int, stamp FileStamp) error {
+	_, err := s.db.Exec(`INSERT INTO issue_file_dates (issue_id, pages, size, mtime) SELECT id, ?1, size, mtime FROM issues
+			WHERE id = ?2 AND size = ?3 AND mtime = ?4 AND size > 0
+		ON CONFLICT(issue_id) DO UPDATE SET pages = excluded.pages, size = excluded.size, mtime = excluded.mtime WHERE problem IS NULL`,
+		pages, issueID, stamp.Size, stamp.MTime)
+	return err
 }
 
 // VineTag is ComicVine's numbers in a comic's own details, 0 for none.
@@ -208,7 +229,7 @@ func (s *Store) SaveFileDetails(seriesID, first string, details map[string]FileD
 		characters, teams := namesJSON(d.Characters), namesJSON(d.Teams)
 		err := tx.QueryRow(`SELECT COALESCE(f.title, ''),
 				COALESCE(f.summary, ''), COALESCE(f.date, ''), COALESCE(f.number, ''), COALESCE(f.genre, ''),
-				COALESCE(f.vine_issue, 0), COALESCE(f.vine_volume, 0), COALESCE(f.pages, 0), COALESCE(f.series, ''),
+				COALESCE(f.vine_issue, 0), COALESCE(f.vine_volume, 0), CASE WHEN f.problem IS NULL THEN 0 ELSE COALESCE(f.pages, 0) END, COALESCE(f.series, ''),
 				COALESCE(f.characters, ''), COALESCE(f.teams, '')
 			FROM issues i LEFT JOIN issue_file_dates f ON f.issue_id = i.id WHERE i.id = ?`, id).
 			Scan(&was.Title, &was.Summary, &was.Date, &was.Number, &wasGenre, &was.VineIssue, &was.VineVolume, &was.Pages, &was.Series, &wasCharacters, &wasTeams)

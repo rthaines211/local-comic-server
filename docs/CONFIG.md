@@ -14,7 +14,10 @@ still wins at the next start.
 ## Auth
 
 Every endpoint needs an `Authorization` header: Basic (any username plus the
-password) or `Bearer <GUTTER_API_KEY>`. Only `GET /healthz` is open.
+password) or `Bearer <GUTTER_API_KEY>`. Open without one are `GET /healthz`, `/connect`
+(where the six digits are typed), and the welcome page that a browser gets at `/`. It
+says which app to get and shows the address that was typed, nothing of the library.
+**Sign In** on it, or `/?sign-in`, asks for the password and opens the status page.
 
 After ten different wrong passwords a device gets 429 with `Retry-After` for 30
 seconds, then longer after each wrong one, up to 15 minutes. An hour without a
@@ -57,6 +60,93 @@ you can add comics to the folder.
 
 [The trial server](../trial/README.md) is set up like this.
 
+### Lend one collection for a week
+
+A guest code opens one collection and nothing else: not in the lists, in search, on a
+cover, in the catalog for other apps, or at a comic's own address. It needs a password on
+LCS, but no guest password.
+
+1. Put the comics in a collection.
+2. On LCS's page (`http://<server>:8081`), under **Connect an iPad or iPhone**, choose the
+   collection at **What it opens**, then **Show Scan Code**. In the Mac app: **Lend for a
+   Week** in the collection's menu.
+3. The visitor scans it in SpinRack, under Add server, on your home network.
+
+- **It ends by itself** seven days after you made it. **End Now** ends it at once, and so
+  does deleting the collection.
+- **One device for each code**, and it has to be used within 15 minutes. Two visitors
+  need two codes.
+- **The collection stays yours to change.** Take a comic out and the visitor loses it
+  too, put one in and they get it.
+- **What they downloaded stays on their device** after the end. LCS can't take it back.
+- **SpinRack before 1.2** can't scan the code: type the key where the password goes.
+  SpinRack is free with one server. A visitor who has one needs SpinRack Pro for a second.
+- KOReader sync doesn't take a guest code. Its catalog does.
+- The codes are beside the library, not in a backup of it. Going back to LCS 1.3.0 or
+  older ends them all.
+
+From a terminal (collections and their numbers are in `GET /collections`):
+
+```sh
+curl -u x:PASSWORD -d '{"collection_id": 1}' http://localhost:8081/lending  # a guest code
+curl -u x:PASSWORD http://localhost:8081/lending                            # what is lent, until when
+curl -u x:PASSWORD -X DELETE http://localhost:8081/lending/ID               # end it now
+```
+
+### A key for each device
+
+In the Mac app each scan code holds a new key instead of your password. The first
+device that uses it owns it, and it lets that device do what the password does.
+Lost an iPad? Remove it in LCS: it is out at once, and the others notice nothing.
+Changing the password doesn't touch devices with a key, and devices that were
+connected with the password go on working with that.
+
+With Docker, or the program itself, open LCS's page (`http://<server>:8081`) and sign
+in. **Connect an iPad or iPhone** there has both ways:
+
+1. **Show the code**: scan it in SpinRack, under Add server. Check the address above the
+   button first: it has to be one the iPad can reach, so not `localhost`.
+2. **No camera? Use six digits**: on the iPad, open `http://<server>:8081/connect` in a
+   browser and type them. That page gives the address and a key to copy into SpinRack.
+
+The six digits aren't a password. They work once, for five minutes, and stop after five
+wrong tries, wherever those come from. Only someone who is signed in can make them, and
+LCS never writes them down. Without https the key crosses your network as readable as a
+password does, so do this at home.
+
+From a terminal:
+
+```sh
+curl -u x:PASSWORD -X POST http://localhost:8081/devices/keys           # a key, for 15 minutes
+curl -u x:PASSWORD http://localhost:8081/devices/seen                   # who has one: key_id
+curl -u x:PASSWORD -X DELETE http://localhost:8081/devices/keys/KEY_ID  # shut that one out
+```
+
+Type the key in SpinRack where the password goes. It has to be used within 15 minutes.
+
+The keys are in `device_keys.json` beside the library, as hashes. They aren't in a
+backup of the library: going back to an older copy neither shuts a device out nor lets
+a removed one in. On a new computer each device needs a new code.
+
+## What LCS keeps about reading
+
+Your reading places, sessions and statistics are in the library file, and so in its
+nightly copies. Claude and KOReader sync see them too. They come only from what a device
+saves: with **Private reading** on, SpinRack asks for the pages and saves nothing, and
+LCS has nothing to show or to copy.
+
+To send a page LCS has to know which one, so for a while there is something left:
+
+| What | How long |
+|---|---|
+| The log | Names no comic or series that was opened, only what was asked, such as `/comics/{id}/pages/3`. Versions before this one did write the ids; those lines go when the log is full. |
+| The comics sent a moment ago, in memory | 5 minutes, so that no other program changes a comic while someone reads it. |
+| A copy of a comic on a slow drive, in `reading/` | 2 hours after its last page. Its name is in there. `reading_copies_max_gb: 0` turns it off. |
+| Unpacked pages and small pictures of pages | Until the space is needed or you clear it. The names say nothing, but the pictures are there. See [Disk space](#disk-space). |
+| That a device was there, and when | A month. Not what it read. |
+| A comic that can't be opened | Its name is in the log and under "Why a comic isn't in the library", opened or not. |
+| A download from the catalog (OPDS) | The file's checksum, which LCS makes of every comic in time, so that KOReader's places find it. |
+
 ## Damaged files
 
 LCS checks its library file at each start. When it is damaged, the newest good
@@ -82,10 +172,13 @@ Both are told on the status page and in `notices` of `GET
 | `GUTTER_API_KEY` | none | Optional bearer token for scripts. |
 | `GUTTER_AUTH` | unset | `off` disables authentication. Only for a trusted private network, or with `GUTTER_LOOK_ONLY`. |
 | `GUTTER_COMICVINE_KEY` | none | ComicVine API key. Looks series up on ComicVine; see [Metadata](#metadata). |
-| `GUTTER_METRON_USER`, `GUTTER_METRON_PASS` | none | Metron account. Adds a fallback metadata source. |
+| `GUTTER_READING_LANGUAGE` | none | The language you read in, whose editions come first: `de`, `es`, `fr`, `it`, `nl`, `pl`, `pt` or `sv`. See [Metadata](#metadata). |
+| `GUTTER_METRON_TOKEN` | none | A token of your own Metron account, which fills in what ComicVine doesn't have. See [Metadata](#metadata). |
+| `GUTTER_METRON_USER`, `GUTTER_METRON_PASS` | none | The older way to use a Metron account. Metron is ending it: make a token instead. |
 | `GUTTER_WRITEBACK` | off | `true` turns on writing metadata into your files (also needs a read-write mount). `true` or `false` overrides `writeback_disabled`. |
 | `GUTTER_SCAN_INTERVAL` | `30m` | How often to rescan. `off` means manual scans only. |
 | `GUTTER_SCAN_QUIET_HOURS` | none | When no scan starts by itself, such as `01:00-07:00`. See [Quiet hours](#quiet-hours). |
+| `GUTTER_BACKUP_DIR` | none | A folder on another disk that gets the nightly copies too. See [Copies on another disk](#copies-on-another-disk). |
 | `PUID`, `PGID` | unset | Docker: the user and group LCS runs as. See [LCS in Docker](DOCKER.md#run-as-your-own-user). |
 | `TZ` | UTC | Docker: your time zone, such as `Europe/Amsterdam`. |
 
@@ -94,16 +187,38 @@ Both are told on the status page and in `notices` of `GET
 `gutter-server -mcp` answers an AI app such as Claude over standard input
 and output, reading your history from another LCS server. It changes two
 things, each only while its file is in the folder `LCS_CLAUDE_DIR`: it adds a
-series to a queue (`allow-queues`) and saves a match for a series
-(`allow-matches`). Without the files it only reads. It uses no config file or
+series to a queue (`allow-queues`), and saves a match for a series or replaces
+a wrong one (`allow-matches`). Without the files it only reads, and sees no pages. No answer is
+larger than 48,000 characters: the rest comes when the app asks for it. It is
+shown a comic page only while `allow-pages` is there: one at a
+time, as a picture that goes to the AI app's maker, and none past the page
+you are on unless you ask for it. It uses no config file or
 database and opens no port, and it ends when the app closes it. The LCS Mac
 app starts it and sets these itself; set them only to run it by hand.
 
 | Variable | Meaning |
 |---|---|
-| `LCS_READING_URL` | Address of the LCS server to read, such as `http://homelab:8080`. |
+| `LCS_READING_URL` | Address of the LCS server to read, such as `http://192.168.1.20:8081`. |
 | `LCS_READING_PASSWORD` | That server's password. |
 | `LCS_CLAUDE_DIR` | Folder it shares with the LCS Mac app. Without it nothing can be changed. |
+
+For a year of reading, other apps can ask `GET /stats/year?year=2026`: comics
+finished, pages, time, the busiest day, pages for each day, and the top series,
+writers, publishers and genres by pages. It needs the owner's password. Days are
+those of the server's own clock. `GET /stats/table` is the whole reading history
+as a spreadsheet: one page with each time something was read, one with every comic
+that was finished or begun. Hidden series are left out, and `X-Left-Out` says how
+many comics that is.
+
+A cover of your own: send a picture as the body of `PUT /comics/{id}/cover`, or of
+`PUT /library/{id}/cover/picture` for a series. `DELETE` on the same address takes
+it away. The picture is kept in the library, 700 pixels wide.
+
+Places from YACReader or ComicRack: send `library.ydb`, `ComicDb.xml` or ComicRack's
+backup zip as the body of `POST /imports/places`. The answer says what would come
+in, and `POST /imports/places/{id}` with its `id` brings that in.
+`DELETE /imports/places/{id}` undoes it. `POST /lists/read` takes a ComicRack
+reading list (`.cbl`) and says which of its comics are in the library.
 
 ## Config file keys
 
@@ -114,6 +229,7 @@ app starts it and sets these itself; set them only to run it by hand.
 | `cache_max_items` | `500` | Page cache size. |
 | `db_path` | `gutter.db` | SQLite database (`/data/gutter.db` in the container). |
 | `cover_dir` | `covers/` next to the DB | Covers and page thumbnails. LCS removes those of comics that left the library, and makes any that are missing again. |
+| `backup_dir` | unset | Same as `GUTTER_BACKUP_DIR`. |
 | `scan_interval` | `30m` | Same as `GUTTER_SCAN_INTERVAL`. |
 | `scan_quiet_hours` | unset | Same as `GUTTER_SCAN_QUIET_HOURS`. |
 | `reading_copies_max_gb` | `4` | A comic on a network drive or USB disk is copied to this disk while it is read, so it goes on when the drive drops. This is the most space the copies take; `0` turns it off. A copy goes two hours after its last page, and 5 GB always stay free. |
@@ -121,8 +237,10 @@ app starts it and sets these itself; set them only to run it by hand.
 | `scan_file_delay_ms` | `0` | Pause between files during a scan, to go easy on slow drives. At `0` a scan reads six comics at once; with a pause, one at a time. |
 | `list_all_pdfs` | `false` | `true` lists every PDF, also the ones that look like a bill or a manual. See [Scanning](#scanning). |
 | `localcv_db_path` | unset | Your ComicVine dump. See [Metadata](#metadata). |
-| `gcd_db_path` | unset | Optional Grand Comics Database dump. |
+| `gcd_db_path` | unset | The Grand Comics Database's file (SQLite). Alone, or beside your ComicVine dump. See [Metadata](#metadata). |
 | `comicvine_api_key` | unset | Same as `GUTTER_COMICVINE_KEY`. |
+| `reading_language` | unset | Same as `GUTTER_READING_LANGUAGE`. |
+| `metron_token` | unset | Same as `GUTTER_METRON_TOKEN`. |
 | `metron_user`, `metron_pass` | unset | Same as the `GUTTER_METRON_*` variables. |
 | `writeback_disabled` | `true` | `false` turns on metadata writeback (also needs a read-write mount). |
 | `writeback_originals` | `false` | `true` keeps each comic as it was before details are first written into it, in a hidden folder `.lcs-originals` in its library folder. It takes as much room as those comics. |
@@ -237,6 +355,10 @@ LCS looks at what the file really is.
 
 ## Pages
 
+On a slow network drive LCS reads the next four pages before you turn to them, and keeps
+them in memory (64 MB at most, of all comics together). It does so only once a page took
+longer than 40 ms, so a fast disk isn't asked for more than you read.
+
 Pages can be JPEG, PNG, GIF, WebP, AVIF, JPEG XL, BMP, TIFF or HEIC pictures. LCS
 sends the last four as JPEG. HEIC needs LCS on a Mac, which has a reader for it,
 and so do TIFFs in CMYK or with JPEG inside; elsewhere those pages go out as they
@@ -331,6 +453,31 @@ series is, LCS needs one of these:
   what each scan finds, and lists its guesses for you to decide. A file that is
   missing, damaged or something else is named in the log and at
   `/admin/match/data`; restart LCS once it's in its place.
+- **The Grand Comics Database alone** (`gcd_db_path`), for matching without a key or
+  a ComicVine dump. It is free for anyone with an account at
+  [comics.org](https://www.comics.org/download/), also for commercial use, as long as
+  you say where it comes from. LCS finds series by name, year and number, lists its
+  guesses for you to decide, and takes titles, dates, credits and summaries from it. It
+  has no covers, and LCS reads only its English-language comics from the US. With a
+  ComicVine key set, the key is used and this file isn't.
+
+**A Metron account beside either of them** fills the gaps. Make a free account at
+[metron.cloud](https://metron.cloud), make a token there, and set it as
+`GUTTER_METRON_TOKEN`. When LCS has nothing else to do, it asks Metron about the
+issues of your matched series that ComicVine doesn't have or says nothing about:
+title, date, summary and who made them. It only fills in what is empty, and a match
+still comes from ComicVine or your dump, so the account does nothing by itself.
+Metron allows 20 requests a minute and 5,000 a day, so this takes a while. Comic data
+from Metron is licensed under
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+
+**Editions in your language.** With `reading_language` LCS puts editions in that
+language first, and takes them when it matches by itself. It knows an edition by its
+publisher, such as Cross Cult or Panini Verlag, because ComicVine doesn't say the
+language. A series without such an edition is matched with the original, and where
+either can be meant LCS asks you. A folder or file that names a language, such as
+`Saga (French)`, or comics whose details name their publisher, go by that. Series that
+are matched already stay as they are.
 
 You can change a match, take it off or undo it at any time. A match never
 renames, moves or changes a comic file unless you turned on writing (below),
@@ -428,8 +575,27 @@ it runs, to `db-backups/gutter-nightly-<date>.db` beside `gutter.db`. Each copy
 is checked, and the last seven are kept. An empty or damaged library makes no
 copy, so it can't push the good ones out. To go back to one, restore it
 as below.
-They are on the same disk as the library: for a disk that breaks, make a backup
-somewhere else too.
+They are on the same disk as the library, and go with it when it breaks.
+
+### Copies on another disk
+
+Name a folder on another disk, and each nightly copy goes there too: `backup_dir`, or
+**Copies on another disk** in the console (`/_admin/`, Config). LCS makes a folder
+`LCS copies <id>` in it, checks each copy there, and keeps the last seven.
+
+- **The disk isn't connected?** LCS says so on its status page and tries again each
+  hour. Everything else goes on. It never makes the folder you named, so a disk that is
+  away can't fill this one.
+- **Docker:** add the folder to the container first, such as
+  `- /mnt/otherdisk/lcs:/backup`, and name `/backup`.
+- **A cloud folder** (iCloud Drive, Dropbox) works too. What you read goes to that
+  company then. Passwords and keys aren't in a copy.
+- To go back to one: stop LCS, and `-restore` it as below.
+
+Other apps: `GET /library/copies` says `dir`, `last` and, when tonight's copy isn't
+there, `problem`. `PUT` with `dir` changes it, and answers once the first copy is made.
+
+### Back up by hand
 
 To make one, also while LCS runs:
 
@@ -657,6 +823,21 @@ comics folders while it runs. It needs the key that the app started the server w
 other folders shared. For a folder that was renamed while no server ran, the app
 sets `LCS_MOVED` to `{"where it was": "where it is"}`.
 
+`next_scan_at` is when the next scan by itself is, quiet hours counted in, and null
+when LCS only scans when asked. `waits_for_power` is true when a scan is due and starts
+once this Mac is plugged in.
+
+`POST /library/refresh?folder=<path>` scans one comics folder and leaves the others
+alone. It answers 202, 404 when that isn't one of the comics folders, 503 when its
+drive is away and 409 while a scan runs. `folder_scan` in the status says how it goes:
+`path`, `running`, then `new_issues`, or `failed` or `stopped`. `whole_library` is true
+when LCS had to look at everything: a comic was gone or moved, a series has comics in
+another folder too, or nothing was scanned yet.
+
+`DELETE /library/refresh` stops the scan that runs. It answers 202, and the scan ends
+within a moment, after the series it is at; 409 when none runs. What it found stays,
+nothing is removed, and `stopped` is true until the next scan.
+
 `POST /library/{id}/refresh` scans one series: new comics in its folders and
 files that changed. It answers 202, and `series_scan` in the status says how it
 goes: `running`, then `new_issues` and `removed_issues`. `whole_library` is true
@@ -703,3 +884,10 @@ files aren't touched, and neither are reading places, matches, collections and q
 with `false` all of it is back. `GET /library/hidden` is the one list that has them.
 Annuals go with the series they are shown in. A hidden series is still scanned, and
 stays hidden when its folder gets another name.
+
+## Editing details from a device that was offline
+
+`PATCH /series/{id}/metadata` and `PATCH /comics/{id}/metadata` take `edited_at`, when
+the details were typed, in milliseconds since 1970. A field typed later somewhere else
+keeps its value, and the answer names it: `{"kept_newer": ["title"]}`. Without
+`edited_at`, as from older apps, the edit counts as typed now.

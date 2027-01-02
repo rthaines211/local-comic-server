@@ -34,6 +34,7 @@ func withVine(t *testing.T, site *testvine.Site) *Server {
 	t.Helper()
 	srv := newTestServer(t)
 	w := enrichment.NewWorker(srv.Store, site.Client(t))
+	w.Reading = func() bool { return true } // as in main.go: nothing is asked before its comics are read
 	srv.Enrichment = w
 	srv.Admin = &admin.Admin{Store: srv.Store, Vine: w}
 	w.Start()

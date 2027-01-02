@@ -16,6 +16,9 @@ type Store struct {
 	db      *sql.DB
 	aliases atomic.Pointer[map[string]string] // as read by Aliases
 	damage  atomic.Pointer[Notice]            // found by checkLibrary
+	reads   atomic.Pointer[string]            // the language of SetReads
+
+	elsewhere elsewhere // the copies on another disk
 
 	damageDay string // when it was, for KeepNightlyCopies alone
 }
@@ -520,7 +523,8 @@ func migrate(db *sql.DB) error {
 		return err
 	}
 	if _, err := db.Exec(removedSchema + looksSchema + copiesSchema + leftOutSchema + aliasesSchema + matchBeforeSchema + pageChecksSchema + firstPagesSchema +
-		movedSchema + listsSchema + unreadSchema + syncClockSchema + kosyncSchema + vineIssuesSchema + issuePickSchema + changesSchema); err != nil {
+		movedSchema + listsSchema + unreadSchema + syncClockSchema + kosyncSchema + vineIssuesSchema + issuePickSchema + changesSchema + otherAppsSchema + ownCoversSchema +
+		readerSchema + typedAtSchema); err != nil {
 		return err
 	}
 	if err := migrateAnnounced(db); err != nil {
@@ -583,6 +587,8 @@ func migrate(db *sql.DB) error {
 		"ALTER TABLE story_arcs ADD COLUMN description TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE story_arcs ADD COLUMN description_fetched_at INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE story_arcs ADD COLUMN description_version INTEGER NOT NULL DEFAULT 0",
+		// Where a user-made list is among the others.
+		"ALTER TABLE story_arcs ADD COLUMN position INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE page_flags ADD COLUMN reason TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE page_flags ADD COLUMN zoom TEXT NOT NULL DEFAULT ''",
 		// The file's size in bytes, 0 = not noted yet. With the name it tells a
@@ -646,6 +652,18 @@ func migrate(db *sql.DB) error {
 		"CREATE INDEX IF NOT EXISTS idx_series_hidden ON series(id) WHERE hidden <> 0",
 		// "any" = a series is in the list when one of its rules fits.
 		"ALTER TABLE smart_filters ADD COLUMN matching TEXT NOT NULL DEFAULT 'all'",
+		// A series the user made one with another, and the annuals that went along
+		// with it (store/shown_together.go). joined is 2 when the user had said
+		// before that the series stays by itself.
+		"ALTER TABLE series_annuals ADD COLUMN joined INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE series_annuals ADD COLUMN through_id TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE removed_annuals ADD COLUMN joined INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE removed_annuals ADD COLUMN through_id TEXT NOT NULL DEFAULT ''",
+		// The comic whose cover someone picked for the series, '' = the usual one.
+		"ALTER TABLE series ADD COLUMN chosen_cover TEXT NOT NULL DEFAULT ''",
+		"CREATE INDEX IF NOT EXISTS idx_series_chosen_cover ON series(chosen_cover) WHERE chosen_cover <> ''",
+		// When a place that is older than that was given to devices, in unix seconds.
+		"ALTER TABLE reading_progress ADD COLUMN sent_at INTEGER NOT NULL DEFAULT 0",
 	}
 	for _, stmt := range alters {
 		if err := addColumn(db, stmt, nil); err != nil {

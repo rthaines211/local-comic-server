@@ -69,8 +69,12 @@ func (s *Store) GetSettings(deviceID string) (*ReaderSettings, error) {
 		&rs.SleepWarningSec,
 	)
 	if err == sql.ErrNoRows {
-		defaults := DefaultSettings(deviceID)
-		return &defaults, nil
+		starting, err := s.StartingSettings()
+		if err != nil {
+			return nil, err
+		}
+		rs := starting.over(DefaultSettings(deviceID))
+		return &rs, nil
 	}
 	if err != nil {
 		return nil, err

@@ -25,6 +25,10 @@ type RequestLog struct {
 	pos     int
 	full    bool
 	cap     int
+
+	// Named gives what to write for a request in place of its path, which can say
+	// which comic someone read; nil for the path.
+	Named func(*http.Request) string
 }
 
 func NewRequestLog(capacity int) *RequestLog {
@@ -104,6 +108,7 @@ var statusChecks = map[string]bool{
 	"/enrichment/status":      true,
 	"/devices/seen":           true,
 	"/now":                    true,
+	"/library/events":         true,
 }
 
 // routine says that a request is a status check that went as it should. One that
@@ -121,11 +126,15 @@ func (rl *RequestLog) Middleware(next http.Handler) http.Handler {
 			return
 		}
 		dur := time.Since(start)
-		reqLogger.Printf("%s %s %d %s", r.Method, r.URL.Path, rec.status, dur.Round(time.Millisecond))
+		path := r.URL.Path
+		if rl.Named != nil {
+			path = rl.Named(r)
+		}
+		reqLogger.Printf("%s %s %d %s", r.Method, path, rec.status, dur.Round(time.Millisecond))
 		rl.Add(LogEntry{
 			Timestamp:  start,
 			Method:     r.Method,
-			Path:       r.URL.Path,
+			Path:       path,
 			StatusCode: rec.status,
 			Duration:   dur,
 			Size:       rec.size,

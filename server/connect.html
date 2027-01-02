@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Connect to LCS</title>
+<style>/*page style*/</style>
+</head>
+<body>
+<header><!--mark--><div><strong>LCS</strong><span>Local Comic Server</span></div></header>
+<main class="narrow">
+  <form id="ask" class="card" novalidate>
+    <h1>Connect to LCS</h1>
+    <p>Type the six digits that LCS shows. They stand in for the password.</p>
+    <label for="code">Six digits</label>
+    <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" autofocus>
+    <p id="said" role="alert"></p>
+    <button>Connect</button>
+  </form>
+  <section id="in" class="card" hidden>
+    <h1 tabindex="-1" id="done">You’re in. Now open SpinRack.</h1>
+    <ol>
+      <li>Add a server and choose LCS.</li>
+      <li>Type or paste the address:
+        <div class="field"><input id="address" readonly aria-label="Address"><button data-copy="address">Copy</button></div></li>
+      <li>When it asks for the password, paste this key:
+        <div class="field"><input id="key" readonly aria-label="Key"><button data-copy="key">Copy</button></div></li>
+    </ol>
+    <p>The key is for this device alone. Use it within 15 minutes.</p>
+  </section>
+</main>
+<script>
+  const $ = id => document.getElementById(id);
+  $('ask').onsubmit = async e => {
+    e.preventDefault();
+    const button = document.querySelector('#ask button');
+    button.disabled = true;
+    $('said').textContent = '';
+    try {
+      const r = await fetch('/connect', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: $('code').value }) });
+      const said = await r.json();
+      if (r.ok) {
+        $('address').value = location.origin;
+        $('key').value = said.key;
+        $('ask').hidden = true;
+        $('in').hidden = false;
+        $('done').focus();
+        return;
+      }
+      $('said').textContent = said.error;
+      $('code').select();
+    } catch (err) {
+      $('said').textContent = "LCS didn’t answer. Check that it is running, then try again.";
+    }
+    button.disabled = false;
+  };
+  // Not navigator.clipboard: browsers keep that from a plain http page.
+  for (const b of document.querySelectorAll('[data-copy]')) b.onclick = () => {
+    const from = $(b.dataset.copy);
+    from.focus();
+    from.setSelectionRange(0, from.value.length);
+    const ok = document.execCommand('copy');
+    b.textContent = ok ? 'Copied' : 'Hold to copy';
+  };
+</script>
+</body>
+</html>

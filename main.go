@@ -28,6 +28,7 @@ import (
 	"github.com/rthaines211/gutter-server/macbridge"
 	"github.com/rthaines211/gutter-server/match"
 	"github.com/rthaines211/gutter-server/mcpserver"
+	"github.com/rthaines211/gutter-server/metadata"
 	"github.com/rthaines211/gutter-server/moves"
 	"github.com/rthaines211/gutter-server/notify"
 	"github.com/rthaines211/gutter-server/push"
@@ -55,9 +56,17 @@ func main() {
 	backupPlaces := flag.Bool("backup-places", false, "with -restore: go back to the backup's reading places too, also where newer ones are known")
 	unpack := flag.String("unpack", "", "put the pages of this comic `file` in the folder that comes after it, and stop; no library is needed")
 	version := flag.Bool("version", false, "say which version this is and stop")
+	health := flag.Bool("health", false, "ask the server that runs here how it is and stop; for Docker's health check")
 	flag.Parse()
 	if *version {
 		fmt.Println(admin.Version)
+		return
+	}
+	if *health {
+		if err := askHealth(*configPath, os.Stdout); err != nil {
+			fmt.Println(err)
+			os.Exit(1)
+		}
 		return
 	}
 
@@ -160,6 +169,9 @@ func main() {
 	if err != nil {
 		stopPort(cfg.Port, err)
 	}
+	if server.InContainer() {
+		notePort(cfg.Port)
+	}
 	ready := answerStarting(listener)
 
 	// Skip directory validation — NAS may be slow/offline.
@@ -170,6 +182,7 @@ func main() {
 		stop(reasonLibrary, "failed to open database", err)
 	}
 	defer db.Close()
+	db.KeepCopiesIn(cfg.BackupDir)
 	go db.KeepNightlyCopies(cfg.DBPath)
 	if len(bookmarks)+len(offline) == 0 {
 		foldersAfterDamage(cfg, db)
@@ -212,6 +225,11 @@ func main() {
 	srv.BubblesDir = cfg.BubblesDir
 	srv.Password, srv.APIKey, srv.AuthOff = cfg.Password, cfg.APIKey, cfg.AuthOff
 	srv.GuestPassword, srv.LookOnly = cfg.GuestPassword, cfg.LookOnly
+	if !cfg.AuthOff {
+		if err := srv.UseDeviceKeys(filepath.Join(filepath.Dir(cfg.DBPath), "device_keys.json")); err != nil {
+			log.Printf("WARNING: devices with a key of their own can't connect until this is put right: %v", err)
+		}
+	}
 
 	// One shared client so enrichment and live matching draw on the same
 	// hourly budgets — two limiters would overrun ComicVine's real limit.
@@ -226,6 +244,17 @@ func main() {
 		log.Printf("enrichment: on (cache: %s)", enrichCacheDir)
 	} else {
 		log.Printf("enrichment: disabled (no GUTTER_COMICVINE_KEY / comicvine_api_key)")
+	}
+
+	if code := strings.ToLower(strings.TrimSpace(cfg.ReadingLanguage)); code == "" || metadata.KnownLanguage(code) {
+		db.SetReads(code)
+	} else {
+		log.Printf("LCS doesn't know the reading_language %q, so it looks for the originals", cfg.ReadingLanguage)
+	}
+
+	metronClient := metronFor(cfg)
+	if metronClient != nil && srv.Enrichment != nil {
+		srv.Enrichment.Metron = metronClient
 	}
 
 	if cfg.MylarURL != "" {
@@ -250,7 +279,7 @@ func main() {
 	}
 
 	arcs := arcsync.NewCVRebuilder(db, nil)
-	data := matchingData{cfg: cfg, db: db, srv: srv, vine: cvClient, arcs: arcs}
+	data := matchingData{cfg: cfg, db: db, srv: srv, vine: cvClient, metron: metronClient, arcs: arcs}
 	defer data.close()
 	defer arcs.Stop()
 	if cvClient != nil {
@@ -259,15 +288,15 @@ func main() {
 	}
 	var matchRunner *match.Runner
 	var dataFile admin.DataFile
-	if cfg.LocalCVDBPath != "" {
+	if path := data.path(); path != "" {
 		var err error
 		matchRunner, err = data.open()
-		dataFile = admin.DataFileFrom(cfg.LocalCVDBPath, err)
+		dataFile = admin.DataFileFrom(path, err)
 		if err != nil {
-			log.Printf("match: disabled for now (opening %s: %v)", cfg.LocalCVDBPath, err)
+			log.Printf("match: disabled for now (opening %s: %v)", path, err)
 		}
 	} else {
-		log.Printf("match: disabled (localcv_db_path not set)")
+		log.Printf("match: disabled (no localcv_db_path or gcd_db_path)")
 	}
 
 	if cvClient != nil {
@@ -379,9 +408,11 @@ func main() {
 	}
 	adm.WatchDataFile(admin.DataOpener{Open: data.open, Reopen: data.reopen})
 	covers := server.StartCoverKeeper(srv, scanState.IsScanning)
+	server.KeepSwept(srv, func() []string { return db.WithAliases(cfg.Snapshot().ComicDirs) }, scanState.IsScanning)
 	var again *server.FollowUp
-	// afterLock scans the library, or only the series id. The caller has scanMu.
-	afterLock := func(id string) {
+	// afterLock scans the library, or only the series id, or only one comics
+	// folder. The caller has scanMu.
+	afterLock := func(id, folder string) {
 		log.Println("scheduled scan starting...")
 		scanned.Store(true)
 		defer func() {
@@ -395,12 +426,14 @@ func main() {
 			defer scanState.SetPipelineRunning(false)
 		}
 		var err error
-		if id == "" {
+		if id == "" && folder == "" { // one series or folder says nothing of the rest
 			ended := srv.Changes.Scanning()
 			defer func() { ended(err == nil) }()
 		}
 		if id != "" {
 			err = server.RescanSeries(cfg.Snapshot().ComicDirs, db, cfg.CoverDir, scanState, id)
+		} else if folder != "" {
+			err = server.RescanFolder(cfg.Snapshot().ComicDirs, db, cfg.CoverDir, scanState, folder)
 		} else {
 			err = server.ScanLibrary(cfg.Snapshot().ComicDirs, db, cfg.CoverDir, scanState)
 		}
@@ -408,13 +441,17 @@ func main() {
 			log.Println("scan stopped: the comics folders change")
 			return
 		}
+		if errors.Is(err, server.ErrScanStopped) {
+			log.Println("scan stopped, as asked")
+			return
+		}
 		if err != nil {
 			log.Printf("scheduled scan failed: %v", err)
 			notifier.ScanFailed(err)
 			return // a failed scan (drive gone) must not drive the pipeline
 		}
-		if left := scanState.Copying(); left > 0 || id == "" {
-			again.After(left) // one series says nothing of copies elsewhere
+		if left := scanState.Copying(); left > 0 || id == "" && folder == "" {
+			again.After(left) // one series or folder says nothing of copies elsewhere
 		}
 		log.Println("scheduled scan complete")
 		details.Wake() // before the worker looks up what's new
@@ -438,7 +475,7 @@ func main() {
 			return false
 		}
 		defer scanMu.Unlock()
-		afterLock("")
+		afterLock("", "")
 		return true
 	}
 	scanFn := func() {
@@ -463,7 +500,19 @@ func main() {
 		scanState.SetSeriesScan(admin.SeriesScan{SeriesID: id, Running: true})
 		go func() {
 			defer scanMu.Unlock()
-			afterLock(id)
+			afterLock(id, "")
+		}()
+		return true
+	}
+	srv.RescanFolder = func(folder string) bool {
+		if scanState.IsOrganizeRunning() || !scanMu.TryLock() {
+			return false
+		}
+		asked()
+		scanState.SetFolderScan(admin.FolderScan{Path: folder, Running: true})
+		go func() {
+			defer scanMu.Unlock()
+			afterLock("", folder)
 		}()
 		return true
 	}

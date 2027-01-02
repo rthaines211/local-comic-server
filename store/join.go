@@ -163,12 +163,14 @@ func (s *Store) JoinSeries(from, to, folder, name string, carry bool) error {
 		exec(`UPDATE OR IGNORE `+table+` SET series_id = ? WHERE series_id = ?`, to, from)
 		exec(`DELETE FROM `+table+` WHERE series_id = ?`, from) // to was in it already
 	}
+	exec(copySeriesReader, to, from)
 	if carry {
 		for _, table := range []string{"series_match", "series_match_before", "series_enrichment", "enrichment_state"} {
 			exec(`UPDATE OR REPLACE `+table+` SET series_id = ? WHERE series_id = ?`, to, from)
 		}
 	}
 	exec(`UPDATE series_annuals SET parent_id = ? WHERE parent_id = ? AND annual_id <> ?`, to, from, to)
+	exec(`UPDATE series_annuals SET through_id = ? WHERE through_id = ?`, to, from)
 	exec(`DELETE FROM pipeline_pending WHERE series_id = ?`, from)
 	exec(`UPDATE series SET updated_at = CURRENT_TIMESTAMP,
 		created_at = MIN(created_at, (SELECT created_at FROM series WHERE id = ?)) WHERE id = ?`, from, to)

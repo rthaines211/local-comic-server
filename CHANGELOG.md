@@ -6,6 +6,109 @@
 
 - **Look only** (`GUTTER_LOOK_ONLY=true`): show a library to strangers. Everyone can read
   and download, and nobody can change anything, not even with the full password.
+- **Find Chapters works in LCS, the Mac app.** It reads the pages with the Mac's own text
+  reader, so there is nothing to install. It also finds headings such as "Chapter Two" and
+  "Part 3", and not only a series' name with a number.
+- **See what differs between two copies of your library.** `scripts/compare-libraries.sh`
+  names every series that is in one and not in the other, and where its comics went.
+- **Names and titles without a ComicVine key.** Choose the Grand Comics Database's file,
+  free from comics.org, as the matching data, and LCS finds your series in it by name,
+  year and number. Nothing is asked online.
+- **A welcome page instead of a password box.** Someone who opens LCS's address in a
+  browser reads which app to get and how to connect it. It tells nothing of your library.
+  Sign In on it goes to the page you know.
+- **New pictures on GitHub,** of LCS itself and of SpinRack as it looks today. One moves.
+- **The Docker image has a second name,** `ghcr.io/rthaines211/lcs`. The old one,
+  `gutter-server`, stays and gets every version too, so you have nothing to change.
+- **LCS's web pages look like LCS:** the shop sign, paper by day and ink in the dark, on a
+  phone and on a wide screen. The steps to connect an iPad stand beside the scan code.
+- **A long series opens at once in other reader apps.** LCS keeps how many pages each
+  comic has, also before it has read the comic's details, so a second visit to a series
+  of 600 opens none of its files. Damaged comics aren't tried again at every visit.
+- **The server can be built for Windows,** as a first step. There is no LCS for Windows
+  to download. A library has the same ids there as on a Mac (docs/WINDOWS.md).
+- **Claude shows what LCS lets it do in plain words,** such as "Find series" and "Your
+  queues", in its list of tools.
+- **Right to left is kept with the series.** Say once that a manga reads right to left,
+  and every iPad, iPhone and Mac opens it that way, also a SpinRack you have already.
+- **Stars for a series,** one to five. They are in your backups and on every device that
+  shows them.
+- **Choose how a new device starts.** How a page fits, which way it turns and where you
+  tap: a new iPad opens its first comic the way you like. Devices you have keep their own.
+- **An old edit can't undo a newer one.** Details typed on an iPad that was offline no
+  longer replace what you typed on the Mac since. The app is told which ones were kept.
+- **The server's web page says what is going on and what to do next,** in plain words:
+  comics being read, no comics yet, a drive that isn't connected, a scan that failed. With
+  a button to scan again.
+- **Reading lists keep their order** among each other on every device that sends it.
+- **Lend one collection for a week.** Pick a collection and LCS makes a guest code for it.
+  A visitor scans it in the SpinRack they already have and sees those comics and nothing
+  else. After seven days it ends by itself, and you can end it sooner. What they read stays
+  on their own device, and your places don't show.
+- **Connect an iPad from LCS's own web page.** Sign in, press Show the code, and scan it
+  in SpinRack: nothing to type. For Docker and NAS boxes, where there is no LCS window.
+- **No camera? Use six digits.** LCS shows them for five minutes. Type them on the other
+  device's `/connect` page and it gets a key of its own. They work once.
+- **Nightly copies on another disk.** LCS copies your library each night, and now also to
+  a folder you choose: a second disk, a NAS or a cloud folder. When the disk isn't
+  there LCS says so, and everything else goes on.
+- **Less waiting on a slow network drive.** Once a page was slow, LCS gets the next four
+  ready before you turn to them. In a test with a slow drive a page came in 34 ms instead
+  of 128.
+- **KOReader's setup is written down step by step,** and tried with the real KOReader for
+  desktop: the catalog, downloads, page streaming, and your place going both ways
+  (docs/OPDS-KOREADER.md).
+- **Reading privately leaves no name in LCS's log.** The log said which comic each page
+  came from, also with Private reading on in SpinRack. Now it says only that a page was
+  asked for. Lines an older version wrote go when the log is full. All that is left, and
+  for how long: "What LCS keeps about reading" in docs/CONFIG.md.
+- **Claude can look at a comic page with you, if you let it.** Ask about the page that is
+  open on your iPad, and Claude sees that page. It is off until you turn on "Let Claude
+  see comic pages" in LCS, because each page you ask about is sent to Anthropic, the
+  company that makes Claude. Claude doesn't get a page past the one you're on, unless
+  you say you want to see it.
+- **Ask Claude how your comic year was.** It tells you the comics you finished, the
+  pages, the time, your busiest day and what you read most, for this year or any other.
+  The same numbers are at `/stats/year` for other apps. The question is ready-made in
+  Claude's menu.
+- **Claude can put a wrong match right.** It sees what a series is matched to, may pick
+  any of the choices LCS offers, and can replace a match after your yes. Two series of
+  the same name and year are told apart.
+- **Claude goes on working when you change LCS's port or password,** without opening
+  it again.
+- **Large libraries fit in Claude.** Answers that grew with the library come in parts
+  now, and every series that waits for a match can be reached.
+- **Each iPad and iPhone gets a key of its own** when it scans the code. A lost one can
+  be removed: it is out at once, and nobody else has to type a new password. Devices
+  that are connected already go on working as they are.
+- **Devices can hear of new comics the moment a scan finds them** (`/library/events`),
+  for reader apps that ask for it. SpinRack doesn't yet.
+- **A free Metron account fills in what ComicVine doesn't have.** With a ComicVine key
+  and your own account at metron.cloud, an issue that ComicVine lacks, or says nothing
+  about, gets its title, date, summary and creators from there (`metron_token`). It
+  never changes a detail that is there already.
+- **Editions in your language first.** Choose German, French, Spanish, Italian, Polish,
+  Portuguese, Dutch or Swedish (`reading_language`), and LCS looks for editions in it
+  before the originals, also when it matches by itself. Where only the original is
+  known, you get that. What is matched already stays.
+- **A book made of several issues has a chapter for each,** when its pages are named
+  after them (`Saga 001-01.jpg`, `Saga 002-01.jpg`) and not only when they are in
+  folders.
+- **Issues newer than your matching data file get their title and date,** from
+  ComicVine. LCS knew which issues they were and left them blank.
+- **What LCS tells you through Claude is plainer.** It says when LCS isn't running on
+  this Mac, and where in LCS's Settings to put something right.
+- **Two folders that are one series can be shown as one.** Pick the other series and
+  its comics are listed together, in order, in LCS, SpinRack and every other app. No
+  file is moved and each comic keeps its reading place, so taking them apart later gives
+  back exactly what you had.
+- **Choose the cover of a series** from any of its comics. It stays after a scan, wins
+  over the picture in the folder, and shows on every device after the next sync.
+- **Stop a scan.** What it found stays, and nothing leaves the library because of it.
+  The next scan goes on from there.
+- **Scan one comics folder** instead of all of them. LCS still looks at everything when
+  a comic is gone or was moved, because only that shows where it went.
+- **LCS says when the next scan is,** with quiet hours counted in.
 - **Change many series at once.** One publisher, writer, artist or set of genres for all
   the series you picked, in one step, with Undo. Your comic files aren't written.
 - **The last fifty changes to matches and details, each with Undo**: what it was, what
@@ -16,6 +119,21 @@
   and editor. What you type stays after a scan and a new match.
 - **Characters and teams that a comic names itself** are shown, not only those of a
   matching data file.
+- A comic that got its details written just before LCS was stopped keeps its place, also
+  when another comic of exactly its old size came in meanwhile.
+  That also goes for a series of one comic.
+- **Give a comic or a series a cover of your own,** from any picture. Every iPad and
+  other app gets it, it is in the backups, and taking it away brings the usual cover
+  back. The comic's file never changes.
+- **Coming from YACReader or ComicRack? Bring your reading places.** LCS reads
+  YACReader's library or ComicRack's database, shows what it would mark as read or
+  begun, and does so after your yes. A newer place in LCS always stays, comics it can't
+  place are listed, and the whole step can be undone. The other app's library and your
+  comics aren't touched.
+- **Open a ComicRack reading list** (.cbl) and see which of its comics you have.
+- **Your whole reading history as a table** (`/stats/table`) that opens in Numbers and
+  Excel: each time you read, with the day, the pages and the minutes, and every comic
+  you finished or began. Comics that left the library are in it too.
 - **Your library as a table** (`/library/table`) that opens in Numbers and Excel.
 - **"Matched 40 of 130"** while LCS matches a library, and a list of the series you set
   aside, to take one back.
@@ -584,6 +702,20 @@
 
 ### Fixed
 
+- **A folder called "New" goes by its comics, also when they change.** When its
+  comics got their series' name at the very moment LCS was asking ComicVine, LCS
+  could still match the folder to a series called "New".
+- **Docker no longer calls a working server broken** when it has another port than 8081
+  in `config.yaml`. Its health check now asks on the port the server really has.
+- **The Homebrew and CasaOS listings are at 0.2.0.** They were still at 0.1.0.
+- **Half-written copies of comics no longer stay behind** in your comics folders, hidden
+  and taking space, when LCS was stopped while it wrote details into a comic. LCS
+  deletes only a file it made itself, a day old, when every page in it is in the comic
+  beside it too. Any other stays.
+- **The database inside LCS is a newer one** (SQLite 3.55). Old
+  libraries open as they are, and an LCS with the one before can still read them.
+- **A series was listed twice** when one comics folder has a shortcut into another one,
+  and that one was offline or not being scanned.
 - **A series that can't be looked up waits in the Inbox and says why.** After five
   errors it counted as still being looked up for good. LCS also tries it again at
   every start and every few weeks (`reason` in `GET /review`).

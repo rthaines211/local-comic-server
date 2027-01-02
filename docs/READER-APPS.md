@@ -27,6 +27,18 @@ Authorization: Basic base64("anyname:the password")
 - **429** means too many wrong ones. Wait as many seconds as `Retry-After` says.
 - With a guest password comics can be read, and any change answers **405**. Keep a
   guest's reading places on the device.
+- The password can be a key for one device, which starts with `lcs-`. LCS's scan code
+  holds one. Nothing is different for your app, but that a **401** can also mean that
+  the owner removed this device: ask for a new code or the password.
+- A key can also be a guest code: it opens one collection for a week. Your app needs
+  nothing for it. The lists hold only what was lent, anything else answers **404** or
+  **403**, changes answer **405**, and after the week everything answers **401**.
+- `connect_code` among the `capabilities` below means that the owner can show six digits
+  instead. `POST /connect` with `{"code": "123456"}` and no password gives
+  `{"key": "lcs-…"}`, once: keep that as the password. **403** says why not, and how
+  many tries are left.
+- Send `X-Device-ID` (one you make up once and keep) and `X-Device-Name`. The owner
+  then sees which device it is. A key works for the first device that uses it.
 - The password isn't encrypted on `http://`. Don't try `http://` by yourself when
   someone typed `https://`.
 
@@ -111,6 +123,9 @@ Good to know:
   renamed.
 - `number` is text too: there is a "½" and a "1.MU".
 - An annual has `"annual": true` and its number in `annual_number`.
+- A series that someone joined with another is listed as one, with the comics of both in
+  order. `joined` names the series that are shown inside it, and such a comic has
+  `joined_series_id`. Places and links go by the comic's own id, as always.
 - Pass over what you don't know. New versions add to these answers.
 
 ## 3. Show covers and pages
@@ -212,6 +227,31 @@ DELETE /reading/batch
 { "comic_ids": ["U2FnYS9TYWdhIDAwMi5jYno"], "read_at": 1767200009000 }
 ```
 
+### Right to left, and stars
+
+What the reader chose for a series. Send only what was changed, with when in `at`. The
+answer is what holds now, also when something newer was there already.
+
+```http
+PUT /library/saga/reading
+{ "direction": "rtl", "stars": 4, "at": 1767200000000 }
+```
+```json
+{ "series_id": "saga", "direction": "rtl", "stars": 4 }
+```
+
+- `direction` is `rtl`, `ltr` or empty for the comic's own. A comic's
+  `/comics/{id}/info` has it in `reading_direction`, so reading it there is enough.
+- `stars` is 1 to 5, and 0 takes them away.
+- One comic: `PUT /ratings/{comic id}` with `{"stars": 4, "rated_at": ...}`. **409** means
+  that a newer one is there.
+- `GET /sync?with=reading` has both, in `series_reading` and `ratings`, as far as they
+  changed since. Asking for the first time beside a copy you have already? Add
+  `reading_since=0`.
+
+What a new device starts with is at `GET /settings/starting`, and `GET /settings` gives
+it by itself to a device that LCS hasn't seen before.
+
 ## 5. Keep a copy of the library
 
 For an app that works offline. The first time, `since` is 0 and everything comes.
@@ -238,6 +278,24 @@ GET /sync?since=0
    `since=0`.
 
 Send the places you saved offline before you ask.
+
+### Hear of new comics at once
+
+`GET /library/events` stays open and says each time the library changed, within a
+few seconds (server-sent events). Use it while your app is on screen, when
+`/healthz` has `library_events` among its `capabilities`.
+
+```
+event: library
+data: {"version":"1798761600-212"}
+```
+
+- One line comes as soon as you connect. Keep the `version` and sync when the next
+  one is another. Coming back after a while is no different.
+- What changed isn't in it: ask `/sync`. Reading places aren't told of.
+- A line that starts with `:` comes every 20 seconds and says nothing. Without any
+  for a minute, connect again: after 1 second, then 2, 4 and so on up to a minute.
+- **404** means an older LCS. Don't ask again until the app is opened anew.
 
 ## When something is wrong
 

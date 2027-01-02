@@ -1,10 +1,10 @@
 class GutterServer < Formula
   desc "LCS: Local Comic Server, a self-hosted server for the SpinRack reader"
-  homepage "https://github.com/rthaines211/gutter-server"
-  url "https://github.com/rthaines211/gutter-server/archive/refs/tags/v0.1.0.tar.gz"
-  sha256 "8683299b4bd9ed8cdaaa82458568a41348840b93d17b294395ccef08864f7d11"
+  homepage "https://github.com/rthaines211/local-comic-server"
+  url "https://github.com/rthaines211/local-comic-server/archive/refs/tags/v0.2.0.tar.gz"
+  sha256 "056e5e65270831406f5203b173efd616bf5a773018ae849c9999551bb78fd7ab"
   license "AGPL-3.0-only"
-  head "https://github.com/rthaines211/gutter-server.git", branch: "main"
+  head "https://github.com/rthaines211/local-comic-server.git", branch: "main"
 
   livecheck do
     url :stable
@@ -46,11 +46,6 @@ class GutterServer < Formula
     pkgshare.install "config.example.yaml"
   end
 
-  post_install_steps do
-    mkdir_p "gutter-server", base: :var
-    mkdir_p "log", base: :var
-  end
-
   def caveats
     <<~EOS
       Before starting the service, edit #{etc}/gutter-server.yaml:
@@ -60,7 +55,7 @@ class GutterServer < Formula
       Then open http://localhost:8081 and add http://<this Mac>:8081 in SpinRack.
       Every config key is listed in #{opt_pkgshare}/config.example.yaml.
 
-      Chapter detection reads page text with tesseract: brew install tesseract
+      On Linux, finding chapters reads pages with tesseract: brew install tesseract
     EOS
   end
 
@@ -90,7 +85,7 @@ class GutterServer < Formula
     with_test_process(bin/"gutter-server", "-config", testpath/"config.yaml") do
       output = shell_output("curl --silent --retry 10 --retry-connrefused http://127.0.0.1:#{port}/healthz")
       assert_match "ok", output
-      assert_equal "401", shell_output("curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:#{port}/library")
+      assert_match "401 Unauthorized", shell_output("curl -si http://127.0.0.1:#{port}/library")
       assert_match version.to_s, shell_output("curl -s -u x:brewtest http://127.0.0.1:#{port}/")
     end
   end

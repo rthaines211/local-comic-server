@@ -292,7 +292,8 @@ func TestApplyResolvesMetronMatches(t *testing.T) {
 		}
 	}))
 	t.Cleanup(srv.Close)
-	mc := metron.New("u", "p", t.TempDir())
+	mc := metron.New(metron.Login{User: "u", Pass: "p"}, t.TempDir())
+	mc.NoPause()
 	mc.BaseURL = srv.URL
 
 	cv := newCVFixture(t, "00000000000000000000000000000003") // dump knows nothing

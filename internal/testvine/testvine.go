@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/rthaines211/gutter-server/comicvine"
@@ -20,6 +21,7 @@ import (
 // the words come before others is a guess, and so are that accents don't matter
 // and that it looks in the other names of a volume.
 type Site struct {
+	mu     sync.Mutex // it is asked while a test still adds to it
 	Vols   []comicvine.Volume
 	Asked  []string                    // the searches
 	Issues map[int][]comicvine.Issue   // by volume
@@ -31,6 +33,8 @@ type Site struct {
 
 // Add makes a volume and returns its id.
 func (s *Site) Add(name string, year, issues int, publisher string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	id := len(s.Vols) + 1
 	s.Vols = append(s.Vols, comicvine.Volume{ID: id, Name: name, StartYear: year, CountOfIssues: issues, Publisher: publisher})
 	return id
@@ -61,6 +65,8 @@ const notFound = `{"error":"Object Not Found","status_code":101,"results":[]}`
 
 // AddIssues gives a volume issues 1 to n.
 func (s *Site) AddIssues(volume, n int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.Issues == nil {
 		s.Issues = map[int][]comicvine.Issue{}
 	}
@@ -68,6 +74,16 @@ func (s *Site) AddIssues(volume, n int) {
 		s.Issues[volume] = append(s.Issues[volume], comicvine.Issue{ID: volume*1000 + i, Number: strconv.Itoa(i),
 			Title: fmt.Sprintf("Part %d", i), CoverDate: "2012-05-01"})
 	}
+}
+
+// SetIssues gives a volume these issues.
+func (s *Site) SetIssues(volume int, issues ...comicvine.Issue) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.Issues == nil {
+		s.Issues = map[int][]comicvine.Issue{}
+	}
+	s.Issues[volume] = issues
 }
 
 // Client is a ComicVine client that asks the site.
@@ -83,6 +99,8 @@ func (s *Site) Client(t *testing.T) *comicvine.Client {
 
 func (s *Site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.Down {
 		http.Error(w, "down", http.StatusServiceUnavailable)
 		return

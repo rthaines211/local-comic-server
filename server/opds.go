@@ -93,7 +93,7 @@ func (s *Server) HandleOPDSRoot(w http.ResponseWriter, r *http.Request) {
 		nav("urn:gutter:recent", "Recently added", "Newest series in the library", "/opds/recent", opds.TypeNavigation, opds.RelSortNew),
 		nav("urn:gutter:series", "All series", "Every series, A to Z", "/opds/series", opds.TypeNavigation, opds.RelSubsection),
 	)
-	shelves, err := s.opdsShelves()
+	shelves, err := s.opdsShelves(r)
 	if err != nil {
 		writeInternalError(w, err)
 		return
@@ -145,12 +145,13 @@ func opdsPaged(r *http.Request, id, title, path, up, typ string, total int) (f o
 }
 
 // opdsAllSeries is every series as the Library shows it, what a match or
-// someone's own typing says included.
-func (s *Server) opdsAllSeries() ([]store.Series, error) {
+// someone's own typing says included, or those that are lent to who asks.
+func (s *Server) opdsAllSeries(r *http.Request) ([]store.Series, error) {
 	all, err := s.Store.ListShownSeries()
 	if err != nil {
 		return nil, err
 	}
+	all = lentTo(r).only(all)
 	extras := s.enrichmentExtras()
 	for i, sr := range all {
 		if e, ok := extras[sr.ID]; ok {
@@ -203,7 +204,7 @@ func opdsSeriesEntry(r *http.Request, sr store.Series) opds.Entry {
 
 // HandleOPDSSeriesList serves every series, paged.
 func (s *Server) HandleOPDSSeriesList(w http.ResponseWriter, r *http.Request) {
-	all, err := s.opdsAllSeries()
+	all, err := s.opdsAllSeries(r)
 	if err != nil {
 		writeInternalError(w, err)
 		return
@@ -223,7 +224,7 @@ func latestSeriesUpdate(list []store.Series) time.Time {
 
 // HandleOPDSRecent serves the newest series by add date.
 func (s *Server) HandleOPDSRecent(w http.ResponseWriter, r *http.Request) {
-	all, err := s.opdsAllSeries()
+	all, err := s.opdsAllSeries(r)
 	if err != nil {
 		writeInternalError(w, err)
 		return
@@ -254,12 +255,12 @@ func (s *Server) HandleOPDSRecent(w http.ResponseWriter, r *http.Request) {
 // feeds and of comics apart, and some apps show only one kind.
 func (s *Server) HandleOPDSSearch(w http.ResponseWriter, r *http.Request) {
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
-	all, err := s.opdsAllSeries()
+	all, err := s.opdsAllSeries(r)
 	if err != nil {
 		writeInternalError(w, err)
 		return
 	}
-	issues, err := s.opdsFindIssues(q)
+	issues, err := s.opdsFindIssues(r, q)
 	if err != nil {
 		writeInternalError(w, err)
 		return
@@ -288,7 +289,7 @@ func (s *Server) HandleOPDSSearch(w http.ResponseWriter, r *http.Request) {
 // HandleOPDSSearchIssues matches single issues.
 func (s *Server) HandleOPDSSearchIssues(w http.ResponseWriter, r *http.Request) {
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
-	issues, err := s.opdsFindIssues(q)
+	issues, err := s.opdsFindIssues(r, q)
 	if err != nil {
 		writeInternalError(w, err)
 		return
@@ -299,7 +300,7 @@ func (s *Server) HandleOPDSSearchIssues(w http.ResponseWriter, r *http.Request) 
 
 // opdsFindIssues is the comics that match q ("batman 12", "batman #12"), those
 // with that very number first: 12 is also in 112 and in 2012.
-func (s *Server) opdsFindIssues(q string) ([]string, error) {
+func (s *Server) opdsFindIssues(r *http.Request, q string) ([]string, error) {
 	words := strings.Fields(q)
 	numbers := map[string]bool{}
 	for i, w := range words {
@@ -314,7 +315,11 @@ func (s *Server) opdsFindIssues(q string) ([]string, error) {
 		return nil, err
 	}
 	var exact, rest []string
+	l := lentTo(r)
 	for _, h := range hits {
+		if !l.shows(h.SeriesID) {
+			continue
+		}
 		if h.Number != "" && numbers[plainNumber(h.Number)] {
 			exact = append(exact, h.ID)
 		} else {
@@ -593,8 +598,22 @@ func (s *Server) opdsPageCountKey(id string) string {
 	return fmt.Sprintf("opds:pages:%s:%d:%d", id, f.Size, f.MTime)
 }
 
+// keepPageCount has a comic counted once, and not at every visit. What a scan
+// noted of the file is in the library; the cache is for a file it didn't see.
+func (s *Server) keepPageCount(id, path string, n int) {
+	if n <= 0 {
+		return
+	}
+	if err := s.Store.NotePages(id, n, statStamp(path)); err != nil {
+		log.Printf("noting the pages of %s: %v", path, err)
+	}
+	if s.Cache != nil {
+		s.Cache.Set(s.opdsPageCountKey(id), n)
+	}
+}
+
 // opdsPageCount returns an issue's page count without slow work: the one kept
-// since the scan, a cached one, then (not for CBR) opening the file, which reads
+// in the library, a cached one, then (not for CBR) opening the file, which reads
 // just its index, then the reader's own total from reading progress. CBR, CB7
 // and CBT counts aren't computed here because opening one may extract the whole
 // archive; before the scan has counted those, they get a PSE link once they've
@@ -614,6 +633,9 @@ func (s *Server) opdsPageCount(id, filename string, p *store.Progress) int {
 	if p != nil {
 		total = p.TotalPages
 	}
+	if problem, n := s.Store.FileProblem(id); problem != "" { // it was opened, and is still the same file
+		return cmp.Or(n, total)
+	}
 	abs, err := s.resolveComicPath(id)
 	if err != nil {
 		return total
@@ -627,9 +649,7 @@ func (s *Server) opdsPageCount(id, filename string, p *store.Progress) int {
 	}
 	n := zr.PageCount()
 	zr.Close()
-	if s.Cache != nil && n > 0 {
-		s.Cache.Set(s.opdsPageCountKey(id), n)
-	}
+	s.keepPageCount(id, abs, n)
 	return n
 }
 

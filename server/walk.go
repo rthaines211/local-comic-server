@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/rthaines211/gutter-server/store"
 )
@@ -70,6 +71,18 @@ func leftOutBy(root, path string) string {
 }
 
 func isLink(m fs.FileMode) bool { return m&fs.ModeSymlink != 0 }
+
+// rootsReally has where each library folder really was when a scan last read it.
+var rootsReally sync.Map
+
+// wasAt is where root really is, for one that isn't read now. It isn't asked:
+// a drive that went away can make whoever asks wait.
+func wasAt(root string) string {
+	if at, ok := rootsReally.Load(root); ok {
+		return at.(string)
+	}
+	return root
+}
 
 // libraryWalk goes through the folders of a library. A folder that is a link is
 // followed too, as if its contents were there, with two limits that also end

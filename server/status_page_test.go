@@ -1,12 +1,17 @@
 package server
 
 import (
+	"context"
+	"errors"
+	"io/fs"
 	"net"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
 	"github.com/rthaines211/gutter-server/server/admin"
+	"github.com/rthaines211/gutter-server/store"
 )
 
 func statusBody(t *testing.T, srv *Server, target string) string {
@@ -29,7 +34,7 @@ func TestStatusPageScanning(t *testing.T) {
 	}
 	srv.Admin = &admin.Admin{ScanState: ss}
 	body := statusBody(t, srv, "/")
-	for _, want := range []string{"Scanning", "120", "583"} {
+	for _, want := range []string{"LCS is reading your comics", "120 of 583 series so far.", `max="583" value="120"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body missing %q", want)
 		}
@@ -43,16 +48,8 @@ func TestStatusPageReady(t *testing.T) {
 		srv.Store.DB().Exec(`INSERT INTO series(id,name,folder_path) VALUES(?,?,?)`, id, id, id)
 	}
 	body := statusBody(t, srv, "/")
-	if !strings.Contains(body, "Ready") || !strings.Contains(body, "3 series") {
-		t.Errorf("want Ready and 3 series, got %s", body)
-	}
-}
-
-func TestStatusPageProviders(t *testing.T) {
-	srv := newTestServer(t)
-	srv.Admin = &admin.Admin{ScanState: admin.NewScanState()}
-	if body := statusBody(t, srv, "/"); !strings.Contains(body, "Matching: off") {
-		t.Error("want Matching: off")
+	if !strings.Contains(body, "Your comics are ready") || !strings.Contains(body, "3 series") || strings.Contains(body, "Scan Again<") {
+		t.Errorf("want ready and 3 series, got %s", body)
 	}
 }
 
@@ -71,12 +68,15 @@ func TestStatusPageEmptyLibraryExplainsLayout(t *testing.T) {
 	srv := newTestServer(t)
 	srv.Admin = &admin.Admin{ScanState: admin.NewScanState()}
 	srv.ComicDirs = []string{"/comics", "/<b>x"}
+	was := readFolder
+	readFolder = func(string) ([]os.DirEntry, error) { return nil, nil }
+	defer func() { readFolder = was }()
 	body := statusBody(t, srv, "/")
-	if !strings.Contains(body, "No series found in /comics, /&lt;b&gt;x.") ||
-		!strings.Contains(body, "one folder per series with CBZ, CBR, PDF or comic ePUB files inside") {
+	if !strings.Contains(body, "LCS looked in /comics, /&lt;b&gt;x. It lists CBZ, CBR, PDF and comic ePUB files.") ||
+		!strings.Contains(body, "Scan Again</button>") {
 		t.Errorf("want empty-library hint with escaped dirs, got %s", body)
 	}
-	if strings.Contains(body, "Ready") {
+	if strings.Contains(body, "are ready") {
 		t.Error("empty library must not say Ready")
 	}
 }
@@ -87,10 +87,10 @@ func TestStatusPageScanningBeforeTotal(t *testing.T) {
 	ss.StartScan()
 	srv.Admin = &admin.Admin{ScanState: ss}
 	body := statusBody(t, srv, "/")
-	if !strings.Contains(body, `<p id="scan">Scanning…</p>`) || strings.Contains(body, "0 of 0") {
-		t.Errorf("want bare Scanning… while total is 0, got %s", body)
+	if !strings.Contains(body, `<p id="scan">It has just begun.</p>`) || strings.Contains(body, "0 of 0") {
+		t.Errorf("want no counts while total is 0, got %s", body)
 	}
-	if !strings.Contains(body, "s.total ?") {
+	if !strings.Contains(body, "!s.total") {
 		t.Error("poller must also skip counts while total is 0")
 	}
 }
@@ -182,5 +182,82 @@ func TestStatusPageLinksToItsCode(t *testing.T) {
 	admin.Commit = "" // a test program knows no commit
 	if body := statusBody(t, srv, "/"); !strings.Contains(body, `<a href="https://github.com/rthaines211/local-comic-server">Its code</a>`) {
 		t.Errorf("no link at all: %s", body)
+	}
+}
+
+// Each state says what is so and one thing to do next.
+func TestStatusPageSaysWhatToDoNext(t *testing.T) {
+	was, wasContainer := readFolder, inContainer
+	defer func() { readFolder, inContainer = was, wasContainer }()
+	inContainer = func() bool { return false }
+	folder := map[string]error{}
+	readFolder = func(dir string) ([]os.DirEntry, error) { return nil, folder[dir] }
+
+	srv := newTestServer(t)
+	ss := admin.NewScanState()
+	srv.Admin = &admin.Admin{ScanState: ss}
+	srv.ComicDirs = []string{"/a", "/b"}
+	srv.Store.DB().Exec(`INSERT INTO series(id,name,folder_path) VALUES('x','X','/a/X')`)
+	check := func(what string, want []string, not ...string) {
+		t.Helper()
+		body := statusBody(t, srv, "/")
+		for _, w := range want {
+			if !strings.Contains(body, w) {
+				t.Errorf("%s: no %q", what, w)
+			}
+		}
+		for _, n := range append(not, "Matching", "<no value>") {
+			if strings.Contains(body, n) {
+				t.Errorf("%s: has %q", what, n)
+			}
+		}
+		if strings.Count(body, `<section class="now`) != strings.Count(body, "Next:</strong>") {
+			t.Errorf("%s: not one next step for each", what)
+		}
+	}
+	check("ready", []string{"Your comics are ready", "1 series.", "Connect your iPad or iPhone below."}, "right now")
+
+	folder["/b"] = fs.ErrNotExist
+	check("gone", []string{"A comics folder isn", "/b is on a drive", "Connect that drive or share, then press Scan Again."}, "are ready", "/a is on")
+	inContainer = func() bool { return true }
+	check("gone in Docker", []string{"computer that runs Docker"})
+	inContainer = func() bool { return false }
+
+	folder["/b"] = fs.ErrPermission
+	check("not allowed", []string{"LCS couldn&#39;t read a folder", "/b was left out", "ermission"}, "are ready")
+	delete(folder, "/b")
+
+	declareOffline(t, "/b")
+	check("offline", []string{"/b is on a drive"}, "are ready")
+	store.SetOfflineRoots(nil)
+
+	ss.AddSkipped(skippedFolder("/a/Y", errors.New("input/output error")))
+	check("skipped", []string{"/a/Y was left out", "Scan Again"})
+
+	ss.StartScan() // and forgets what the last one skipped
+	ss.FailScan(scanFailure(&rootError{"/b", fs.ErrNotExist}))
+	folder["/b"] = fs.ErrNotExist
+	check("failed", []string{"LCS couldn&#39;t finish looking through your comics", "LCS can&#39;t read /b.", "Press Scan Again once that is done."}, "/b is on a drive")
+	delete(folder, "/b")
+
+	srv.Admin = &admin.Admin{ScanState: admin.NewScanState()}
+	srv.ComicDirs = nil
+	check("no folder", []string{"know where your comics are", "comic_dirs"})
+	srv.AppKey = "k"
+	check("no folder in the app", []string{"then Add Folder"})
+}
+
+// A guest learns nothing of the folders and has nothing to repair.
+func TestStatusPageForAGuest(t *testing.T) {
+	srv := newTestServer(t)
+	ss := admin.NewScanState()
+	ss.AddSkipped(admin.SkippedFolder{Path: "/secret", Code: noAccess})
+	srv.Admin = &admin.Admin{ScanState: ss}
+	srv.ComicDirs = []string{"/secret"}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("GET", "/", nil)
+	srv.HandleStatusPage(rec, req.WithContext(context.WithValue(req.Context(), guestKey{}, true)))
+	if body := rec.Body.String(); strings.Contains(body, "secret") || strings.Contains(body, "Scan Again<") || !strings.Contains(body, "shared with you") {
+		t.Errorf("guest sees %s", body)
 	}
 }

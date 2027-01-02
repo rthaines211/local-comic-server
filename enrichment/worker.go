@@ -70,6 +70,10 @@ type Worker struct {
 	// is called when ComicVine said that comics are part of some.
 	FromFile func() bool
 	Stories  func()
+	// Metron, when set, fills in the issues that ComicVine says nothing about. Set it
+	// before Start.
+	Metron   MetronClient
+	gaps     gaps
 	inside   map[int]bool // the volumes lookInside asked about
 	writes   sync.Mutex   // one match is saved at a time: the worker's or a person's
 	problem  atomic.Pointer[error]
@@ -220,6 +224,9 @@ func (w *Worker) processOne() (bool, error) {
 		if did, err := w.refreshOne(now); did || err != nil {
 			return did, err
 		}
+		if did, err := w.askMetron(time.UnixMilli(now)); did || err != nil {
+			return did, err
+		}
 		if did, err := w.lookInside(); did || err != nil {
 			return did, err
 		}
@@ -235,13 +242,13 @@ func (w *Worker) processOne() (bool, error) {
 		return true, err
 	}
 
-	tags, err := w.Store.ListVineTags(state.SeriesID)
+	had, err := w.saidBy(state.SeriesID)
 	if err != nil {
 		return true, err
 	}
 	err = w.lookUp(state)
 	if err == nil {
-		err = w.readMeanwhile(state.SeriesID, tags)
+		err = w.readMeanwhile(state.SeriesID, had)
 	}
 	if comicvine.Outage(err) {
 		// It would be the same for every series, so wait instead of asking for
@@ -264,12 +271,35 @@ func (w *Worker) processOne() (bool, error) {
 	return true, err
 }
 
-// readMeanwhile looks a series up once more when its comics' numbers were read
-// while it was being looked up without them. Otherwise it waits in the Inbox:
+// said is what a series' comics say of which one it is: ComicVine's numbers, and
+// the name to look it up by, which is theirs when the folder is called "New".
+type said struct {
+	tags map[string]store.VineTag
+	name string
+}
+
+func (w *Worker) saidBy(seriesID string) (s said, err error) {
+	if s.tags, err = w.Store.ListVineTags(seriesID); err != nil {
+		return s, err
+	}
+	series, err := w.Store.GetSeries(seriesID)
+	if errors.Is(err, store.ErrNotFound) {
+		return s, nil
+	}
+	if err != nil {
+		return s, err
+	}
+	err = w.Store.NameFromFiles(series)
+	s.name = series.Name
+	return s, err
+}
+
+// readMeanwhile looks a series up once more when its comics were read while it
+// was being looked up without what they say. Otherwise it waits in the Inbox:
 // store.SaveFileDetails only takes it out if it was there already.
-func (w *Worker) readMeanwhile(seriesID string, had map[string]store.VineTag) error {
-	have, err := w.Store.ListVineTags(seriesID)
-	if err != nil || maps.Equal(had, have) {
+func (w *Worker) readMeanwhile(seriesID string, had said) error {
+	have, err := w.saidBy(seriesID)
+	if err != nil || had.name == have.name && maps.Equal(had.tags, have.tags) {
 		return err
 	}
 	return w.Store.RequeueUnsure(seriesID)
@@ -333,6 +363,12 @@ func (w *Worker) lookUp(state *store.EnrichmentState) error {
 	d, err := w.weigh(tags, decided)
 	if err != nil {
 		return err
+	}
+	// Its comics, read since, may have another name for it than a folder "New".
+	if now, err := WantedFor(w.Store, series); err != nil {
+		return err
+	} else if now.Name != want.Name {
+		return w.lookUp(state)
 	}
 	if !w.stillQueued(series.ID) {
 		return nil
@@ -427,7 +463,12 @@ func (w *Worker) areSingles(s *store.Series, want Wanted, found []comicvine.Volu
 // Inbox is looked up once more.
 const rules = 4
 
-func knownOf(w Wanted) string { return fmt.Sprintf("%d %+v", rules, w) }
+func knownOf(w Wanted) string {
+	known := fmt.Sprintf("%d %+v", rules, w)
+	// Without a language it's what older versions wrote, so that an update doesn't look
+	// up every series once more.
+	return strings.Replace(known, " Language:}", "}", 1)
+}
 
 // lookAgain looks up a series that waits in the Inbox when something is known of
 // it that wasn't at the last look: more comics, a year, a publisher. It stays in

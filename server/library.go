@@ -80,6 +80,7 @@ type IssueResponse struct {
 	Name            string  `json:"name"`
 	Number          string  `json:"number"`
 	CoverURL        string  `json:"cover_url"`
+	OwnCover        bool    `json:"own_cover,omitempty"` // a picture someone gave it
 	Status          string  `json:"status"`
 	CurrentPage     *int    `json:"current_page"`
 	TotalPages      *int    `json:"total_pages"`
@@ -114,6 +115,8 @@ type IssueResponse struct {
 	// A folder the file is in, when that isn't the series' own: another library
 	// folder, or the annuals' folder.
 	LibraryFolder string `json:"library_folder,omitempty"`
+	// The comic's own series, when someone joined that one to this.
+	JoinedSeriesID string `json:"joined_series_id,omitempty"`
 
 	// When LCS first saw the comic; empty when it was there before LCS kept
 	// track, or came with a library's first scan.
@@ -137,6 +140,7 @@ type SeriesDetailResponse struct {
 	IssueCount       int             `json:"issue_count"`
 	ReadCount        int             `json:"read_count"`
 	CoverURL         string          `json:"cover_url"`
+	OwnCover         bool            `json:"own_cover,omitempty"`
 	Writer           string          `json:"writer"`
 	Penciller        string          `json:"penciller"`
 	Publisher        string          `json:"publisher"`
@@ -322,8 +326,13 @@ func (s *Server) HandleGetSeries(w http.ResponseWriter, r *http.Request) {
 
 		Description: comicvine.StripHTML(series.Description),
 	}
+	own, _ := s.Store.SeriesWithOwnCover()
+	detail.OwnCover = own[series.ID] > 0
 	if links, err := s.Store.ListAnnualLinks(); err == nil {
 		detail.annualFields = s.annualFieldsFor(series, links)
+		if lentTo(r) != nil {
+			detail.AnnualSuggestion = nil // can name a series that isn't lent
+		}
 	}
 
 	// Overlay enrichment if available; ErrNotFound is silently ignored.
@@ -365,6 +374,9 @@ func (s *Server) HandleGetSeries(w http.ResponseWriter, r *http.Request) {
 func (s *Server) HandleSeriesCover(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 
+	if own, err := s.ownSeriesCover(id); serveOwnCover(w, r, own, err) {
+		return
+	}
 	name := store.CoverFile("series", id)
 	if s.serveSavedCover(w, r, name, "", func() {}) { // CoverKeeper sees to old ones
 		return
@@ -405,7 +417,13 @@ func (s *Server) HandleSeriesCover(w http.ResponseWriter, r *http.Request) {
 		}
 		paths = append(paths, comicPaths(series, files)...)
 	}
-	s.serveNewCover(w, r, name, absPath, "", func() (coverPicture, error) { return coverOf(series, paths) })
+	s.serveNewCover(w, r, name, absPath, "", func() (coverPicture, error) {
+		pick := ""
+		if series.ChosenCover != "" {
+			pick, _ = s.resolveComicPath(series.ChosenCover) // gone: the usual one
+		}
+		return pickedCover(series, pick, paths)
+	})
 }
 
 func (s *Server) HandleRefreshLibrary(w http.ResponseWriter, r *http.Request) {
@@ -421,6 +439,11 @@ func (s *Server) HandleRefreshLibrary(w http.ResponseWriter, r *http.Request) {
 			writeJSONError(w, http.StatusConflict, "scan already in progress")
 			return
 		}
+	}
+
+	if folder := r.URL.Query().Get("folder"); folder != "" {
+		s.refreshFolder(w, folder)
+		return
 	}
 
 	// Launch scan in background
@@ -466,6 +489,8 @@ func (s *Server) issueRows(series *store.Series) []IssueResponse {
 			progressByIssue = map[string]store.Progress{}
 		}
 
+		own, _ := s.Store.OwnCoversIn(series.ID)
+
 		issues := make([]IssueResponse, 0, len(dbIssues))
 		for _, iss := range dbIssues {
 			status := "unread"
@@ -489,7 +514,8 @@ func (s *Server) issueRows(series *store.Series) []IssueResponse {
 				ID:          iss.ID,
 				Name:        iss.Filename,
 				Number:      iss.Number,
-				CoverURL:    "/comics/" + iss.ID + "/cover",
+				CoverURL:    coverAddress(iss.ID, own),
+				OwnCover:    own[iss.ID] > 0,
 				AddedAt:     addedAt,
 				Status:      status,
 				CurrentPage: currentPage,
@@ -638,11 +664,15 @@ func (s *Server) HandleScanStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	snap := s.Admin.ScanState.Snapshot()
+	if lentTo(r) != nil {
+		writeJSON(w, lentStatus(snap))
+		return
+	}
 	if s.Store != nil {
-		if in, err := s.Store.AnnualParents(); err != nil {
+		if n, err := s.Store.TuckedAnnuals(); err != nil {
 			log.Printf("scan status: counting annuals: %v", err)
 		} else {
-			snap.TuckedAnnuals = len(in)
+			snap.TuckedAnnuals = n
 		}
 	}
 	if s.Store != nil && !isGuest(r) { // they are for who looks after the library
@@ -659,6 +689,12 @@ func (s *Server) HandleScanStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	sort.Strings(snap.LockedEPUBs)
 	snap.UnreadableComics, snap.UnreadableComicCount = s.unreadableComics(locked)
+	if s.Admin.Scheduler != nil {
+		if at := s.Admin.Scheduler.Next(); !at.IsZero() {
+			snap.NextScanAt = &at
+		}
+		snap.WaitsForPower = s.Admin.Scheduler.WaitsForPower()
+	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(snap)
 }

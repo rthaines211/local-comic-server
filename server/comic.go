@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -157,6 +158,9 @@ func (s *Server) readComicInfo(id string) (*metadata.ComicInfo, error) {
 	}
 	if len(info.Chapters) == 0 && epub == nil { // folders in an ePUB are how it's packed
 		info.Chapters = metadata.FolderChapters(pageNames)
+		if len(info.Chapters) == 0 {
+			info.Chapters = metadata.PageNameChapters(pageNames)
+		}
 	}
 	// Never the details' own count: a reader shows this many pages, and a wrong
 	// one would hide the last ones or add empty ones.
@@ -202,6 +206,15 @@ func (s *Server) HandleComicInfo(w http.ResponseWriter, r *http.Request) {
 	}
 	info = plainPeople(info)
 	if s.Store != nil {
+		// What someone chose for the series goes over what the comic says. SpinRack
+		// has asked for this since 1.2, so an iPad needs nothing new.
+		if d, err := s.Store.DirectionFor(id); err != nil {
+			log.Printf("comic info: direction of %s: %v", filepath.Base(path), err)
+		} else if d == "rtl" {
+			info.ReadingDirection = d
+		} else if d != "" {
+			info.ReadingDirection = ""
+		}
 		if typed, err := s.Store.TypedPeople(id); err == nil && len(typed) > 0 {
 			writeback.TypeInto(info, typed)
 		}
@@ -221,6 +234,9 @@ func (s *Server) HandleComicInfo(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) HandleComicPage(w http.ResponseWriter, r *http.Request) {
 	s.notePageServed() // let the tagger worker yield while the user is reading
+	if ip := net.ParseIP(clientAddr(r)); ip == nil || !ip.IsLoopback() {
+		s.lastPageAway.Store(s.lastPageServed.Load())
+	}
 	read := readsPage()
 	defer read()
 	id := r.PathValue("id")
@@ -258,18 +274,22 @@ func (s *Server) HandleComicPage(w http.ResponseWriter, r *http.Request) {
 	if keepFor(w, r, is...) {
 		return
 	}
-	pageAt := cached.pageAt
-	if sharp {
-		pageAt = pdf.SharpPageAt
+	var data []byte
+	var contentType string
+	switch {
+	case sharp:
+		data, contentType, err = wholePage(pdf.SharpPageAt(pageNum))
+	case pdf != nil: // has its own way to draw ahead
+		data, contentType, err = wholePage(cached.pageAt(pageNum))
+	default:
+		data, contentType, err = cached.page(r.Context(), pageNum)
 	}
-	rc, contentType, err := pageAt(pageNum)
 	if err != nil {
 		w.Header().Del("ETag") // only the page is to be kept
 		w.Header().Del("Cache-Control")
 		s.writeNoPage(w, cached, pageNum, err)
 		return
 	}
-	defer rc.Close()
 	// LCS asks for the page a comic would open on before anyone opens it. That
 	// is not reading yet, so nothing more is got ready.
 	ahead := r.Header.Get("Sec-Purpose") == "prefetch"
@@ -279,14 +299,10 @@ func (s *Server) HandleComicPage(w http.ResponseWriter, r *http.Request) {
 	if pdf != nil && !ahead {
 		pdf.DrawAhead(pageNum)
 	}
-	data, err := io.ReadAll(rc)
-	if err != nil {
-		w.Header().Del("ETag")
-		w.Header().Del("Cache-Control")
-		writeJSONError(w, http.StatusInternalServerError, "failed to read page")
-		return
-	}
 	read()
+	if pdf == nil && !ahead {
+		cached.readAhead()
+	}
 	if width > 0 {
 		if small := smallerPage(r.Context(), data, width); small != nil {
 			data, contentType = small, "image/jpeg"
@@ -295,8 +311,18 @@ func (s *Server) HandleComicPage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
 	if _, err := w.Write(data); err != nil {
-		log.Printf("write error serving page %d of %s: %v", pageNum, id, err)
+		log.Printf("a page wasn't sent to its end: %v", err) // not which: it may be read privately
 	}
+}
+
+// wholePage reads what PageAt gives to its end.
+func wholePage(rc io.ReadCloser, contentType string, err error) ([]byte, string, error) {
+	if err != nil {
+		return nil, "", err
+	}
+	defer rc.Close()
+	data, err := io.ReadAll(rc)
+	return data, contentType, err
 }
 
 // saveAs is the Content-Disposition for a file of this name. filename* gives any
@@ -369,6 +395,11 @@ func (s *Server) HandleDownloadComic(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) HandleComicCover(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	if s.Store != nil {
+		if own, err := s.Store.ComicCover(id); serveOwnCover(w, r, own, err) {
+			return
+		}
+	}
 	name := store.CoverFile("comic", id)
 	stamp := ""
 	absPath, now, ok := s.fileNow(id)

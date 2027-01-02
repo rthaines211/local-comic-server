@@ -364,7 +364,7 @@ func (s *Store) PlanFolderRename(root, was, now string, record []RenamedSeries) 
 			}
 		}
 		if cover := filepath.Join(root, sr.CoverPath); sr.CoverPath != "" && within(cover, was) {
-			in.Cover = rel(moved(cover))
+			in.Cover = filepath.ToSlash(rel(moved(cover)))
 		}
 		plan.Series = append(plan.Series, in)
 	}

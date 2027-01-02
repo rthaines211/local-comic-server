@@ -25,8 +25,10 @@ type Config struct {
 	ScanQuietHours  string  `yaml:"scan_quiet_hours,omitempty"`
 	CBRCacheMaxGB   float64 `yaml:"cbr_cache_max_gb,omitempty"`
 	ReadingCopiesGB float64 `yaml:"reading_copies_max_gb"`
-	ComicVineAPIKey string  `yaml:"comicvine_api_key,omitempty"`
-	LocalCVDBPath   string  `yaml:"localcv_db_path,omitempty"`
+	// BackupDir is a folder on another disk that gets the nightly copies too.
+	BackupDir       string `yaml:"backup_dir,omitempty"`
+	ComicVineAPIKey string `yaml:"comicvine_api_key,omitempty"`
+	LocalCVDBPath   string `yaml:"localcv_db_path,omitempty"`
 	// GCDDBPath is the offline Grand Comics Database dump, read-only. Unset
 	// disables the GCD fallback pass and GCD results in the console search.
 	GCDDBPath string `yaml:"gcd_db_path,omitempty"`
@@ -34,8 +36,14 @@ type Config struct {
 	ListAllPDFs     bool   `yaml:"list_all_pdfs,omitempty"`
 	ScanFileDelayMs int    `yaml:"scan_file_delay_ms,omitempty"`
 	MylarURL        string `yaml:"mylar_url,omitempty"`
-	MetronUser      string `yaml:"metron_user,omitempty"`
-	MetronPass      string `yaml:"metron_pass,omitempty"`
+	// ReadingLanguage is the language whose editions come first when LCS looks a series
+	// up, a code such as "de". Unset is for the originals.
+	ReadingLanguage string `yaml:"reading_language,omitempty"`
+	// MetronToken is for someone's own account at metron.cloud. MetronUser and
+	// MetronPass are the older way in, which Metron is ending.
+	MetronToken string `yaml:"metron_token,omitempty"`
+	MetronUser  string `yaml:"metron_user,omitempty"`
+	MetronPass  string `yaml:"metron_pass,omitempty"`
 
 	TaggerEnabled       bool   `yaml:"tagger_enabled,omitempty"`
 	TaggerQuietHours    string `yaml:"tagger_quiet_hours,omitempty"`
@@ -164,15 +172,21 @@ func Load(path string) (*Config, error) {
 	if len(cfg.ComicDirs) == 0 {
 		cfg.ComicDirs = []string{"/comics"}
 	}
+	for i, dir := range cfg.ComicDirs {
+		cfg.ComicDirs[i] = filepath.FromSlash(dir) // on Windows "C:/Comics" is C:\Comics, and a path starts with that
+	}
 	for env, field := range map[string]func(*Config) *string{
 		"GUTTER_PASSWORD":             func(c *Config) *string { return &c.Password },
 		"GUTTER_GUEST_PASSWORD":       func(c *Config) *string { return &c.GuestPassword },
 		"GUTTER_API_KEY":              func(c *Config) *string { return &c.APIKey },
 		"GUTTER_COMICVINE_KEY":        func(c *Config) *string { return &c.ComicVineAPIKey },
+		"GUTTER_READING_LANGUAGE":     func(c *Config) *string { return &c.ReadingLanguage },
+		"GUTTER_METRON_TOKEN":         func(c *Config) *string { return &c.MetronToken },
 		"GUTTER_METRON_USER":          func(c *Config) *string { return &c.MetronUser },
 		"GUTTER_METRON_PASS":          func(c *Config) *string { return &c.MetronPass },
 		"GUTTER_SCAN_INTERVAL":        func(c *Config) *string { return &c.ScanInterval },
 		"GUTTER_SCAN_QUIET_HOURS":     func(c *Config) *string { return &c.ScanQuietHours },
+		"GUTTER_BACKUP_DIR":           func(c *Config) *string { return &c.BackupDir },
 		"GUTTER_MYLAR_URL":            func(c *Config) *string { return &c.MylarURL },
 		"GUTTER_PUSH_REGISTER_SECRET": func(c *Config) *string { return &c.Push.RegisterSecret },
 	} {
@@ -288,6 +302,7 @@ func (c *Config) WritebackEnvLocked() bool {
 }
 
 func (c *Config) AddDir(dir string) error {
+	dir = filepath.FromSlash(dir)
 	c.mu.Lock()
 	for _, d := range c.ComicDirs {
 		if d == dir {
@@ -301,6 +316,7 @@ func (c *Config) AddDir(dir string) error {
 }
 
 func (c *Config) RemoveDir(dir string) error {
+	dir = filepath.FromSlash(dir)
 	c.mu.Lock()
 	if len(c.ComicDirs) <= 1 {
 		c.mu.Unlock()
@@ -340,6 +356,24 @@ func (c *Config) SetScanQuietHours(hours string) error {
 	c.mu.Lock()
 	c.ScanQuietHours = hours
 	delete(c.fileVals, "GUTTER_SCAN_QUIET_HOURS") // as SetScanInterval
+	c.mu.Unlock()
+	return c.Save()
+}
+
+// SetReadingLanguage saves the language whose editions come first; "" for the originals.
+func (c *Config) SetReadingLanguage(code string) error {
+	c.mu.Lock()
+	c.ReadingLanguage = code
+	delete(c.fileVals, "GUTTER_READING_LANGUAGE") // as SetScanInterval
+	c.mu.Unlock()
+	return c.Save()
+}
+
+// SetBackupDir saves which other folder gets the nightly copies; "" for none.
+func (c *Config) SetBackupDir(dir string) error {
+	c.mu.Lock()
+	c.BackupDir = dir
+	delete(c.fileVals, "GUTTER_BACKUP_DIR") // as SetScanInterval
 	c.mu.Unlock()
 	return c.Save()
 }

@@ -30,7 +30,7 @@ import (
 type opdsShelf struct{ name, title, about string }
 
 // opdsShelves is the shelves that have something on them.
-func (s *Server) opdsShelves() ([]opdsShelf, error) {
+func (s *Server) opdsShelves(r *http.Request) ([]opdsShelf, error) {
 	var out []opdsShelf
 	collections, err := s.Store.ListCollections()
 	if err != nil {
@@ -39,21 +39,23 @@ func (s *Server) opdsShelves() ([]opdsShelf, error) {
 	if len(collections) > 0 {
 		out = append(out, opdsShelf{"collections", "Collections", "Series you put together"})
 	}
-	queues, err := s.Store.ListQueues()
-	if err != nil {
-		return nil, err
+	if lentTo(r) == nil { // they name series that a visitor doesn't get
+		queues, err := s.Store.ListQueues()
+		if err != nil {
+			return nil, err
+		}
+		if len(queues) > 0 {
+			out = append(out, opdsShelf{"queues", "Queues", "Series you lined up to read, in order"})
+		}
+		arcs, _, err := s.opdsArcs()
+		if err != nil {
+			return nil, err
+		}
+		if len(arcs) > 0 {
+			out = append(out, opdsShelf{"arcs", "Story arcs", "Stories that run through several series, in reading order"})
+		}
 	}
-	if len(queues) > 0 {
-		out = append(out, opdsShelf{"queues", "Queues", "Series you lined up to read, in order"})
-	}
-	arcs, _, err := s.opdsArcs()
-	if err != nil {
-		return nil, err
-	}
-	if len(arcs) > 0 {
-		out = append(out, opdsShelf{"arcs", "Story arcs", "Stories that run through several series, in reading order"})
-	}
-	all, err := s.opdsAllSeries()
+	all, err := s.opdsAllSeries(r)
 	if err != nil {
 		return nil, err
 	}
@@ -96,8 +98,8 @@ func writeOPDSLists(w http.ResponseWriter, r *http.Request, sh opdsShelf, lists 
 
 // opdsSeriesOf is the series with these ids, in their order. One of annuals that
 // is shown in another series gives that one.
-func (s *Server) opdsSeriesOf(ids []string) ([]store.Series, error) {
-	all, err := s.opdsAllSeries()
+func (s *Server) opdsSeriesOf(r *http.Request, ids []string) ([]store.Series, error) {
+	all, err := s.opdsAllSeries(r)
 	if err != nil {
 		return nil, err
 	}
@@ -135,6 +137,9 @@ func (s *Server) HandleOPDSCollections(w http.ResponseWriter, r *http.Request) {
 	}
 	var lists []opdsList
 	for _, c := range list {
+		if !lentTo(r).showsCollection(c.ID) {
+			continue
+		}
 		ids, err := s.Store.ListCollectionSeriesIDs(c.ID)
 		if err != nil {
 			writeInternalError(w, err)
@@ -204,7 +209,7 @@ func (s *Server) HandleOPDSQueue(w http.ResponseWriter, r *http.Request) {
 
 // writeOPDSListed answers with the series of one list somebody made.
 func (s *Server) writeOPDSListed(w http.ResponseWriter, r *http.Request, kind, id, name string, ids []string) {
-	series, err := s.opdsSeriesOf(ids)
+	series, err := s.opdsSeriesOf(r, ids)
 	if err != nil {
 		writeInternalError(w, err)
 		return
@@ -320,7 +325,7 @@ func (s *Server) HandleOPDSYears(w http.ResponseWriter, r *http.Request) {
 // under one name. Names go in the query, because a proxy may not leave a slash
 // in a path alone.
 func (s *Server) writeOPDSBy(w http.ResponseWriter, r *http.Request, by opdsBy) {
-	all, err := s.opdsAllSeries()
+	all, err := s.opdsAllSeries(r)
 	if err != nil {
 		writeInternalError(w, err)
 		return

@@ -15,36 +15,17 @@ import (
 //go:embed status_page.html
 var statusPageHTML string
 
-var statusPageTmpl = template.Must(template.New("status").Parse(statusPageHTML))
+var statusPageTmpl = template.Must(template.New("status").Parse(webPage(statusPageHTML)))
 
 // HandleStatusPage serves GET /: version, scan progress, and the URL to
 // enter in SpinRack. Behind the global auth middleware like everything else.
 func (s *Server) HandleStatusPage(w http.ResponseWriter, r *http.Request) {
-	scheme := "http"
-	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
-		scheme = "https"
-	}
-	var snap admin.ScanSnapshot
-	match := false
-	var dirs []string
-	if s.Admin != nil {
-		dirs = s.chosenDirs()
-		if s.Admin.ScanState != nil {
-			snap = s.Admin.ScanState.Snapshot()
-		}
-		match = s.Admin.MatchesFromFile()
-	}
-	count, tucked := 0, 0
+	scheme := schemeOf(r)
 	var notices []store.Notice
-	if s.Store != nil {
-		if !isGuest(r) {
-			notices, _ = s.Store.Notices()
-		}
-		count, _ = s.Store.SeriesCount()
-		if in, err := s.Store.AnnualParents(); err == nil {
-			tucked = len(in)
-		}
+	if s.Store != nil && !isGuest(r) {
+		notices, _ = s.Store.Notices()
 	}
+	now := s.statusStates(r)
 	port := "80"
 	host := r.Host
 	if h, p, err := net.SplitHostPort(r.Host); err == nil {
@@ -60,28 +41,51 @@ func (s *Server) HandleStatusPage(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	canConnect := !s.LookOnly && (s.AuthOff || s.deviceKeys != nil && !isGuest(r) && r.Context().Value(byKey{}) == nil)
+	var collections []store.Collection // to lend, which takes a password to keep the rest shut
+	if canConnect && !s.AuthOff && s.Store != nil {
+		collections, _ = s.Store.ListCollections()
+	}
 	source, exact := admin.SourceURL()
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	statusPageTmpl.Execute(w, map[string]any{
 		"Version":    admin.Version,
 		"Source":     source,
 		"Exact":      exact,
-		"Scanning":   snap.IsScanning,
-		"Scanned":    snap.Scanned,
-		"Total":      snap.Total,
-		"Count":      count,
-		"Tucked":     tucked,
-		"Failure":    snap.LastScanError,
-		"Unreadable": snap.UnreadableFolders,
+		"Now":        now[0],
+		"More":       now[1:],
 		"Notices":    notices,
-		"Dirs":       strings.Join(dirs, ", "),
-		"Match":      match,
 		"LookOnly":   s.LookOnly,
 		"URLs":       urls,
 		"Local":      local,
 		"Container":  inContainer(),
 		"Port":       port,
+		"CanConnect": canConnect,
+		"Lend":       collections,
+		"Digits":     !s.AuthOff,
+		"First":      firstOf(urls),
 	})
+}
+
+func schemeOf(r *http.Request) string {
+	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
+		return "https"
+	}
+	return "http"
+}
+
+func hostOnly(host string) string {
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		return h
+	}
+	return host
+}
+
+func firstOf(urls []string) string {
+	if len(urls) == 0 {
+		return ""
+	}
+	return urls[0]
 }
 
 // onlyThisComputer says a host name means the computer it is typed on, so an

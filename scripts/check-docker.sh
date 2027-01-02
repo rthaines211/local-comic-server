@@ -57,14 +57,15 @@ chmod -R a+rX "$L"
 id() { printf %s "$1" | base64 | tr '+/' '-_' | tr -d '=\n'; }
 
 need=4 # series to wait for
+PORT=8081 # the server's own
 # server <name> <image> <data folder> [docker options]: starts it, waits, and sets U
 # to its address.
 server() {
 	name="$RUN-$1" image="$2" data="$3"
 	shift 3
-	docker run -d --name "$name" --label "$RUN" -e GUTTER_PASSWORD=check-pass -p 127.0.0.1::8081 \
+	docker run -d --name "$name" --label "$RUN" -e GUTTER_PASSWORD=check-pass -p "127.0.0.1::$PORT" \
 		-v "$L:/comics:ro" -v "$data:/data" "$@" "$image" >/dev/null
-	U="http://$(docker port "$name" 8081/tcp | head -1)"
+	U="http://$(docker port "$name" "$PORT/tcp" | head -1)"
 	asked=""
 	for i in $(seq 60); do
 		[ "$(code "$U/healthz")" = 200 ] && [ "$(ask "$U/library/refresh/status" | grep -c '"is_scanning":false')" = 1 ] &&
@@ -135,8 +136,24 @@ is "The library made before belongs to that user" "$(others "$W/plain")" ""
 is "The comics keep their owner" "$(owner "$L" "Rar/Rar 001.cbr")" "$(id_of=$(stat -c %u:%g "$L/Rar/Rar 001.cbr" 2>/dev/null || stat -f %u:%g "$L/Rar/Rar 001.cbr"); echo "$id_of")"
 is "The reading place is still there" "$(place)" 1
 pages "With PUID"
-if [ -n "$health" ] && docker exec "$RUN-user" sh -c "$health"; then ok "Docker's own health check"; else no "Docker's own health check"; fi
+well() { # <what> <container>: Docker's own health check says so
+	if [ -n "$health" ] && docker exec "$RUN-$2" sh -c "$health" >"$W/health" 2>&1; then ok "$1"; else no "$1: $(head -c 300 "$W/health")"; fi
+}
+well "Docker's own health check" user
 stop user
+
+# --- another port, in the settings
+mkdir "$W/port"
+echo "port: 9393" >"$W/port/config.yaml"
+chmod -R a+rwX "$W/port"
+PORT=9393
+server port "$IMAGE" "$W/port"
+well "Docker's own health check on another port" port
+# Changed while it runs: that counts from the next start, and it's well until then.
+docker exec "$RUN-port" sed -i 's/9393/9494/' /data/config.yaml
+well "Docker's own health check after the port was changed in the settings" port
+stop port
+PORT=8081
 
 # --- a new library with a user, and going back to none
 mkdir "$W/fresh"

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -42,6 +43,7 @@ func TestStopFinishesWhatIsBeingSaved(t *testing.T) {
 		}
 		s.ask("POST", "/library/refresh", "")
 		saved := make([]int, len(ids)) // the last read_at it said yes to
+		places := atomic.Int32{}
 		stop := make(chan struct{})
 		var busy sync.WaitGroup
 		for w := range 6 {
@@ -56,6 +58,9 @@ func TestStopFinishesWhatIsBeingSaved(t *testing.T) {
 					at := (round+1)*1_000_000 + n
 					code, _ := s.ask("PUT", "/reading/"+ids[i], fmt.Sprintf(`{"current_page":1,"total_pages":2,"read_at":%d}`, at))
 					if code == 200 {
+						if saved[i] == 0 {
+							places.Add(1)
+						}
 						saved[i] = at
 					} else {
 						time.Sleep(time.Millisecond)
@@ -64,6 +69,10 @@ func TestStopFinishesWhatIsBeingSaved(t *testing.T) {
 			})
 		}
 		time.Sleep(time.Duration(100+100*round) * time.Millisecond)
+		// A slow computer needs longer to save enough to lose.
+		for end := time.Now().Add(20 * time.Second); places.Load() < 10 && time.Now().Before(end); {
+			time.Sleep(time.Millisecond)
+		}
 		told := time.Now()
 		s.cmd.Process.Signal(syscall.SIGTERM)
 		select {

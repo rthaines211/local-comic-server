@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,8 +19,29 @@ var validFormats = map[string]bool{
 	"tpb": true, "hc": true, "omnibus": true,
 }
 
+// A device says when something was typed (edited_at, unix ms), because it may have
+// waited there for days. What someone typed since stays, and the answer names it:
+// {"kept_newer": ["title"]}. Without edited_at it was typed now. An answer without
+// that has no body, as always.
+
+// editedAt is that time by our clock.
+func editedAt(r *http.Request, at int64) int64 {
+	if at <= 0 {
+		return 0
+	}
+	return at + clockOff(r)
+}
+
+func answerTyped(w http.ResponseWriter, later []string) {
+	if len(later) == 0 {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	writeJSON(w, map[string]any{"kept_newer": later})
+}
+
 func (s *Server) HandlePatchComicMetadata(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
+	id := s.Store.CurrentComicID(r.PathValue("id"))
 	var req struct {
 		Title     *string `json:"title"`
 		Summary   *string `json:"summary"`
@@ -34,6 +56,8 @@ func (s *Server) HandlePatchComicMetadata(w http.ResponseWriter, r *http.Request
 		Letterer    *string `json:"letterer"`
 		CoverArtist *string `json:"cover_artist"`
 		Editor      *string `json:"editor"`
+
+		EditedAt int64 `json:"edited_at"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid body")
@@ -78,17 +102,19 @@ func (s *Server) HandlePatchComicMetadata(w http.ResponseWriter, r *http.Request
 		Penciller: req.Penciller,
 		CoverDate: req.CoverDate,
 		People:    people,
+		At:        editedAt(r, req.EditedAt),
 	}
 	renumbered := false
 	if req.Number != nil && s.Admin != nil {
 		was, err := s.Store.GetIssue(id)
 		renumbered = err == nil && parse.NormalizeNumber(was.Number) != parse.NormalizeNumber(*req.Number)
 	}
-	if err := s.Store.UpdateIssueMetadata(id, patch); err != nil {
+	later, err := s.Store.TypeComicDetails(id, patch)
+	if err != nil {
 		writeInternalError(w, err)
 		return
 	}
-	if renumbered {
+	if renumbered && !slices.Contains(later, "number") {
 		// The number is saved, so a failure here is no failure of the edit.
 		if err := s.Admin.Renumbered(context.WithoutCancel(r.Context()), seriesID, id); err != nil {
 			log.Printf("details for the new number of %s: %v", id, err)
@@ -99,7 +125,7 @@ func (s *Server) HandlePatchComicMetadata(w http.ResponseWriter, r *http.Request
 		return
 	}
 	s.Store.TouchSeries(seriesID)
-	w.WriteHeader(http.StatusNoContent)
+	answerTyped(w, later)
 }
 
 // typedDate is a date as it is kept, and whether it is one.
@@ -117,7 +143,7 @@ func typedDate(text string) (string, bool) {
 }
 
 func (s *Server) HandlePatchSeriesMetadata(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
+	id := s.Store.CurrentSeriesID(r.PathValue("id"))
 	var req struct {
 		Name        *string   `json:"name"`
 		Publisher   *string   `json:"publisher"`
@@ -126,6 +152,8 @@ func (s *Server) HandlePatchSeriesMetadata(w http.ResponseWriter, r *http.Reques
 		Description *string   `json:"description"`
 		Year        *int      `json:"year"`
 		Genres      *[]string `json:"genres"`
+
+		EditedAt int64 `json:"edited_at"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid body")
@@ -167,8 +195,10 @@ func (s *Server) HandlePatchSeriesMetadata(w http.ResponseWriter, r *http.Reques
 		Description: req.Description,
 		Year:        req.Year,
 		Genres:      req.Genres,
+		At:          editedAt(r, req.EditedAt),
 	}
-	if err := s.Store.UpdateSeriesMetadata(id, patch); err != nil {
+	later, err := s.Store.TypeSeriesDetails(id, patch)
+	if err != nil {
 		writeInternalError(w, err)
 		return
 	}
@@ -180,5 +210,5 @@ func (s *Server) HandlePatchSeriesMetadata(w http.ResponseWriter, r *http.Reques
 	if s.Admin != nil && (req.Name != nil || req.Year != nil) {
 		s.Admin.MatchAgain(id)
 	}
-	w.WriteHeader(http.StatusNoContent)
+	answerTyped(w, later)
 }
