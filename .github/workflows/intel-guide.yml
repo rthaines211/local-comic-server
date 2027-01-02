@@ -1,0 +1,24 @@
+# Follows docs/INTEL-MAC.md on a real Intel Mac when the guide or what it leans on changes.
+name: intel-guide
+on:
+  pull_request:
+    paths: [docs/INTEL-MAC.md, scripts/check-intel-guide.sh, .github/workflows/intel-guide.yml, go.mod]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  follow:
+    if: github.event.pull_request.head.repo.fork != true # it installs a commit of this repository
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: scripts/check-intel-guide.sh "${SHA:0:12}"
+        env:
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          GOPROXY: direct
+          GOSUMDB: "off"
+          CI: "true"

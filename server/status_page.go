@@ -41,7 +41,7 @@ func (s *Server) HandleStatusPage(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	canConnect := s.AuthOff || s.deviceKeys != nil && !isGuest(r) && r.Context().Value(byKey{}) == nil
+	canConnect := !s.LookOnly && (s.AuthOff || s.deviceKeys != nil && !isGuest(r) && r.Context().Value(byKey{}) == nil)
 	var collections []store.Collection // to lend, which takes a password to keep the rest shut
 	if canConnect && !s.AuthOff && s.Store != nil {
 		collections, _ = s.Store.ListCollections()
@@ -55,6 +55,7 @@ func (s *Server) HandleStatusPage(w http.ResponseWriter, r *http.Request) {
 		"Now":        now[0],
 		"More":       now[1:],
 		"Notices":    notices,
+		"LookOnly":   s.LookOnly,
 		"URLs":       urls,
 		"Local":      local,
 		"Container":  inContainer(),

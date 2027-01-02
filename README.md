@@ -30,6 +30,11 @@ comics folder laid out as one folder per series, CBZ, CBR, CB7, CBT, ZIP, RAR, P
 progress. Libraries laid out for Komga or Kavita work as they are; see
 [How folders become series](#how-folders-become-series).
 
+LCS is also an app for the Mac, with this server inside and nothing to set up:
+its code is in [rthaines211/spinrack](https://github.com/rthaines211/spinrack)
+(`macos/`), and problems with it are welcome [there](https://github.com/rthaines211/spinrack/issues).
+It needs a Mac with Apple silicon; for an older Mac there is [the server by itself](docs/INTEL-MAC.md).
+
 ## How folders become series
 
 Every folder with comics in it is a series, at any depth. The exception is
@@ -189,8 +194,12 @@ ComicInfo.xml. For a single odd file you can pick the exact issue by hand.
 |---|---|---|
 | [SpinRack](https://apps.apple.com/us/app/spinrack-comic-reader/id6831270255) | iPad, iPhone | The full library, progress and bookmark sync, collections and metadata editing. Reading and sync are free; Pro is one purchase. |
 | [KOReader](https://koreader.rocks) | E-readers, Android and more | Browse, stream or download through OPDS, plus progress sync with SpinRack. |
-| Panels, Chunky | iPad | Browse and stream pages through OPDS. |
+| [Panels](https://apps.apple.com/app/id1236567663) | iPad, iPhone | Browse, search, stream and download through OPDS. Its maker asks for a subscription or a one-time purchase for that. |
+| [KedaReader](https://apps.apple.com/app/id1545372338), [Kasane Reader](https://apps.apple.com/app/id6802585922) | iPad, iPhone | OPDS catalogs. Kasane also streams single pages. |
 | Other OPDS 1.2 readers | Anywhere | Browse, search and download. |
+
+What Panels, KedaReader and Kasane do is what their makers say in the App Store (read on
+December 31, 2026). Nobody has tried them with LCS yet.
 
 Setup for each is in [OPDS and KOReader sync](docs/OPDS-KOREADER.md).
 

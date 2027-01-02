@@ -4,6 +4,10 @@
 
 ### New
 
+- **Look only** (`GUTTER_LOOK_ONLY=true`): show a library to strangers. Everyone can read
+  and download, and nobody can change anything, not even with the full password.
+- **A guide for Intel Macs.** LCS, the app, needs Apple silicon; its server runs on older
+  Macs too, and starts by itself when you log in (docs/INTEL-MAC.md).
 - **Find Chapters works in LCS, the Mac app.** It reads the pages with the Mac's own text
   reader, so there is nothing to install. It also finds headings such as "Chapter Two" and
   "Part 3", and not only a series' name with a number.
@@ -700,6 +704,8 @@
 
 ### Fixed
 
+- **When LCS may not write in its own folder, it says so,** and which folder. In Docker it
+  said only to restart the computer.
 - **A folder called "New" goes by its comics, also when they change.** When its
   comics got their series' name at the very moment LCS was asking ComicVine, LCS
   could still match the folder to a series called "New".
@@ -971,6 +977,17 @@
   `GUTTER_*` variable keep their names. A browser may ask for the password
   once, because the sign-in prompt's name changed. KOReader now shows
   progress from the app as coming from "SpinRack".
+
+### Corrected
+
+- The list of iPad readers for the catalog names only apps whose makers say they open one.
+  Chunky's doesn't.
+
+### Gone
+
+- **The older Mac app** (`macapp/`), a menu bar item around this server. LCS for Mac
+  takes its place, and brings over its folder, port and password when it first starts. The
+  old code is in [v0.2.0](https://github.com/rthaines211/local-comic-server/tree/v0.2.0).
 
 ## v0.2.0
 

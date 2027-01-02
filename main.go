@@ -152,7 +152,10 @@ func main() {
 	if err := cfg.Validate(); err != nil {
 		stop("The server has no password yet, or still the example one. Set your own.", "config", err)
 	}
-	if cfg.AuthOff {
+	if cfg.LookOnly {
+		log.Printf("look only: everyone can read, and nobody can change anything, with the full password neither")
+	}
+	if cfg.AuthOff && !cfg.LookOnly {
 		log.Printf("WARNING: auth is OFF (GUTTER_AUTH=off) — anyone who can reach this port can read and change your library")
 	}
 
@@ -176,7 +179,7 @@ func main() {
 
 	db, err := openLibrary(cfg, time.Now())
 	if err != nil {
-		stop(reasonLibrary, "failed to open database", err)
+		stop(reasonLibrary, "failed to open database", orNoRights(filepath.Dir(cfg.DBPath), err))
 	}
 	defer db.Close()
 	db.KeepCopiesIn(cfg.BackupDir)
@@ -221,7 +224,7 @@ func main() {
 	}
 	srv.BubblesDir = cfg.BubblesDir
 	srv.Password, srv.APIKey, srv.AuthOff = cfg.Password, cfg.APIKey, cfg.AuthOff
-	srv.GuestPassword = cfg.GuestPassword
+	srv.GuestPassword, srv.LookOnly = cfg.GuestPassword, cfg.LookOnly
 	if !cfg.AuthOff {
 		if err := srv.UseDeviceKeys(filepath.Join(filepath.Dir(cfg.DBPath), "device_keys.json")); err != nil {
 			log.Printf("WARNING: devices with a key of their own can't connect until this is put right: %v", err)

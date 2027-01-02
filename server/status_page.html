@@ -28,6 +28,7 @@
     <p>An iPad or iPhone can't find your comics without one.</p>
     <p class="next"><strong>Next:</strong> Connect this computer to your Wi-Fi or router, then reload this page.</p>
   </section>
+  {{end}}{{if .LookOnly}}<section class="card"><h2>This library is for looking only</h2><p>Read all you like. Nothing in it can be changed, and your places stay on your own device.</p></section>
   {{end}}{{range .Notices}}<section class="card"><h2>{{.Title}}</h2><p>{{.Text}}</p></section>
   {{end}}
   <div class="two">

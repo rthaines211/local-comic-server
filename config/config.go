@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"sync"
 
@@ -76,6 +77,9 @@ type Config struct {
 	// GuestPassword (Basic, any username) reads and changes nothing.
 	GuestPassword string `yaml:"guest_password,omitempty"`
 	AuthOff       bool   `yaml:"-"`
+	// LookOnly makes everyone a guest, whatever their password: a library to
+	// show to strangers. Nothing LCS does by itself writes into comics then.
+	LookOnly bool `yaml:"look_only,omitempty"`
 
 	mu     sync.RWMutex
 	saveMu sync.Mutex
@@ -123,6 +127,11 @@ func (c *Config) PushKeyPath() string {
 	return filepath.Join(c.Dir(), c.Push.KeyPath)
 }
 
+var (
+	asksLookOnly   = regexp.MustCompile(`(?m)^\s*look_only\b`)
+	saysNoLookOnly = regexp.MustCompile(`(?mi)^\s*look_only\s*:\s*(false|no|off)\s*(#.*)?$`)
+)
+
 // Load reads path if it exists (a missing file is fine: defaults plus env
 // apply, and path is kept so Save creates it).
 func Load(path string) (*Config, error) {
@@ -145,6 +154,9 @@ func Load(path string) (*Config, error) {
 	if err == nil {
 		if err := yaml.Unmarshal(data, &Config{}); err != nil {
 			cfg.salvage(data, err)
+			// Who opens a library to strangers must not have it open to
+			// changes because of a typo.
+			cfg.LookOnly = cfg.LookOnly || asksLookOnly.Match(data) && !saysNoLookOnly.Match(data)
 		} else if err := yaml.Unmarshal(data, cfg); err != nil {
 			return nil, fmt.Errorf("parsing config: %w", err)
 		}
@@ -189,6 +201,28 @@ func Load(path string) (*Config, error) {
 		fileVal := cfg.WritebackDisabled
 		cfg.fileVals["GUTTER_WRITEBACK"] = func(c *Config) { c.WritebackDisabled = fileVal }
 		cfg.WritebackDisabled = !v // applies both ways; unset/unparsable leaves the file value
+	}
+	switch v := os.Getenv("GUTTER_LOOK_ONLY"); v {
+	case "":
+	case "true", "1", "on", "yes":
+		fileVal := cfg.LookOnly
+		cfg.fileVals["GUTTER_LOOK_ONLY"] = func(c *Config) { c.LookOnly = fileVal }
+		cfg.LookOnly = true
+	case "false", "0", "off", "no":
+		fileVal := cfg.LookOnly
+		cfg.fileVals["GUTTER_LOOK_ONLY"] = func(c *Config) { c.LookOnly = fileVal }
+		cfg.LookOnly = false
+	default: // a typo must not open the library to changes
+		return nil, fmt.Errorf("GUTTER_LOOK_ONLY is %q: use true or false", v)
+	}
+	if cfg.LookOnly {
+		// Save writes what the file says, not this.
+		disabled, pipeline := cfg.WritebackDisabled, cfg.AutoPipeline
+		if _, env := cfg.fileVals["GUTTER_WRITEBACK"]; !env {
+			cfg.fileVals["look_only writeback"] = func(c *Config) { c.WritebackDisabled = disabled }
+		}
+		cfg.fileVals["look_only pipeline"] = func(c *Config) { c.AutoPipeline = pipeline }
+		cfg.WritebackDisabled, cfg.AutoPipeline = true, false
 	}
 	return cfg, nil
 }

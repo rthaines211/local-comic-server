@@ -64,7 +64,9 @@ type Server struct {
 	AuthOff  bool
 	// GuestPassword lets others read and change nothing (guest.go); "" for none.
 	GuestPassword string
-	Notifier      *notify.Notifier
+	// LookOnly makes everyone a guest (guest.go).
+	LookOnly bool
+	Notifier *notify.Notifier
 
 	// lastPageServed is the unix-nano time the reader last served a comic page;
 	// the tagger worker yields while this is recent.
@@ -338,12 +340,15 @@ func (s *Server) NewRouter() http.Handler {
 		s.Admin.Register(mux)
 		s.Admin.RegisterAPI(mux)
 	}
-	var handler http.Handler = s.recordDevice(onlyReads(mux))
+	var handler http.Handler = s.recordDevice(s.onlyReads(mux))
 	if !s.AuthOff {
 		handler = requireAuth(handler, s.Password, s.APIKey, s.GuestPassword, s.guesses, s.deviceKeys)
 	} else {
 		// With no password it's the only thing between a web page and the library.
 		handler = refuseCrossSite(handler)
+	}
+	if s.LookOnly {
+		handler = everyoneAGuest(handler)
 	}
 	handler = squeeze(protectPages(handler))
 	if s.Admin != nil && s.Admin.RequestLog != nil {

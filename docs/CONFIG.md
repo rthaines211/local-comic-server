@@ -45,6 +45,19 @@ on the guest's own device. Guests don't see your places, history or devices, and
 can't open `/_admin/` or use KOReader sync. Use another word than your own
 password. Leave it out to have no guests.
 
+### Look only
+
+`GUTTER_LOOK_ONLY=true` shows a library to strangers, such as a trial server on the
+internet. Everyone gets what the guest password gives, also with your own password or
+`GUTTER_API_KEY`: comics open and download, and every change is refused. LCS then never
+writes into a comic, and doesn't keep a list of who visited. It goes on scanning, so
+you can add comics to the folder.
+
+- To change something yourself, turn it off and start LCS again.
+- With `GUTTER_AUTH=off` nobody has to sign in.
+- Give it a folder of its own with comics that anyone may have. Everyone who gets in can
+  download all of them.
+
 ### Lend one collection for a week
 
 A guest code opens one collection and nothing else: not in the lists, in search, on a
@@ -153,8 +166,9 @@ Both are told on the status page and in `notices` of `GET
 |---|---|---|
 | `GUTTER_PASSWORD` | none | Password for every endpoint. Required unless `GUTTER_AUTH=off`. `change-me` (the compose placeholder) is refused. |
 | `GUTTER_GUEST_PASSWORD` | none | A second password that only reads. See [Guest password](#guest-password). |
+| `GUTTER_LOOK_ONLY` | `false` | `true`: everyone can read, and nobody can change anything. See [Look only](#look-only). |
 | `GUTTER_API_KEY` | none | Optional bearer token for scripts. |
-| `GUTTER_AUTH` | unset | `off` disables authentication. Only for a trusted private network. |
+| `GUTTER_AUTH` | unset | `off` disables authentication. Only for a trusted private network, or with `GUTTER_LOOK_ONLY`. |
 | `GUTTER_COMICVINE_KEY` | none | ComicVine API key. Looks series up on ComicVine; see [Metadata](#metadata). |
 | `GUTTER_READING_LANGUAGE` | none | The language you read in, whose editions come first: `de`, `es`, `fr`, `it`, `nl`, `pl`, `pt` or `sv`. See [Metadata](#metadata). |
 | `GUTTER_METRON_TOKEN` | none | A token of your own Metron account, which fills in what ComicVine doesn't have. See [Metadata](#metadata). |
@@ -229,6 +243,7 @@ reading list (`.cbl`) and says which of its comics are in the library.
 | `writeback_disabled` | `true` | `false` turns on metadata writeback (also needs a read-write mount). |
 | `writeback_originals` | `false` | `true` keeps each comic as it was before details are first written into it, in a hidden folder `.lcs-originals` in its library folder. It takes as much room as those comics. |
 | `auto_pipeline` | `false` | After each scheduled scan, match, enrich and write back the new or changed series. |
+| `look_only` | `false` | Same as `GUTTER_LOOK_ONLY`. |
 | `password`, `guest_password`, `api_key` | unset | Same as `GUTTER_PASSWORD`, `GUTTER_GUEST_PASSWORD` and `GUTTER_API_KEY`. Prefer the env vars. |
 
 See [`config.example.yaml`](../config.example.yaml).
