@@ -26,6 +26,7 @@ import (
 	"golang.org/x/image/math/fixed"
 
 	"github.com/rthaines211/gutter-server/internal/testvine"
+	"github.com/rthaines211/gutter-server/server"
 )
 
 // drawnPage is a made-up page: each page its own color in the middle, and lettering
@@ -120,6 +121,17 @@ func TestPagesForReal(t *testing.T) {
 			t.Fatal(err, resp)
 		}
 		resp.Body.Close()
+		// LCS notes a device it sees for the first time just after it answered.
+		for end := time.Now().Add(10 * time.Second); device != ""; time.Sleep(5 * time.Millisecond) {
+			var now server.NowResponse
+			askReal(t, web, "/now", &now)
+			if slices.ContainsFunc(now.Devices, func(d server.NowDevice) bool { return d.ID == device }) {
+				break
+			}
+			if time.Now().After(end) {
+				t.Fatalf("%s isn't noted", device)
+			}
+		}
 	}
 	sw := filepath.Join(dir, "allow-pages")
 
